@@ -25,6 +25,9 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// 指定されたキーのプレハブアセットをアンロードします。
         /// </summary>
+        /// <remarks>
+        /// 同梱のビューハンドルは、<see cref="LoadAsync"/> が成功した1回につき、1回だけ呼び出します。
+        /// </remarks>
         /// <param name="key">対象のキー名</param>
         void Unload(string key);
     }
@@ -76,6 +79,9 @@ namespace Lilja.ScreenManagement
     {
         private readonly Dictionary<string, GameObject> _loadedCache = new();
 
+        // キーごとの利用数。同じキーを使う画面が複数あるとき、最後の1つが解放するまでアセットを保持する
+        private readonly Dictionary<string, int> _referenceCounts = new();
+
         #region IPrefabProvider
 
         /// <inheritdoc />
@@ -83,6 +89,7 @@ namespace Lilja.ScreenManagement
         {
             if (_loadedCache.TryGetValue(key, out var cached))
             {
+                _referenceCounts[key]++;
                 return cached;
             }
 
@@ -96,18 +103,37 @@ namespace Lilja.ScreenManagement
                 );
             }
 
+            // ロードを待つ間に、同じキーの別のロードが先に終わっていた場合は、そちらに相乗りする
+            if (_loadedCache.TryGetValue(key, out cached))
+            {
+                Addressables.Release(prefab);
+                _referenceCounts[key]++;
+                return cached;
+            }
+
             _loadedCache[key] = prefab;
+            _referenceCounts[key] = 1;
             return prefab;
         }
 
         /// <inheritdoc />
         public void Unload(string key)
         {
-            if (_loadedCache.TryGetValue(key, out var prefab))
+            if (!_loadedCache.TryGetValue(key, out var prefab))
             {
-                _loadedCache.Remove(key);
-                Addressables.Release(prefab);
+                return;
             }
+
+            var count = _referenceCounts[key] - 1;
+            if (count > 0)
+            {
+                _referenceCounts[key] = count;
+                return;
+            }
+
+            _referenceCounts.Remove(key);
+            _loadedCache.Remove(key);
+            Addressables.Release(prefab);
         }
 
         #endregion

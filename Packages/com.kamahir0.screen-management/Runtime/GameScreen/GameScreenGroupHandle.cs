@@ -26,6 +26,7 @@ namespace Lilja.ScreenManagement
 
         /// <summary>
         /// 画面グループ全体の寿命（グループが終了するまで）を非同期待機します。
+        /// グループの画面の破棄と、呼び出し元の画面の再開が終わってから完了します。
         /// </summary>
         /// <param name="cancellationToken">キャンセル用トークン</param>
         /// <returns>非同期タスク</returns>

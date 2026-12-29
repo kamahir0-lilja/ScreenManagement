@@ -139,6 +139,10 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// このグループ内のアクティブな画面を、キー名を指定して別の画面へと排他切り替えします。
         /// </summary>
+        /// <remarks>
+        /// 現在の画面の上に別の画面が載っている場合は、それらもまとめて閉じます。
+        /// 切り替え先の画面を開けなかった場合、このグループは失敗として終了します。
+        /// </remarks>
         /// <typeparam name="TArgs">切り替え先画面の引数の型</typeparam>
         /// <param name="key">切り替え先画面の登録キー名</param>
         /// <param name="args">切り替え先画面に渡す引数</param>
@@ -150,6 +154,16 @@ namespace Lilja.ScreenManagement
             CancellationToken cancellationToken = default
         )
         {
+            // 登録されていないキーや、引数の型が合わない切り替えは、履歴と現在の画面情報を書き換える前に弾く
+            try
+            {
+                GetSwitchTargetType<TArgs>(key);
+            }
+            catch (Exception exception)
+            {
+                return UniTask.FromException(exception);
+            }
+
             if (_currentKey != null)
             {
                 _history.Push((_currentKey, _currentArgs, _currentArgsType));
@@ -160,6 +174,10 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// このグループ内のアクティブな画面を、型を指定して別の画面へと排他切り替えします。
         /// </summary>
+        /// <remarks>
+        /// 現在の画面の上に別の画面が載っている場合は、それらもまとめて閉じます。
+        /// 切り替え先の画面を開けなかった場合、このグループは失敗として終了します。
+        /// </remarks>
         /// <typeparam name="TScreen">切り替え先画面の型</typeparam>
         /// <typeparam name="TArgs">切り替え先画面の引数の型</typeparam>
         /// <param name="args">切り替え先画面に渡す引数</param>
@@ -258,11 +276,68 @@ namespace Lilja.ScreenManagement
         private readonly Stack<(string Key, object Args, Type ArgsType)> _history = new();
         private readonly Dictionary<string, Func<object>> _factories = new();
         private readonly Dictionary<string, Type> _types = new();
+        private bool _ended;
 
         /// <summary>
         /// グループの生存期間を待機するための非同期ソース。
         /// </summary>
         internal UniTaskCompletionSource CompletionSource { get; private set; } = new();
+
+        /// <summary>
+        /// このグループが現在スタックに載せている画面。画面を持たない間は null。
+        /// </summary>
+        internal IGameScreenInternal CurrentScreen { get; set; }
+
+        /// <summary>
+        /// このグループの画面が、外側の操作（下の画面の完了や、外側のグループの切り替え）でまとめて閉じられたか。
+        /// </summary>
+        internal bool DroppedExternally { get; private set; }
+
+        /// <summary>
+        /// このグループが終了している（完了・失敗・キャンセルが確定している）か。
+        /// </summary>
+        internal bool IsEnded =>
+            _ended || CompletionSource.UnsafeGetStatus() != UniTaskStatus.Pending;
+
+        /// <summary>
+        /// グループの終了を確定します（システム内部用）。
+        /// </summary>
+        internal void MarkEnded()
+        {
+            _ended = true;
+        }
+
+        /// <summary>
+        /// このグループの画面が、グループ自身の操作によらずに破棄されたことを通知します（システム内部用）。
+        /// 現在の画面を失った、まだ終了していないグループは、キャンセルとして終了します。
+        /// </summary>
+        internal void NotifyScreenDropped(IGameScreenInternal screen)
+        {
+            // グループ自身の切り替えや終了処理による破棄では、先に CurrentScreen を外すか終了が確定している
+            if (IsEnded || !ReferenceEquals(CurrentScreen, screen))
+            {
+                return;
+            }
+
+            DroppedExternally = true;
+            CurrentScreen = null;
+            CompletionSource.TrySetCanceled();
+        }
+
+        /// <summary>
+        /// 切り替えに失敗して画面を失ったグループを終了させ、原因を呼び出し元へ伝えます（システム内部用）。
+        /// </summary>
+        internal void EndAfterFailedSwitch(Exception exception)
+        {
+            if (exception is OperationCanceledException)
+            {
+                CompletionSource.TrySetCanceled();
+            }
+            else
+            {
+                CompletionSource.TrySetException(exception);
+            }
+        }
 
         /// <summary>
         /// 指定されたキー名が登録されているか判定します。
@@ -281,6 +356,21 @@ namespace Lilja.ScreenManagement
             {
                 throw new InvalidOperationException(
                     $"[Lilja.ScreenManagement] 画面キー '{key}' は登録されていません。"
+                );
+            }
+            return type;
+        }
+
+        /// <summary>
+        /// 切り替え先として開けるか（キーが登録済みで、指定の引数の型で開けるか）を検証し、画面の型を取得します。
+        /// </summary>
+        internal Type GetSwitchTargetType<TArgs>(string key)
+        {
+            var type = GetScreenType(key);
+            if (!typeof(GameScreen<TArgs>).IsAssignableFrom(type))
+            {
+                throw new InvalidOperationException(
+                    $"[Lilja.ScreenManagement] 画面キー '{key}' の画面 '{type.Name}' は、引数の型 '{typeof(TArgs).Name}' では開けません。"
                 );
             }
             return type;

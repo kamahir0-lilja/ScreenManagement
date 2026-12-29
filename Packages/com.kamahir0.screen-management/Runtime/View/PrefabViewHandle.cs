@@ -31,6 +31,8 @@ namespace Lilja.ScreenManagement
         private readonly string _specifiedKey;
         private readonly bool _unloadsAncestors;
         private string _resolvedKey;
+        private GameObject _prefab;
+        private bool _holdsPrefab;
         private GameObject _instance;
         private GameObject[] _rootObjects = Array.Empty<GameObject>();
         private IPrefabProvider _prefabProvider;
@@ -88,7 +90,13 @@ namespace Lilja.ScreenManagement
                 );
             }
             _prefabProvider = context.PrefabProvider;
-            await context.PrefabProvider.LoadAsync(_resolvedKey, cancellationToken);
+
+            // プロバイダーからのロードは、このハンドルにつき1回だけ行う（UnloadAsync での解放と1対1にする）
+            if (!_holdsPrefab)
+            {
+                _prefab = await _prefabProvider.LoadAsync(_resolvedKey, cancellationToken);
+                _holdsPrefab = true;
+            }
         }
 
         /// <inheritdoc />
@@ -110,7 +118,14 @@ namespace Lilja.ScreenManagement
             }
 
             _prefabProvider = context.PrefabProvider;
-            var prefab = await _prefabProvider.LoadAsync(_resolvedKey, cancellationToken);
+
+            // 先読み済みならそのプレハブを使う。プロバイダーからのロードは、このハンドルにつき1回だけ行う
+            if (!_holdsPrefab)
+            {
+                _prefab = await _prefabProvider.LoadAsync(_resolvedKey, cancellationToken);
+                _holdsPrefab = true;
+            }
+            var prefab = _prefab;
 
             if (prefab == null)
             {
@@ -139,11 +154,14 @@ namespace Lilja.ScreenManagement
             }
             _rootObjects = Array.Empty<GameObject>();
 
-            if (_prefabProvider != null && _resolvedKey != null)
+            // プロバイダーからロードしていた場合だけ、1回だけ解放する
+            if (_holdsPrefab && _prefabProvider != null && _resolvedKey != null)
             {
                 _prefabProvider.Unload(_resolvedKey);
-                _prefabProvider = null;
             }
+            _holdsPrefab = false;
+            _prefab = null;
+            _prefabProvider = null;
 
             return UniTask.CompletedTask;
         }

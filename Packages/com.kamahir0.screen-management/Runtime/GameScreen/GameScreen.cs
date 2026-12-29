@@ -28,6 +28,9 @@ namespace Lilja.ScreenManagement
             base.OnDispose();
         }
 
+        /// <inheritdoc />
+        private protected override GameScreenGroup OwnerGroup => _group;
+
         private GameScreenGroup _group;
     }
 }

@@ -59,10 +59,9 @@ namespace Lilja.ScreenManagement
                     {
                         try
                         {
-                            await RestoreAncestorsAsync(
+                            await RestoreAncestorsBelowAsync(
                                 screen.Context,
                                 screen,
-                                null,
                                 CancellationToken.None
                             );
                         }
@@ -144,6 +143,13 @@ namespace Lilja.ScreenManagement
                 for (var i = index - 1; i >= 0; i--)
                 {
                     var screen = list[i];
+
+                    // ビューを持たない論理画面（GameFlow 等）には、アンロードするものが無い
+                    if (screen.IsViewless)
+                    {
+                        continue;
+                    }
+
                     var handle = screen.GetViewHandle();
                     if (handle != null && handle.IsLoaded)
                     {
@@ -156,6 +162,26 @@ namespace Lilja.ScreenManagement
                         handle.IsUnloadedTemporarily = true;
                     }
                 }
+            }
+
+            /// <summary>
+            /// 開くのに失敗した画面より下にある、一時アンロード中の先祖のビューを復元します。
+            /// 失敗した画面自身は、復元の対象にも、探索を打ち切る境界にもしません。
+            /// </summary>
+            private static UniTask RestoreAncestorsBelowAsync(
+                GameScreenContext context,
+                IGameScreenInternal failedScreen,
+                CancellationToken cancellationToken
+            )
+            {
+                var list = context.ActiveScreensInternal;
+                var index = list.IndexOf(failedScreen);
+                if (index <= 0)
+                {
+                    return UniTask.CompletedTask;
+                }
+
+                return RestoreAncestorsAsync(context, list[index - 1], null, cancellationToken);
             }
 
             /// <summary>
@@ -256,7 +282,43 @@ namespace Lilja.ScreenManagement
                     if (list.Contains(screen))
                     {
                         list.Remove(screen);
-                        await TeardownAsync(screen, CancellationToken.None);
+                        try
+                        {
+                            await TeardownAsync(screen, CancellationToken.None);
+                        }
+                        catch (Exception teardownEx)
+                        {
+                            // 破棄中の例外で、開くのに失敗した本来の原因を隠さない
+                            UnityEngine.Debug.LogException(
+                                new Exception(
+                                    $"[Lilja.ScreenManagement] 開くのに失敗した画面 '{screen.GetType().Name}' の破棄中に例外が発生しました。",
+                                    teardownEx
+                                )
+                            );
+                        }
+
+                        // 失敗した画面が下のビューをアンロードしていた場合に備えて復元する（対象が無ければ何もしない）
+                        if (list.Count > 0)
+                        {
+                            try
+                            {
+                                await RestoreAncestorsAsync(
+                                    context,
+                                    list[^1],
+                                    null,
+                                    CancellationToken.None
+                                );
+                            }
+                            catch (Exception restoreEx)
+                            {
+                                UnityEngine.Debug.LogException(
+                                    new Exception(
+                                        $"[Lilja.ScreenManagement] 開くのに失敗した画面 '{screen.GetType().Name}' の破棄後の先祖復元処理において例外が発生しました。",
+                                        restoreEx
+                                    )
+                                );
+                            }
+                        }
                     }
                     throw;
                 }
@@ -269,7 +331,7 @@ namespace Lilja.ScreenManagement
             /// <param name="enterType">入場遷移の種類</param>
             /// <param name="previousScreenType">遷移元（手前）の画面 of 型</param>
             /// <param name="transition">使用するトランジション演出</param>
-            /// <param name="isReverse">トランジション演出を逆再生するかどうか</param>
+            /// <param name="isOut">true なら覆う側（OutAsync）、false なら外す側（InAsync）を再生する</param>
             /// <param name="cancellationToken">キャンセル用トークン</param>
             /// <returns>非同期タスク</returns>
             internal static async UniTask ExecuteEnterWithTransitionAsync(
@@ -277,12 +339,12 @@ namespace Lilja.ScreenManagement
                 EnterType enterType,
                 Type previousScreenType,
                 ITransition transition,
-                bool isReverse,
+                bool isOut,
                 CancellationToken cancellationToken
             )
             {
                 var resolvedTransition = transition ?? screen.Context?.Transition;
-                var transitionHandle = new TransitionHandle(resolvedTransition, isReverse);
+                var transitionHandle = new TransitionHandle(resolvedTransition, isOut);
                 var context = new EnterContext(enterType, previousScreenType, transitionHandle);
                 await screen.ExecuteEnterAsync(context, cancellationToken);
                 if (!context.Transition.IsPlayed && !screen.IsViewless)
@@ -298,7 +360,7 @@ namespace Lilja.ScreenManagement
             /// <param name="exitType">退場遷移の種類</param>
             /// <param name="nextScreenType">遷移先（次）の画面 of 型</param>
             /// <param name="transition">使用するトランジション演出</param>
-            /// <param name="isReverse">トランジション演出を逆再生するかどうか</param>
+            /// <param name="isOut">true なら覆う側（OutAsync）、false なら外す側（InAsync）を再生する</param>
             /// <param name="cancellationToken">キャンセル用トークン</param>
             /// <returns>非同期タスク</returns>
             internal static async UniTask ExecuteExitWithTransitionAsync(
@@ -306,12 +368,12 @@ namespace Lilja.ScreenManagement
                 ExitType exitType,
                 Type nextScreenType,
                 ITransition transition,
-                bool isReverse,
+                bool isOut,
                 CancellationToken cancellationToken
             )
             {
                 var resolvedTransition = transition ?? screen.Context?.Transition;
-                var transitionHandle = new TransitionHandle(resolvedTransition, isReverse);
+                var transitionHandle = new TransitionHandle(resolvedTransition, isOut);
                 var context = new ExitContext(exitType, nextScreenType, transitionHandle);
                 await screen.ExecuteExitAsync(context, cancellationToken);
                 if (!context.Transition.IsPlayed && !screen.IsViewless)

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -48,7 +49,6 @@ namespace Lilja.ScreenManagement
             {
                 // グループ側のコンテキストとして、呼び出し元のコンテキスト参照を共有
                 calleeGroup.Context = callerContext;
-                calleeGroup.EnsureConfiguration();
 
                 IGameScreenInternal callerScreen = null;
                 var list = callerContext.ActiveScreensInternal;
@@ -61,13 +61,19 @@ namespace Lilja.ScreenManagement
                 calleeGroup.Layer = callerScreen != null ? callerScreen.Layer + 1 : 0;
 
                 ExceptionDispatchInfo signalException = null;
-                var initialScreenType = calleeGroup.GetScreenType(initialScreenKey);
+                var canceled = false;
+                var callerPaused = false;
                 var insertIndex = -1;
 
                 try
                 {
+                    // 登録内容や初期画面のキーに誤りがあっても待機側が待ち続けないよう、try の中で解決する
+                    calleeGroup.EnsureConfiguration();
+                    var initialScreenType = calleeGroup.GetScreenType(initialScreenKey);
+
                     if (callerScreen != null)
                     {
+                        callerPaused = true;
                         var transition = calleeGroup.OverrideTransition ?? callerContext.Transition;
                         await Screen.ExecuteExitWithTransitionAsync(
                             callerScreen,
@@ -89,6 +95,7 @@ namespace Lilja.ScreenManagement
 
                     insertIndex = list.Count;
                     calleeGroup.SetCurrent(initialScreenKey, initialScreenArgs, typeof(TArgs));
+                    calleeGroup.CurrentScreen = initialScreen;
 
                     // 初期表示時はグループ全体の OverrideTransition を使用
                     ITransition customTransition = calleeGroup.OverrideTransition;
@@ -113,53 +120,59 @@ namespace Lilja.ScreenManagement
                     {
                         await completionSource.Task;
                     }
-
-                    handle.SignalGroupLifetimeCompleted();
                 }
                 catch (OperationCanceledException)
                 {
-                    handle.SignalGroupLifetimeCanceled();
+                    canceled = true;
                 }
                 catch (Exception exception)
                 {
                     signalException = ExceptionDispatchInfo.Capture(exception);
-                    handle.SignalGroupLifetimeFailed(exception);
                 }
+
+                // 以後、このグループは切り替えを受け付けない（開始に失敗した場合も含む）
+                calleeGroup.MarkEnded();
 
                 try
                 {
-                    Type previousScreenType = null;
-                    if (list.Count > 0)
+                    // 外側の操作でまとめて閉じられている最中は、画面の破棄と呼び出し元の再開を外側に任せる
+                    if (!calleeGroup.DroppedExternally)
                     {
-                        previousScreenType = list[^1].GetType();
-                    }
+                        Type previousScreenType = null;
+                        if (list.Count > 0)
+                        {
+                            previousScreenType = list[^1].GetType();
+                        }
 
-                    // グループによって追加された画面があれば破棄
-                    // グループ開始時のリストの状態に戻す
-                    if (insertIndex >= 0 && insertIndex < list.Count)
-                    {
-                        var groupActiveScreen = list[insertIndex];
-                        var nextType = callerScreen?.GetType();
-                        await DropSubtreeAsync(
-                            callerContext,
-                            groupActiveScreen,
-                            nextType,
-                            calleeGroup.OverrideTransition,
-                            CancellationToken.None
-                        );
-                    }
+                        // グループによって追加された画面があれば破棄
+                        // グループ開始時のリストの状態に戻す
+                        if (insertIndex >= 0 && insertIndex < list.Count)
+                        {
+                            var groupActiveScreen = list[insertIndex];
+                            var nextType = callerScreen?.GetType();
+                            await DropSubtreeAsync(
+                                callerContext,
+                                groupActiveScreen,
+                                nextType,
+                                calleeGroup.OverrideTransition,
+                                CancellationToken.None
+                            );
+                        }
 
-                    if (callerScreen != null)
-                    {
-                        var transition = calleeGroup.OverrideTransition ?? callerContext.Transition;
-                        await Screen.ExecuteEnterWithTransitionAsync(
-                            callerScreen,
-                            EnterType.OnResume,
-                            previousScreenType,
-                            transition,
-                            false,
-                            CancellationToken.None
-                        );
+                        // 一時停止を始めていない呼び出し元（開始前に失敗した場合）には、再開を通知しない
+                        if (callerScreen != null && callerPaused)
+                        {
+                            var transition =
+                                calleeGroup.OverrideTransition ?? callerContext.Transition;
+                            await Screen.ExecuteEnterWithTransitionAsync(
+                                callerScreen,
+                                EnterType.OnResume,
+                                previousScreenType,
+                                transition,
+                                false,
+                                CancellationToken.None
+                            );
+                        }
                     }
                 }
                 catch (Exception teardownException)
@@ -171,10 +184,30 @@ namespace Lilja.ScreenManagement
                         )
                     );
                 }
+                finally
+                {
+                    calleeGroup.CurrentScreen = null;
+
+                    // 寿命の完了は、後片付け（画面の破棄と呼び出し元の再開）が終わってから通知する。
+                    // 先に通知すると、待機側の続きが、グループの画面がまだスタックに残った状態で走ってしまう。
+                    if (signalException != null)
+                    {
+                        handle.SignalGroupLifetimeFailed(signalException.SourceException);
+                    }
+                    else if (canceled)
+                    {
+                        handle.SignalGroupLifetimeCanceled();
+                    }
+                    else
+                    {
+                        handle.SignalGroupLifetimeCompleted();
+                    }
+                }
             }
 
             /// <summary>
             /// 画面グループが排他所有している現在のアクティブ画面を破棄し、新しい画面へ切り替えます。
+            /// 現在の画面の上に別の画面が載っている場合は、それらもまとめて破棄します。
             /// </summary>
             public static async UniTask SwitchAsync<TArgs>(
                 GameScreenGroup group,
@@ -186,6 +219,10 @@ namespace Lilja.ScreenManagement
                 var context = group.Context;
                 await context.Gate.WaitAsync(cancellationToken);
 
+                // 旧画面を破棄した後に失敗し、グループが画面を持たない状態になった場合の原因
+                ExceptionDispatchInfo fatalException = null;
+                var groupLostScreen = false;
+
                 try
                 {
                     if (context.IsClosing)
@@ -195,10 +232,22 @@ namespace Lilja.ScreenManagement
                         );
                     }
 
-                    var nextScreenType = group.GetScreenType(key);
+                    if (group.IsEnded)
+                    {
+                        throw new InvalidOperationException(
+                            "[Lilja.ScreenManagement] この画面グループは既に終了しているため、画面を切り替えられません。"
+                        );
+                    }
+
+                    var nextScreenType = group.GetSwitchTargetType<TArgs>(key);
                     var list = context.ActiveScreensInternal;
 
-                    var previousScreenType = list.Count > 0 ? list[^1].GetType() : null;
+                    // 切り替えるのは、スタックの最後の画面ではなく、このグループ自身の現在の画面。
+                    // 上に別の画面（ダイアログや内側のグループなど）が載っていても、取り違えない。
+                    var currentScreen = group.CurrentScreen;
+                    var currentIndex = currentScreen != null ? list.IndexOf(currentScreen) : -1;
+
+                    var previousScreenType = currentIndex >= 0 ? currentScreen.GetType() : null;
                     ITransition customTransition = group.OverrideTransitionMap.TryGetValue(
                         (previousScreenType, nextScreenType),
                         out var t
@@ -209,17 +258,22 @@ namespace Lilja.ScreenManagement
 
                     try
                     {
-                        if (list.Count > 0)
+                        if (currentIndex >= 0)
                         {
-                            var oldScreen = list[^1];
+                            // 現在の画面と、その上に載っている画面をまとめて閉じる
+                            var closingScreens = MarkSubtreeClosing(list, currentIndex);
+                            var frontScreen = closingScreens[0];
+
+                            // ここから先で失敗すると、グループは画面を持たない状態になる
+                            group.CurrentScreen = null;
+                            groupLostScreen = true;
 
                             // 1. まず CloseAsync を呼び、画面を完全に覆う（暗転完了を待つ）
-                            oldScreen.IsClosing = true;
                             try
                             {
                                 var transition = customTransition ?? context.Transition;
                                 await Screen.ExecuteExitWithTransitionAsync(
-                                    oldScreen,
+                                    frontScreen,
                                     ExitType.OnClose,
                                     nextScreenType,
                                     transition,
@@ -231,8 +285,11 @@ namespace Lilja.ScreenManagement
                             {
                                 // CloseAsync中に例外・キャンセルが発生した場合でも、
                                 // ゾンビ画面がリストに残らないようにリストから削除し物理的に破棄する
-                                list.Remove(oldScreen);
-                                await Screen.TeardownAsync(oldScreen, CancellationToken.None);
+                                await TeardownScreensAsync(
+                                    list,
+                                    closingScreens,
+                                    CancellationToken.None
+                                );
                                 throw;
                             }
 
@@ -244,8 +301,19 @@ namespace Lilja.ScreenManagement
                             }
 
                             // 3. 旧画面を物理的にアンロード
-                            list.Remove(oldScreen);
-                            await Screen.TeardownAsync(oldScreen, cancellationToken);
+                            await TeardownScreensAsync(
+                                list,
+                                closingScreens,
+                                CancellationToken.None
+                            );
+
+                            // 旧画面を閉じている間にグループが終了していたら、次の画面は開かない
+                            if (group.IsEnded)
+                            {
+                                throw new OperationCanceledException(
+                                    "[Lilja.ScreenManagement] 切り替えの途中で画面グループが終了しました。"
+                                );
+                            }
                         }
 
                         var nextScreenObj = group.Create(key);
@@ -254,6 +322,8 @@ namespace Lilja.ScreenManagement
                         nextScreen.Context = context;
                         nextScreen.Layer = group.Layer;
                         nextScreen.Group = group;
+
+                        group.CurrentScreen = nextScreen;
 
                         try
                         {
@@ -266,12 +336,15 @@ namespace Lilja.ScreenManagement
                                 cancellationToken
                             );
 
+                            groupLostScreen = false;
+
                             // 新シーンが正常にアクティブになったので、ここで TempScene を破棄する
                             tempSceneScope.Dispose();
                             tempSceneScope = default;
                         }
                         catch
                         {
+                            group.CurrentScreen = null;
                             tempSceneScope.Dispose();
                             throw;
                         }
@@ -282,14 +355,27 @@ namespace Lilja.ScreenManagement
                         tempSceneScope.Dispose();
                     }
                 }
+                catch (Exception exception) when (groupLostScreen)
+                {
+                    fatalException = ExceptionDispatchInfo.Capture(exception);
+                    throw;
+                }
                 finally
                 {
                     context.Gate.Release();
+
+                    // 画面を持たないグループを残さない。グループを終了させ、原因を呼び出し元へ返す。
+                    // 待機側の続きがこの中で走るため、Gate を解放してから通知する。
+                    if (fatalException != null)
+                    {
+                        group.EndAfterFailedSwitch(fatalException.SourceException);
+                    }
                 }
             }
 
             /// <summary>
             /// 指定された画面から始まるサブツリーを安全に破棄し、先祖を復元します。
+            /// 画面側の退場処理や破棄処理が例外を投げても、ログに出して最後まで続行します。
             /// </summary>
             public static async UniTask DropSubtreeAsync(
                 GameScreenContext context,
@@ -307,13 +393,8 @@ namespace Lilja.ScreenManagement
                 }
 
                 // 破棄対象の全画面を Closing マーク
-                for (var i = list.Count - 1; i >= index; i--)
-                {
-                    list[i].IsClosing = true;
-                }
-
-                var frontScreen = list[^1];
-                ExceptionDispatchInfo closeException = null;
+                var closingScreens = MarkSubtreeClosing(list, index);
+                var frontScreen = closingScreens[0];
 
                 try
                 {
@@ -329,7 +410,8 @@ namespace Lilja.ScreenManagement
                 }
                 catch (Exception exception)
                 {
-                    closeException = ExceptionDispatchInfo.Capture(exception);
+                    // 退場処理が失敗しても、破棄・先祖の復元・呼び出し元の再開まで必ず行う
+                    LogCloseException(frontScreen, "退場処理", exception);
                 }
 
                 var previousScreenType = frontScreen.GetType();
@@ -344,45 +426,7 @@ namespace Lilja.ScreenManagement
                     }
 
                     // 起点画面から末尾画面までの破棄チェーンをクリーンアップしてリストから削除
-                    ExceptionDispatchInfo teardownException = null;
-                    for (var i = list.Count - 1; i >= index; i--)
-                    {
-                        var screen = list[i];
-                        try
-                        {
-                            await Screen.TeardownAsync(screen, cancellationToken);
-                        }
-                        catch (Exception ex)
-                        {
-                            UnityEngine.Debug.LogException(
-                                new Exception(
-                                    $"[Lilja.ScreenManagement] DropSubtree: 画面 '{screen.GetType().Name}' の TeardownAsync 中に例外が発生しました。",
-                                    ex
-                                )
-                            );
-                            if (teardownException == null)
-                            {
-                                teardownException = ExceptionDispatchInfo.Capture(ex);
-                            }
-                        }
-                        finally
-                        {
-                            list.RemoveAt(i);
-                        }
-                    }
-
-                    if (closeException != null || teardownException != null)
-                    {
-                        var firstEx =
-                            closeException?.SourceException ?? teardownException?.SourceException;
-                        var secondEx =
-                            closeException != null ? teardownException?.SourceException : null;
-                        if (secondEx != null)
-                        {
-                            throw new AggregateException(firstEx, secondEx);
-                        }
-                        throw firstEx;
-                    }
+                    await TeardownScreensAsync(list, closingScreens, cancellationToken);
 
                     // 破棄後に親が残っていれば復元
                     if (list.Count > 0)
@@ -403,6 +447,73 @@ namespace Lilja.ScreenManagement
                 {
                     tempSceneScope.Dispose();
                 }
+            }
+
+            /// <summary>
+            /// 指定位置から末尾までの画面を Closing マークし、上にある画面から順に並べて返します。
+            /// </summary>
+            private static List<IGameScreenInternal> MarkSubtreeClosing(
+                List<IGameScreenInternal> list,
+                int index
+            )
+            {
+                var closingScreens = new List<IGameScreenInternal>(list.Count - index);
+                for (var i = list.Count - 1; i >= index; i--)
+                {
+                    list[i].IsClosing = true;
+                    closingScreens.Add(list[i]);
+                }
+                return closingScreens;
+            }
+
+            /// <summary>
+            /// 指定された画面を順に物理破棄し、リストから取り除きます。
+            /// 破棄した画面を現在の画面として持つ、まだ終了していないグループには、外から閉じられたことを伝えます。
+            /// </summary>
+            private static async UniTask TeardownScreensAsync(
+                List<IGameScreenInternal> list,
+                List<IGameScreenInternal> closingScreens,
+                CancellationToken cancellationToken
+            )
+            {
+                foreach (var screen in closingScreens)
+                {
+                    var ownerGroup = screen.OwnerGroup;
+                    try
+                    {
+                        await Screen.TeardownAsync(screen, cancellationToken);
+                    }
+                    catch (Exception exception)
+                    {
+                        LogCloseException(screen, "破棄処理", exception);
+                    }
+                    finally
+                    {
+                        // 破棄の途中で待機側の続きが走り、リストが書き換わることがあるため、位置ではなく参照で取り除く
+                        list.Remove(screen);
+                    }
+
+                    ownerGroup?.NotifyScreenDropped(screen);
+                }
+            }
+
+            private static void LogCloseException(
+                IGameScreenInternal screen,
+                string phase,
+                Exception exception
+            )
+            {
+                if (exception is OperationCanceledException)
+                {
+                    return;
+                }
+
+                UnityEngine.Debug.LogException(
+                    new Exception(
+                        $"[Lilja.ScreenManagement] 画面 '{screen.GetType().Name}' を閉じる途中の{phase}で例外が発生しました。閉じる処理は続行します。",
+                        exception
+                    )
+                );
             }
 
             private static async UniTask TeardownAsyncInternal(

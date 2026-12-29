@@ -26,7 +26,15 @@ namespace Lilja.ScreenManagement
         public bool IsLoaded => true;
 
         /// <inheritdoc />
-        public bool IsUnloadedTemporarily { get; set; }
+        /// <remarks>
+        /// このハンドルは全ての論理画面で共有されるため、状態を持ちません。
+        /// ビューが無いので、一時アンロードされることもありません。
+        /// </remarks>
+        public bool IsUnloadedTemporarily
+        {
+            get => false;
+            set { }
+        }
 
         /// <inheritdoc />
         public bool UnloadsAncestors => false;

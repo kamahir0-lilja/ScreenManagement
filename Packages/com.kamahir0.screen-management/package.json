@@ -13,6 +13,7 @@
   },
   "documentationUrl": "https://github.com/kamahir0-lilja/ScreenManagement/blob/main/README.md",
   "licensesUrl": "https://github.com/kamahir0-lilja/ScreenManagement/blob/main/Packages/com.kamahir0.screen-management/LICENSE",
+  "changelogUrl": "https://github.com/kamahir0-lilja/ScreenManagement/blob/main/Packages/com.kamahir0.screen-management/CHANGELOG.md",
   "dependencies": {
     "com.unity.ugui": "2.0.0"
   },
