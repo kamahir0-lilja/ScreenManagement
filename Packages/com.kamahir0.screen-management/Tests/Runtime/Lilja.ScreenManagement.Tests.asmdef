@@ -1,0 +1,32 @@
+{
+  "name": "Lilja.ScreenManagement.Tests",
+  "rootNamespace": "Lilja.ScreenManagement.Tests",
+  "references": [
+    "Lilja.ScreenManagement",
+    "Lilja.ScreenManagement.Dialog",
+    "UniTask",
+    "UnityEngine.UI",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS",
+    "LILJA_DEPENDENCY_UNITASK_PRESENT"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.cysharp.unitask",
+      "expression": "",
+      "define": "LILJA_DEPENDENCY_UNITASK_PRESENT"
+    }
+  ],
+  "noEngineReferences": false
+}
