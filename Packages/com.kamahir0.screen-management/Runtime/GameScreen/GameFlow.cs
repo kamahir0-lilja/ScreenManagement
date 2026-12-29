@@ -81,6 +81,13 @@ namespace Lilja.ScreenManagement
             }
             catch (Exception)
             {
+                // 外側の操作（下の画面の完了や、外側のグループの切り替え）でまとめて閉じられている最中は、
+                // 破棄を外側に任せる。ここでも破棄すると、同じスタックを二重に書き換えてしまう。
+                if (IsClosing)
+                {
+                    throw;
+                }
+
                 // 6. ロールバック保護：例外・キャンセル発生時、開始後に積み上げられた画面を逆順で強制物理破棄してクリーンアップ
                 while (list.Count > startIndex)
                 {
@@ -100,7 +107,7 @@ namespace Lilja.ScreenManagement
                     }
                     finally
                     {
-                        list.RemoveAt(list.Count - 1);
+                        list.Remove(screen);
                     }
                 }
 
@@ -108,8 +115,11 @@ namespace Lilja.ScreenManagement
             }
             finally
             {
+                // 外側の操作でまとめて閉じられている最中は、破棄と親画面の復帰も外側に任せる
+                var closedByOuterOperation = IsClosing;
+
                 // 8. 正常・異常に関わらず、フロー画面自身をスタックから破棄して終了
-                if (list.Contains(this))
+                if (!closedByOuterOperation && list.Contains(this))
                 {
                     var nextType = callerScreen?.GetType();
                     try
@@ -135,7 +145,12 @@ namespace Lilja.ScreenManagement
 
                 // 9. 親画面が存在し、かつロールバックで既に復元されていない場合は正常復旧
                 // ロールバック時・正常時を問わず、必ず CancellationToken.None を用いて安全かつ確実に復旧させる
-                if (callerScreen != null && list.Count > 0 && list[^1] == callerScreen)
+                if (
+                    !closedByOuterOperation
+                    && callerScreen != null
+                    && list.Count > 0
+                    && list[^1] == callerScreen
+                )
                 {
                     try
                     {

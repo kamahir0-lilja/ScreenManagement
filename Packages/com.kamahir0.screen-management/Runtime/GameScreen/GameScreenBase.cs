@@ -89,6 +89,11 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// 画面が非活性化される際（完全退出または一時停止時）に呼び出されます。
         /// </summary>
+        /// <remarks>
+        /// 退場の演出を書く場所です。上に載っている画面ごとまとめて閉じられる場合、
+        /// <see cref="ExitType.OnClose"/> が通知されるのは一番上の画面だけです。
+        /// 片付けは <see cref="OnViewUnload"/> と <see cref="DisposeCore"/> に書いてください。
+        /// </remarks>
         protected virtual UniTask ExitAsync(
             ExitContext context,
             CancellationToken cancellationToken
@@ -100,16 +105,28 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// 画面オブジェクトが所有するリソースを解放するためのクリーンアップ処理を記述します。
         /// </summary>
+        /// <remarks>
+        /// 画面が破棄されるときに、必ず1回だけ呼び出されます。
+        /// </remarks>
         protected virtual void DisposeCore() { }
 
         /// <summary>
         /// ビューアセットがロードされ、[View] 属性付きフィールドへの依存注入が完了した直後に呼び出されます。
         /// </summary>
+        /// <remarks>
+        /// <see cref="OnViewUnload"/> と必ず対で呼び出されます。
+        /// 下の画面のビューをアンロードする画面が上に開くと、閉じたときにビューが作り直されるため、
+        /// 1つの画面で複数回呼び出されることがあります。
+        /// </remarks>
         protected virtual void OnViewLoaded() { }
 
         /// <summary>
         /// ビューアセットが破棄され、[View] 属性付きフィールドが null クリアされる直前に呼び出されます。
         /// </summary>
+        /// <remarks>
+        /// <see cref="OnViewLoaded"/> が呼び出された後にだけ呼び出されます。
+        /// ビューのロードに失敗した画面では呼び出されません。
+        /// </remarks>
         protected virtual void OnViewUnload() { }
 
         /// <summary>
@@ -165,6 +182,7 @@ namespace Lilja.ScreenManagement
         }
 
         private bool _disposed;
+        private bool _viewLoadedNotified;
         private IViewHandle _cachedViewHandle;
 
         /// <summary>
@@ -172,9 +190,16 @@ namespace Lilja.ScreenManagement
         /// </summary>
         internal bool IsClosing { get; set; }
 
+        /// <summary>
+        /// この画面を所有する画面グループ。グループに属さない画面では null。
+        /// </summary>
+        private protected virtual GameScreenGroup OwnerGroup => null;
+
         #region IGameScreenInternal
 
         GameScreenContext IGameScreenInternal.Context => Context;
+
+        GameScreenGroup IGameScreenInternal.OwnerGroup => OwnerGroup;
 
         bool IGameScreenInternal.IsViewless => IsViewless;
 
@@ -217,11 +242,20 @@ namespace Lilja.ScreenManagement
 
         void IGameScreenInternal.OnViewLoaded()
         {
+            _viewLoadedNotified = true;
             TriggerOnViewLoaded();
         }
 
         void IGameScreenInternal.OnViewUnload()
         {
+            // OnViewLoaded と必ず対にする。ビューのロードに失敗した画面や、
+            // 既に一時アンロード済みの画面には、アンロードを通知しない。
+            if (!_viewLoadedNotified)
+            {
+                return;
+            }
+            _viewLoadedNotified = false;
+
             TriggerOnViewUnload();
 #if LILJA_SCREEN_MANAGEMENT_R3_SUPPORT
             ViewLifetime.Clear();

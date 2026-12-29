@@ -85,8 +85,8 @@ namespace Lilja.ScreenManagement.Dialog
             try
             {
                 await UniTask.WhenAll(
-                    provider.LoadAsync(_frameKey, cancellationToken).SuppressCancellationThrow(),
-                    provider.LoadAsync(_contentKey, cancellationToken).SuppressCancellationThrow()
+                    LoadFramePrefabAsync(provider, cancellationToken),
+                    LoadContentPrefabAsync(provider, cancellationToken)
                 );
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -145,12 +145,8 @@ namespace Lilja.ScreenManagement.Dialog
                 try
                 {
                     var results = await UniTask.WhenAll(
-                        provider
-                            .LoadAsync(_frameKey, cancellationToken)
-                            .SuppressCancellationThrow(),
-                        provider
-                            .LoadAsync(_contentKey, cancellationToken)
-                            .SuppressCancellationThrow()
+                        LoadFramePrefabAsync(provider, cancellationToken),
+                        LoadContentPrefabAsync(provider, cancellationToken)
                     );
 
                     // いずれかがキャンセルされていた場合はフォールバックを生成せずに中断する。
@@ -254,21 +250,75 @@ namespace Lilja.ScreenManagement.Dialog
 
             if (_prefabProvider != null)
             {
-                if (!string.IsNullOrEmpty(_frameKey))
+                // プロバイダーからロードしていたプレハブだけを、1回ずつ解放する
+                if (_holdsFramePrefab)
                 {
                     _prefabProvider.Unload(_frameKey);
                 }
-                if (!string.IsNullOrEmpty(_contentKey))
+                if (_holdsContentPrefab)
                 {
                     _prefabProvider.Unload(_contentKey);
                 }
                 _prefabProvider = null;
             }
+            _holdsFramePrefab = false;
+            _holdsContentPrefab = false;
+            _framePrefab = null;
+            _contentPrefab = null;
 
             return UniTask.CompletedTask;
         }
 
         #endregion
+
+        /// <summary>
+        /// 枠のプレハブをロードします。プロバイダーからのロードは、このハンドルにつき1回だけ行います
+        /// （UnloadAsync での解放と1対1にするため。先読み済みならそのプレハブを返します）。
+        /// </summary>
+        private async UniTask<(bool IsCanceled, GameObject Result)> LoadFramePrefabAsync(
+            IPrefabProvider provider,
+            CancellationToken cancellationToken
+        )
+        {
+            if (_holdsFramePrefab)
+            {
+                return (false, _framePrefab);
+            }
+
+            var (isCanceled, prefab) = await provider
+                .LoadAsync(_frameKey, cancellationToken)
+                .SuppressCancellationThrow();
+            if (!isCanceled)
+            {
+                _framePrefab = prefab;
+                _holdsFramePrefab = true;
+            }
+            return (isCanceled, prefab);
+        }
+
+        /// <summary>
+        /// 中身のプレハブをロードします。プロバイダーからのロードは、このハンドルにつき1回だけ行います。
+        /// </summary>
+        private async UniTask<(bool IsCanceled, GameObject Result)> LoadContentPrefabAsync(
+            IPrefabProvider provider,
+            CancellationToken cancellationToken
+        )
+        {
+            if (_holdsContentPrefab)
+            {
+                return (false, _contentPrefab);
+            }
+
+            var (isCanceled, prefab) = await provider
+                .LoadAsync(_contentKey, cancellationToken)
+                .SuppressCancellationThrow();
+            if (!isCanceled)
+            {
+                _contentPrefab = prefab;
+                _holdsContentPrefab = true;
+            }
+            return (isCanceled, prefab);
+        }
 
         private static GameObject CreateRoot()
         {
@@ -329,5 +379,9 @@ namespace Lilja.ScreenManagement.Dialog
         private readonly Func<GameObject> _fallbackFrameFactory;
         private readonly Func<GameObject> _fallbackContentFactory;
         private IPrefabProvider _prefabProvider;
+        private GameObject _framePrefab;
+        private GameObject _contentPrefab;
+        private bool _holdsFramePrefab;
+        private bool _holdsContentPrefab;
     }
 }

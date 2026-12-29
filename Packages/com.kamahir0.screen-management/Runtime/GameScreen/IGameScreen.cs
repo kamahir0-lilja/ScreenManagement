@@ -25,6 +25,11 @@ namespace Lilja.ScreenManagement
         GameScreenContext Context { get; }
 
         /// <summary>
+        /// この画面を所有する画面グループを取得します。グループに属さない画面では null。
+        /// </summary>
+        GameScreenGroup OwnerGroup { get; }
+
+        /// <summary>
         /// この画面が割り当てられたソート順などの描画レイヤー値。
         /// </summary>
         int Layer { get; set; }
