@@ -1,0 +1,18 @@
+{
+  "sourceExtensions": [".cs", ".mjs", ".sh", ".asmdef"],
+  "testPaths": ["(^|/)Tests/", "\\.test\\.[a-z]+$"],
+  "testNamePatterns": [
+    "\\bpublic (?:void|IEnumerator) {name}\\s*\\(",
+    "\\btest\\(\\s*[\"'`]{name}[\"'`]"
+  ],
+  "ignore": ["node_modules", ".git", "Library", "Temp", "Logs", "UserSettings", "Build", "obj", "bin"],
+  "breakLinks": ["node_modules"],
+  "breakTests": [
+    {
+      "tests": "^Packages/com\\.kamahir0\\.screen-management/Tests/Runtime/",
+      "run": "./scripts/test-unity.sh PlayMode {test}",
+      "failed": "^FAIL {test}$"
+    }
+  ],
+  "verify": ["npm run --silent test:workflow", "./scripts/test-unity.sh"]
+}

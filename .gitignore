@@ -36,3 +36,19 @@ ehthumbs.db
 Thumbs.db
 
 *.log
+
+# お願い駆動開発の道具
+node_modules/
+dist/
+.claude/settings.local.json
+
+# テスト用の Unity プロジェクト
+/TestProject/[Ll]ibrary/
+/TestProject/[Tt]emp/
+/TestProject/[Ll]ogs/
+/TestProject/[Uu]ser[Ss]ettings/
+/TestProject/[Oo]bj/
+/TestProject/*.csproj
+/TestProject/*.sln
+# PlayMode テストの途中で Unity を止めると残る、テスト用の一時シーン
+/TestProject/Assets/InitTestScene*
