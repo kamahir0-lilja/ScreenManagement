@@ -62,6 +62,9 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary> 破棄のフックが呼ばれたスレッド </summary>
         public int DisposeThreadId { get; private set; }
 
+        /// <summary> ビューを降ろす直前のフックが呼ばれたときに、ビューのルートがアクティブだったか </summary>
+        public bool? ViewActiveAtUnload { get; private set; }
+
         public void Finish(string result)
         {
             Complete(result);
@@ -139,6 +142,11 @@ namespace Lilja.ScreenManagement.Tests
 
         protected override void OnViewUnload()
         {
+            var roots = _handle?.RootObjects;
+            if (roots != null && roots.Length > 0 && roots[0] != null)
+            {
+                ViewActiveAtUnload = roots[0].activeSelf;
+            }
             _log.Add($"{Name}:ViewUnload");
         }
 
@@ -315,11 +323,16 @@ namespace Lilja.ScreenManagement.Tests
     {
         /// <param name="name">当たり判定を持つ物の名前</param>
         /// <param name="raycastTarget">当たり判定を有効にするか</param>
-        public RaycastViewHandle(string name, bool raycastTarget = true)
+        /// <param name="camera">渡すと、このカメラに描く Canvas にする。省くと、画面に直接描く Canvas</param>
+        public RaycastViewHandle(string name, bool raycastTarget = true, Camera camera = null)
         {
             _name = name;
             _raycastTarget = raycastTarget;
+            _camera = camera;
         }
+
+        /// <summary> 当たり判定を持つ物 </summary>
+        public GameObject Target { get; private set; }
 
         public GameObject[] RootObjects => _rootObjects;
 
@@ -337,10 +350,20 @@ namespace Lilja.ScreenManagement.Tests
             _root = new GameObject(_name + "Canvas", typeof(RectTransform));
             _root.AddComponent<TestView>();
             var canvas = _root.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            if (_camera != null)
+            {
+                canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                canvas.worldCamera = _camera;
+                canvas.planeDistance = 1f;
+            }
+            else
+            {
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            }
             _root.AddComponent<GraphicRaycaster>();
 
             var target = new GameObject(_name, typeof(RectTransform));
+            Target = target;
             target.transform.SetParent(_root.transform, false);
             var rect = (RectTransform)target.transform;
             rect.anchorMin = Vector2.zero;
@@ -381,6 +404,7 @@ namespace Lilja.ScreenManagement.Tests
 
         private readonly string _name;
         private readonly bool _raycastTarget;
+        private readonly Camera _camera;
         private GameObject _root;
         private GameObject[] _rootObjects = Array.Empty<GameObject>();
     }

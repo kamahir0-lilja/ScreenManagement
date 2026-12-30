@@ -70,6 +70,9 @@ namespace Lilja.ScreenManagement
 
         internal SessionBase Top => _stack.Count > 0 ? _stack[^1] : null;
 
+        /// <summary> 始まった操作の通し番号。同じ操作の途中かどうかを見分けるために使う </summary>
+        internal int OperationSerial { get; private set; }
+
         /// <summary> 今、画面を覆っている演出。覆っていなければ null </summary>
         internal ITransition Cover { get; set; }
 
@@ -87,6 +90,7 @@ namespace Lilja.ScreenManagement
                 );
             }
             _operation = name;
+            OperationSerial++;
             return new OperationScope(this);
         }
 

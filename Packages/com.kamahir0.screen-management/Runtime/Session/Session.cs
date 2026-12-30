@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using UnityEngine;
 
 namespace Lilja.ScreenManagement
 {
@@ -84,7 +83,7 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary>
-        /// 複数の Layer に、まとめて Screen を出す。渡した順に読み込み、全部が揃ってから入場が届く。
+        /// 複数の Layer に、まとめて Screen を出す。渡した順に関係なく、奥の Layer から読み込み、全部が揃ってから入場が届く。
         /// 画面が覆われていれば、出し終えたときに覆いが外れる。
         /// </summary>
         /// <param name="assignments"><see cref="ScreenLayer.With{TArgs, TResult}"/> で作った割り当て</param>
@@ -108,11 +107,11 @@ namespace Lilja.ScreenManagement
         /// <summary> 今のビューの状態（上の Session の都合で決まる） </summary>
         internal SessionViewState ViewState { get; set; }
 
-        /// <summary> 見せられるビューを、一度でも出し終えたか </summary>
-        internal bool HasShown { get; set; }
-
-        /// <summary> 下の Session に入力が抜けないようにする板。一番下の Session には無い </summary>
-        internal GameObject InputBlocker { get; set; }
+        /// <summary>
+        /// 下を覆う効力が出ているか。この Session か、その上に呼ばれた Session が、見せる物を出した（または、覆っている間に出し始めた）ときに true になる。
+        /// 一度 true になったら、閉じるまで戻らない
+        /// </summary>
+        internal bool CoversBelow { get; set; }
 
         /// <summary>
         /// 閉じている途中か、これから閉じることが決まっているか。

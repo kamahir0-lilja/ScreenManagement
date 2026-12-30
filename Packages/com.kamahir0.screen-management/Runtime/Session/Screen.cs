@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace Lilja.ScreenManagement
 {
@@ -157,7 +158,19 @@ namespace Lilja.ScreenManagement
         {
             Layer = layer;
             layer.CurrentScreen = this;
+            LastContext = layer.Owner.Context;
         }
+
+        /// <summary> 最後に載っていた先のコンテキスト。Layer から外れた後も覚えておく </summary>
+        internal SessionContext LastContext { get; private set; }
+
+        /// <summary> ビューハンドルが、先読みしたアセットを握っているかもしれないか。ハンドルの解放を呼んだら false に戻す </summary>
+        internal bool MayHoldPreloadedAssets { get; set; }
+
+        /// <summary>
+        /// 基盤が切った当たり判定。元から切ってあった物を、戻すときに入れないために覚えておく。
+        /// </summary>
+        internal List<BaseRaycaster> DisabledRaycasters { get; } = new();
 
         internal void Detach()
         {
@@ -325,11 +338,13 @@ namespace Lilja.ScreenManagement
         /// <param name="cancellationToken">待つのをやめるためのトークン</param>
         public async UniTask<TResult> WaitForResultAsync(CancellationToken cancellationToken = default)
         {
-            var context = Context;
-            // 操作の途中（フックの中など）から呼ばれたときは、下で操作の終わりを待たない。
+            // 操作の途中（フックの中など）から呼ばれたときは、その操作の番号を覚えておく。
+            // 同じ操作の途中に結果が出たら、下で操作の終わりを待たない。
             // 待つと、操作はフックの終わりを待ち、フックは操作の終わりを待って、止まる
             // 経緯: session-screen-layer / テスト: Waiting_for_result_inside_hook_does_not_hang
-            var calledDuringOperation = context != null && context.IsOperating;
+            var startContext = Context ?? LastContext;
+            var startSerial =
+                startContext != null && startContext.IsOperating ? startContext.OperationSerial : 0;
 
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken,
@@ -342,16 +357,24 @@ namespace Lilja.ScreenManagement
             finally
             {
                 // 別のスレッドでキャンセルされても、続きはメインスレッドで走らせる
+                // 経緯: session-screen-layer / テスト: Waiter_resumes_on_main_thread_when_canceled_from_another_thread
                 await UniTask.SwitchToMainThread();
 
                 // 結果（成功、失敗、キャンセル）が、操作の途中（フックの中など）で出たときは、操作が終わるまで待ってから続きを走らせる。
                 // 待たないと、待っていた側の続きが操作の途中に走り、次の操作が「別の操作の途中」として拒まれる。
                 // 成功のときだけ待つ形にすると、失敗を受けて次を出す書き方が拒まれる
                 // 経緯: session-screen-layer / テスト: Result_set_inside_hook_resumes_waiter_after_operation, Waiter_can_show_next_screen_after_screen_fails_inside_hook
-                if (!calledDuringOperation)
+                // 破棄された後は、載っている先が分からなくなるので、最後に載っていた先を使う。
+                // 出す前から待ち始めた場合も、ここで拾える
+                // 経緯: session-screen-layer / テスト: Wait_started_before_show_resumes_after_operation_when_disposed
+                var context = Context ?? LastContext ?? startContext;
+                // 待ち始めたときと同じ操作の途中なら、待たない（上のとおり）。別の操作の途中なら、待つ。
+                // 「操作の途中に待ち始めたら、いつも待たない」にすると、フックの中から見張り始めた処理が、後の操作の途中に走る
+                // 経緯: session-screen-layer / テスト: Wait_started_in_hook_resumes_after_later_operation
+                var sameOperation =
+                    startSerial != 0 && context != null && context.OperationSerial == startSerial;
+                if (!sameOperation)
                 {
-                    // 破棄された後は、載っていた先が分からなくなるので、待ち始めたときのコンテキストを使う
-                    context = Context ?? context;
                     while (context != null && context.IsOperating)
                     {
                         await UniTask.Yield();

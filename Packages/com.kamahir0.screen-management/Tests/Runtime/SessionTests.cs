@@ -35,6 +35,22 @@ namespace Lilja.ScreenManagement.Tests
             );
         }
 
+        /// <summary>
+        /// 画面の中央で当たり判定を取り、当たった物の名前を、手前から順に返す。
+        /// </summary>
+        private static async UniTask<List<string>> RaycastCenterAsync()
+        {
+            await UniTask.Yield();
+            Canvas.ForceUpdateCanvases();
+            var hits = new List<RaycastResult>();
+            var pointer = new PointerEventData(EventSystem.current)
+            {
+                position = new Vector2(Screen.width / 2f, Screen.height / 2f),
+            };
+            EventSystem.current.RaycastAll(pointer, hits);
+            return hits.ConvertAll(hit => hit.gameObject.name);
+        }
+
         [UnityTest]
         public IEnumerator Call_returns_result_of_session() =>
             UniTask.ToCoroutine(async () =>
@@ -552,6 +568,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(0, context.Sessions.Count);
                 log.AssertOrder("U:Dispose", "A:Dispose");
                 Assert.AreEqual(1, log.CountOf("A:ViewLoaded"), "すぐ閉じる下のビューは、作り直されない");
+                Assert.IsFalse(log.Contains("A:Enter(Resumed)"), "すぐ閉じる下の Screen に、再開は届かない");
                 Assert.IsFalse(log.Contains("A:Enter(Resumed,reloaded)"), "すぐ閉じる下の Screen に、再開は届かない");
             });
 
@@ -585,8 +602,12 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(0, context.Sessions.Count);
                 log.AssertOrder("U:Dispose", "B:Dispose", "A:Dispose");
                 Assert.AreEqual(1, log.CountOf("B:ViewLoaded"), "すぐ閉じる真ん中のビューは、作り直されない");
-                Assert.IsFalse(log.Contains("B:Enter(Resumed,reloaded)"), "すぐ閉じる真ん中の Screen に、再開は届かない");
                 Assert.AreEqual(1, log.CountOf("A:ViewLoaded"), "すぐ閉じる一番下のビューも、作り直されない");
+                foreach (var name in new[] { "A", "B" })
+                {
+                    Assert.IsFalse(log.Contains($"{name}:Enter(Resumed)"), $"すぐ閉じる {name} に、再開は届かない");
+                    Assert.IsFalse(log.Contains($"{name}:Enter(Resumed,reloaded)"), $"すぐ閉じる {name} に、再開は届かない");
+                }
             });
 
         [UnityTest]
@@ -685,25 +706,13 @@ namespace Lilja.ScreenManagement.Tests
                     );
                     var upperTask = upper.CallAsync(lower, "u");
                     await TestAsync.Until(() => log.Contains("F:Enter(Opened)"), "上の表示");
-                    await UniTask.Yield();
-                    Canvas.ForceUpdateCanvases();
 
-                    var hits = new List<RaycastResult>();
-                    var pointer = new PointerEventData(EventSystem.current)
-                    {
-                        position = new Vector2(Screen.width / 2f, Screen.height / 2f),
-                    };
-                    EventSystem.current.RaycastAll(pointer, hits);
-                    var names = hits.ConvertAll(hit => hit.gameObject.name);
+                    var names = await RaycastCenterAsync();
                     var report = string.Join(", ", names);
 
                     Assert.Greater(names.Count, 0, "当たり判定が1つも取れていない");
                     Assert.AreEqual("Back", names[0], $"入力は、手前の Layer を抜けて、奥の Layer に届く。実際: {report}");
-                    var lowerIndex = names.IndexOf("Lower");
-                    Assert.IsTrue(
-                        lowerIndex < 0 || lowerIndex > 1,
-                        $"下の Session との間に、入力を遮る物がある。実際: {report}"
-                    );
+                    Assert.IsFalse(names.Contains("Lower"), $"下の Session のビューには、当たらない。実際: {report}");
 
                     upperRelease.TrySetResult("x");
                     await TestAsync.Result(upperTask, "上の結果");
@@ -714,6 +723,308 @@ namespace Lilja.ScreenManagement.Tests
                 {
                     UnityEngine.Object.Destroy(eventSystemObject);
                 }
+            });
+
+        [UnityTest]
+        public IEnumerator Input_reaches_camera_space_view_of_upper_session() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var eventSystemObject = new GameObject("EventSystem", typeof(EventSystem));
+                var cameraObject = new GameObject("TestCamera", typeof(Camera));
+                try
+                {
+                    var log = new EventLog();
+                    var context = SessionContext.Create();
+                    var l = new ProbeScreen("L", log, new RaycastViewHandle("Lower"));
+                    var release = new UniTaskCompletionSource<string>();
+                    var lower = OpenLower(l, release);
+                    var lowerTask = lower.CallAsync(context, "l");
+                    await TestAsync.Until(() => log.Contains("L:Enter(Opened)"), "下の表示");
+
+                    // 上の Screen のビューは、カメラに描く Canvas
+                    var upper = new ProbeScreen(
+                        "U",
+                        log,
+                        new RaycastViewHandle("Upper", camera: cameraObject.GetComponent<Camera>())
+                    );
+                    var upperTask = upper.CallAsync(lower, "u");
+                    await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+
+                    var names = await RaycastCenterAsync();
+                    var report = string.Join(", ", names);
+                    Assert.Greater(names.Count, 0, "当たり判定が1つも取れていない");
+                    Assert.AreEqual("Upper", names[0], $"上の Session のビューに、入力が届く。実際: {report}");
+
+                    upper.Finish("x");
+                    await TestAsync.Result(upperTask, "上の結果");
+                    release.TrySetResult("end");
+                    await TestAsync.Result(lowerTask, "下の結果");
+                }
+                finally
+                {
+                    UnityEngine.Object.Destroy(eventSystemObject);
+                    UnityEngine.Object.Destroy(cameraObject);
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Lower_session_gets_no_input_from_the_moment_upper_is_called() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var eventSystemObject = new GameObject("EventSystem", typeof(EventSystem));
+                try
+                {
+                    var log = new EventLog();
+                    var context = SessionContext.Create();
+                    var handle = new RaycastViewHandle("Lower");
+                    var l = new ProbeScreen("L", log, handle);
+                    var release = new UniTaskCompletionSource<string>();
+                    var lower = OpenLower(l, release);
+                    var lowerTask = lower.CallAsync(context, "l");
+                    await TestAsync.Until(() => log.Contains("L:Enter(Opened)"), "下の表示");
+                    CollectionAssert.Contains(await RaycastCenterAsync(), "Lower", "呼ぶ前は、下に入力が届く");
+                    EventSystem.current.SetSelectedGameObject(handle.Target);
+
+                    // 上の Session は、Screen を出す前に待つ。下のビューは、まだ見えている
+                    var gate = new UniTaskCompletionSource<string>();
+                    var upper = new ScriptSession(
+                        async (session, _, cancellationToken) =>
+                            await gate.Task.AttachExternalCancellation(cancellationToken)
+                    );
+                    var upperTask = upper.CallAsync(lower, "u");
+                    await TestAsync.Until(() => context.Sessions.Count == 2, "上の Session が積まれる");
+
+                    var names = await RaycastCenterAsync();
+                    Assert.IsFalse(
+                        names.Contains("Lower"),
+                        $"呼んだ時点から、下に入力は届かない。実際: {string.Join(", ", names)}"
+                    );
+                    Assert.IsNull(EventSystem.current.currentSelectedGameObject, "下の UI の選択は、外れる");
+
+                    gate.TrySetResult("x");
+                    await TestAsync.Result(upperTask, "上の結果");
+                    CollectionAssert.Contains(await RaycastCenterAsync(), "Lower", "戻ったら、下に入力が届く");
+
+                    release.TrySetResult("end");
+                    await TestAsync.Result(lowerTask, "下の結果");
+                }
+                finally
+                {
+                    UnityEngine.Object.Destroy(eventSystemObject);
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Lower_stays_hidden_between_screens_called_by_session_without_views() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                var release = new UniTaskCompletionSource<string>();
+                var lower = OpenLower(a, release);
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+                var root = a.Handle.RootObjects[0];
+
+                // Screen を出さない Session が、Screen を2つ、順に単独で呼ぶ。間で待つ
+                var first = new ProbeScreen("S1", log);
+                var second = new ProbeScreen("S2", log) { AloneMode = BelowMode.Unload };
+                var between = new UniTaskCompletionSource();
+                var flow = new ScriptSession(
+                    async (session, _, cancellationToken) =>
+                    {
+                        await first.CallAsync(session, "1", cancellationToken);
+                        await between.Task;
+                        await second.CallAsync(session, "2", cancellationToken);
+                        return "flow";
+                    }
+                );
+                var flowTask = flow.CallAsync(lower, "f");
+                await TestAsync.Until(() => log.Contains("S1:Enter(Opened)"), "1つ目の表示");
+                Assert.IsFalse(root.activeSelf, "1つ目が出たら、下は止まる");
+
+                first.Finish("x");
+                await TestAsync.Until(() => first.IsDisposedProbe && !context.IsOperating, "1つ目が閉じる");
+                Assert.IsFalse(root.activeSelf, "1つ目と2つ目の間で、下は見えない");
+
+                between.TrySetResult();
+                await TestAsync.Until(() => log.Contains("S2:Enter(Opened)"), "2つ目の表示");
+                second.Finish("y");
+                await TestAsync.Result(flowTask, "流れの結果");
+
+                Assert.IsTrue(a.IsViewLoaded, "全部閉じたら、下は戻る");
+                Assert.AreEqual(2, a.Handle.LoadCount, "下のビューを作り直すのは、戻るときの1回だけ");
+
+                release.TrySetResult("end");
+                await TestAsync.Result(lowerTask, "下の結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Lower_stays_active_under_keep_active_screen_called_by_session_without_views() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                var release = new UniTaskCompletionSource<string>();
+                var lower = OpenLower(a, release);
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+                var root = a.Handle.RootObjects[0];
+
+                // Screen を出さない Session（既定は「止める」）が、下をそのまま重ねる Screen を呼ぶ
+                var popup = new ProbeScreen("P", log) { AloneMode = BelowMode.KeepActive };
+                var flow = new ScriptSession(
+                    async (session, _, cancellationToken) =>
+                        await popup.CallAsync(session, "p", cancellationToken)
+                );
+                var flowTask = flow.CallAsync(lower, "f");
+                await TestAsync.Until(() => log.Contains("P:Enter(Opened)"), "ポップアップの表示");
+
+                Assert.IsTrue(root.activeSelf, "下をそのまま重ねる Screen が出ても、下は止まらない");
+
+                popup.Finish("x");
+                await TestAsync.Result(flowTask, "流れの結果");
+                release.TrySetResult("end");
+                await TestAsync.Result(lowerTask, "下の結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Failed_first_show_under_cover_does_not_leave_lower_stopped() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                var release = new UniTaskCompletionSource<string>();
+                var lower = OpenLower(a, release);
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+                var root = a.Handle.RootObjects[0];
+
+                // 上の Session が、演出つきで最初の Screen を出そうとして、読み込みに失敗する。その後、何も出さずに待つ
+                var broken = new ProbeScreen("Broken", log);
+                broken.Handle.LoadException = new InvalidOperationException("load failed");
+                var failed = false;
+                var gate = new UniTaskCompletionSource<string>();
+                var upper = new ScriptSession(
+                    async (session, _, cancellationToken) =>
+                    {
+                        try
+                        {
+                            await session.NewLayer().ShowAsync(broken, "b", new RecordingTransition(log));
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            failed = true;
+                        }
+                        return await gate.Task.AttachExternalCancellation(cancellationToken);
+                    }
+                );
+                var upperTask = upper.CallAsync(lower, "u");
+                await TestAsync.Until(() => failed && !context.IsOperating, "上の失敗");
+
+                Assert.IsTrue(root.activeSelf, "上が何も出せなかったら、下は止めたままにしない");
+
+                gate.TrySetResult("x");
+                await TestAsync.Result(upperTask, "上の結果");
+                release.TrySetResult("end");
+                await TestAsync.Result(lowerTask, "下の結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Lower_is_stopped_before_upper_view_loads_when_covered() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var transition = new RecordingTransition(log);
+                var context = SessionContext.Create(transition);
+                var a = new ProbeScreen("A", log);
+                var release = new UniTaskCompletionSource<string>();
+                var lower = OpenLower(a, release);
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+                var root = a.Handle.RootObjects[0];
+
+                bool? lowerActiveWhenUpperLoads = null;
+                var upper = new ProbeScreen("U", log);
+                upper.ViewLoading = () =>
+                {
+                    lowerActiveWhenUpperLoads = root.activeSelf;
+                    return null;
+                };
+                var upperTask = upper.CallAsync(lower, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+
+                Assert.AreEqual(
+                    false,
+                    lowerActiveWhenUpperLoads,
+                    "覆っている間に出すときは、上のビューを読み込む前に、下を止める"
+                );
+
+                upper.Finish("x");
+                await TestAsync.Result(upperTask, "上の結果");
+                release.TrySetResult("end");
+                await TestAsync.Result(lowerTask, "下の結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Canceled_lower_session_is_not_shown_again_before_closing() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                var release = new UniTaskCompletionSource<string>();
+                var lower = OpenLower(a, release);
+                using var cancellation = new CancellationTokenSource();
+                var lowerTask = lower.CallAsync(context, "l", cancellation.Token);
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+
+                // 下を止める（既定）Session を重ねる
+                var upper = new ProbeScreen("U", log);
+                var upperTask = upper.CallAsync(lower, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+
+                cancellation.Cancel();
+                await TestAsync.Settle(lowerTask, "下の終了");
+                await TestAsync.Settle(upperTask, "上の終了");
+
+                Assert.AreEqual(0, context.Sessions.Count);
+                Assert.AreEqual(
+                    false,
+                    a.ViewActiveAtUnload,
+                    "すぐ閉じる下のビューは、止めたまま閉じる。閉じる前に、もう一度見せない"
+                );
+            });
+
+        [UnityTest]
+        public IEnumerator View_handle_is_released_once_when_closed_while_unloaded() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                var release = new UniTaskCompletionSource<string>();
+                var lower = OpenLower(a, release);
+                using var cancellation = new CancellationTokenSource();
+                var lowerTask = lower.CallAsync(context, "l", cancellation.Token);
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+
+                // 下を降ろす Session を重ねてから、下ごと閉じる。下のビューは、降ろしてあるまま閉じる
+                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upperTask = upper.CallAsync(lower, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+                Assert.AreEqual(1, a.Handle.UnloadCallCount, "降ろすときに、1回解放した");
+
+                cancellation.Cancel();
+                await TestAsync.Settle(lowerTask, "下の終了");
+                await TestAsync.Settle(upperTask, "上の終了");
+
+                Assert.IsTrue(a.IsDisposedProbe);
+                Assert.AreEqual(1, a.Handle.LoadCount);
+                Assert.AreEqual(1, a.Handle.UnloadCallCount, "降ろしてあるビューの解放を、閉じるときに重ねて呼ばない");
             });
 
         [UnityTest]

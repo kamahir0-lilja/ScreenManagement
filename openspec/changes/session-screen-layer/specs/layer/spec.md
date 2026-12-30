@@ -86,7 +86,7 @@ Screen には、初期化、ビューを読み込む直前、ビューを読み�
 
 ### Requirement: Screen の結果は、出した側が受け取る
 
-Screen は結果を返せ、Screen を出した側は、その結果を待てなければならない（MUST）。Screen が失敗として終わったら、待っていた側に例外が届く。結果や失敗が、操作の途中（フックの中など）で出たときは、待っていた側の続きは、その操作が終わってから走る。フックの中で結果を待っても、止まってはならない。（要件: C1）
+Screen は結果を返せ、Screen を出した側は、その結果を待てなければならない（MUST）。Screen が失敗として終わったら、待っていた側に例外が届く。結果や失敗が、操作の途中（フックの中など）で出たときは、待っていた側の続きは、その操作が終わってから走る。待ち始めたのがフックの中でも、出す前でも同じ。フックの中で結果を待っても、止まってはならない。別のスレッドで待つのをやめさせても、続きはメインスレッドで走る。（要件: C1）
 
 #### Scenario: Session が、Layer に出した Screen の結果を待つ
 
@@ -111,6 +111,24 @@ Screen は結果を返せ、Screen を出した側は、その結果を待てな
 - **WHEN** Screen の入場のフックの中で、すでに結果を返している別の Screen の結果を待つ
 - **THEN** 止まらずに、結果を受け取れる
 - **検証**: 自動 Waiting_for_result_inside_hook_does_not_hang
+
+#### Scenario: フックの中から見張り始めた処理が、後の操作の途中で結果を受け取る
+
+- **WHEN** 入場のフックの中から、待たずに、別の Screen の結果を見張り始める。その Screen が、後の別の操作の途中（上の Session が閉じて戻ったときの入場のフックの中）で、結果を返す
+- **THEN** 見張っていた側の続きは、その操作が終わってから走る。続きの中で、すぐ次の Screen を出せる
+- **検証**: 自動 Wait_started_in_hook_resumes_after_later_operation
+
+#### Scenario: 出す前から結果を待っていた Screen が、入れ替えで破棄される
+
+- **WHEN** Screen を出す前から結果を待ち始め、その Screen を出した後、同じ Layer に別の Screen を出す
+- **THEN** 待っていた側にキャンセルが届く。その続きは、入れ替えの操作が終わってから走り、すぐ次の Screen を出せる
+- **検証**: 自動 Wait_started_before_show_resumes_after_operation_when_disposed
+
+#### Scenario: 別のスレッドで、結果を待つのをやめさせる
+
+- **WHEN** 結果を待つときに渡したトークンを、メインスレッドではないスレッドでキャンセルする
+- **THEN** 待っていた側の続きは、メインスレッドで走る
+- **検証**: 自動 Waiter_resumes_on_main_thread_when_canceled_from_another_thread
 
 #### Scenario: Screen が失敗として終わる
 
@@ -156,13 +174,25 @@ Screen は、自分が破棄されたことと、今のビューの個体が降�
 
 ### Requirement: 出すのに失敗したら、片付けて、原因を返す
 
-Screen を出す途中（アセットの先読み、ビューの読み込み、入場）で失敗したら、その操作で出そうとした Screen を全部片付けて破棄し、先読みしたアセットを手放し、原因を出そうとした側に返さなければならない（MUST）。Session は、その後も続けられる。先読みで失敗したときは、Layer に載っていた Screen は閉じずに残る。
+Screen を出す途中（アセットの先読み、初期化、ビューの読み込み、入場）で失敗したら、その操作で出そうとした Screen を全部片付け、先読みしたアセットを手放し、原因を出そうとした側に返さなければならない（MUST）。その操作で初めて出そうとした Screen は、破棄する。閉じるだけで残してあった Screen は、閉じた状態に戻し、破棄しない。Session は、その後も続けられる。先読みで失敗したときは、Layer に載っていた Screen は閉じずに残る。
 
 #### Scenario: アセットの先読みで失敗する
 
 - **WHEN** Screen が載っている Layer と空の Layer に、まとめて Screen を出し、片方の先読みは成功して、もう片方の先読みが失敗する
 - **THEN** 原因がそのまま届く。出そうとした2つの Screen は破棄され、先読みしたアセットは手放される。載っていた Screen は、そのまま残る
 - **検証**: 自動 Preload_failure_disposes_screens_and_releases_preloaded_assets
+
+#### Scenario: 先読みの後、初期化で失敗する
+
+- **WHEN** プレハブのビューを持つ Screen を出し、先読みは成功して、初期化が例外を投げる
+- **THEN** 原因がそのまま届き、Screen は破棄され、先読みしたプレハブは手放される
+- **検証**: 自動 Initialize_failure_releases_preloaded_assets
+
+#### Scenario: 残してあった Screen を、失敗する Screen とまとめて出す
+
+- **WHEN** 閉じるだけで残してあった Screen を、先読みに失敗する Screen とまとめて出す
+- **THEN** 残してあった Screen は破棄されず、もう一度出せる。失敗した Screen は破棄される
+- **検証**: 自動 Kept_screen_survives_failed_batch
 
 #### Scenario: ビューを読み込めない
 

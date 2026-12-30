@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 
 namespace Lilja.ScreenManagement
 {
@@ -16,14 +16,12 @@ namespace Lilja.ScreenManagement
         // 描画の順の数値の割り振り。Canvas の順は 32767 までなので、深さ・Layer・Canvas の数に上限がある。
         // 1つの Session が使う幅は 1000。その中の割り振りは次のとおり。
         //   0 〜 799    Layer（20枚）× 1つの Screen のビューの Canvas（40個）
-        //   800 〜 998  空けてある。全部の Layer より手前で、上の Session より奥
-        //   999         上に呼ばれた Session が置く、入力を遮る板
+        //   800 〜 999  空けてある。全部の Layer より手前で、上の Session より奥
         private const int OrdersPerSession = 1000;
         private const int OrdersPerLayer = 40;
         private const int MaxSessionDepth = 32;
 
-        /// <summary> 入力を遮る板の名前 </summary>
-        internal const string InputBlockerName = "SessionInputBlocker";
+        private static readonly List<BaseRaycaster> _raycasterBuffer = new(8);
 
         private const string PlaceholderSceneName = "ScreenManagementPlaceholder";
 
@@ -43,7 +41,17 @@ namespace Lilja.ScreenManagement
                 return UniTask.CompletedTask;
             }
             handle.Initialize(screen.GetType());
+            screen.MayHoldPreloadedAssets = true;
             return handle.PreloadAsync(context, cancellationToken);
+        }
+
+        /// <summary>
+        /// ビューハンドルの解放を呼ぶ。例外はログに出して続ける。
+        /// </summary>
+        private static UniTask ReleaseHandleAsync(ScreenBase screen, IViewHandle handle, string label)
+        {
+            screen.MayHoldPreloadedAssets = false;
+            return RunSafelyAsync(() => handle.UnloadAsync(CancellationToken.None), label);
         }
 
         /// <summary>
@@ -74,10 +82,7 @@ namespace Lilja.ScreenManagement
             catch
             {
                 // 読み込めなかった。読み込みの後のフックは呼んでいないので、対になるフックも呼ばない
-                await RunSafelyAsync(
-                    () => handle.UnloadAsync(CancellationToken.None),
-                    $"{screen.GetType().Name} のビューの片付け"
-                );
+                await ReleaseHandleAsync(screen, handle, $"{screen.GetType().Name} のビューの片付け");
                 throw;
             }
             finally
@@ -116,16 +121,29 @@ namespace Lilja.ScreenManagement
                 ? ScreenViewState.TemporarilyUnloaded
                 : ScreenViewState.NotLoaded;
 
+            var handle = screen.GetViewHandle();
             if (screen.ViewState != ScreenViewState.Loaded)
             {
                 if (!temporarily)
                 {
+                    // ビューは無いが、先読みしたアセットを握っていることがある。最後の片付けでは、それも手放す。
+                    // 飛ばすと、先読みの後（初期化など）で失敗した Screen のアセットが、解放されないまま残る
+                    // 経緯: session-screen-layer / テスト: Initialize_failure_releases_preloaded_assets
+                    // 握っていないとき（上の Session の都合で降ろしてある間に閉じるとき、など）は、呼ばない。解放を重ねて呼ぶことになる
+                    // 経緯: session-screen-layer / テスト: View_handle_is_released_once_when_closed_while_unloaded
+                    if (handle != null && screen.MayHoldPreloadedAssets)
+                    {
+                        await ReleaseHandleAsync(
+                            screen,
+                            handle,
+                            $"{screen.GetType().Name} の先読みしたアセットの解放"
+                        );
+                    }
                     screen.ViewState = ScreenViewState.NotLoaded;
                 }
                 return;
             }
 
-            var handle = screen.GetViewHandle();
             if (handle == null)
             {
                 screen.ViewState = unloaded;
@@ -135,6 +153,14 @@ namespace Lilja.ScreenManagement
             try
             {
                 EnsurePlaceholderSceneIfLast();
+            }
+            catch (Exception exception)
+            {
+                Log("空のシーンの用意", exception);
+            }
+
+            try
+            {
                 screen.InvokeOnViewUnload();
             }
             catch (Exception exception)
@@ -152,10 +178,8 @@ namespace Lilja.ScreenManagement
             }
 
             screen.DeactivatedRoots.Clear();
-            await RunSafelyAsync(
-                () => handle.UnloadAsync(CancellationToken.None),
-                $"{screen.GetType().Name} のビューの破棄"
-            );
+            screen.DisabledRaycasters.Clear();
+            await ReleaseHandleAsync(screen, handle, $"{screen.GetType().Name} のビューの破棄");
             screen.ViewState = unloaded;
         }
 
@@ -223,10 +247,10 @@ namespace Lilja.ScreenManagement
 
             var mode = session.GetBelowMode();
 
-            // 上の Session が Screen を出し終えるまでは、下を止めない。
+            // 上の Session（か、その上に呼ばれた Session）が見せる物を出すまでは、下を止めない。
             // 呼んだ時点で止めると、上のビューを読み込んでいる間、何も出ていない画面が見える
             // 経緯: session-screen-layer / テスト: Lower_view_stays_until_upper_session_shows_a_screen
-            if (mode == BelowMode.Deactivate && !session.HasShown)
+            if (mode == BelowMode.Deactivate && !session.CoversBelow)
             {
                 return BelowMode.KeepActive;
             }
@@ -234,37 +258,103 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary>
-        /// 下の Session に入力が抜けないようにする、見えない板を作る。Session の全部の Layer より奥、下の Session の全部より手前に置く。
-        /// Screen のビューごとに置くと、手前の Layer の板が、奥の Layer への入力まで遮る
+        /// この Session に、下を覆う効力を出す。この Session が下を隠す（止める、降ろす）なら、すぐ下の Session にも効力を出し、同じ判断を下へ続ける。
+        /// 下の Session にも付けるのは、Screen を出さない Session をはさんだときのため。
+        /// 付けないと、上で呼んだ Screen が閉じるたびに、Screen を出さない Session の下のビューが、見えたり作り直されたりする
         /// </summary>
-        // 経緯: session-screen-layer / テスト: Input_reaches_all_layers_of_top_session_but_not_lower_session
-        private static GameObject CreateInputBlocker(int depth)
+        /// <returns>この呼び出しで、新しく効力を出した Session</returns>
+        // 経緯: session-screen-layer / テスト: Lower_stays_hidden_between_screens_called_by_session_without_views
+        private static List<SessionBase> MarkCoversBelow(SessionContext context, SessionBase session)
         {
-            var root = new GameObject(InputBlockerName, typeof(RectTransform));
-            UnityEngine.Object.DontDestroyOnLoad(root);
-            var canvas = root.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = depth * OrdersPerSession - 1;
-            root.AddComponent<GraphicRaycaster>();
+            var marked = new List<SessionBase>();
+            var stack = context.Stack;
+            for (var i = stack.IndexOf(session); i >= 0; i--)
+            {
+                if (!stack[i].CoversBelow)
+                {
+                    stack[i].CoversBelow = true;
+                    marked.Add(stack[i]);
+                }
 
-            var plate = new GameObject("Plate", typeof(RectTransform));
-            plate.transform.SetParent(root.transform, false);
-            var rect = (RectTransform)plate.transform;
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.sizeDelta = Vector2.zero;
-            rect.anchoredPosition = Vector2.zero;
-            plate.AddComponent<InvisibleGraphic>().raycastTarget = true;
-            return root;
+                // 下をそのまま重ねる Session は、下を隠さない。その下には、効力を伝えない。
+                // 伝えると、Screen を出さない Session が、下をそのまま重ねる Screen（ポップアップなど）を呼んだときに、下が止まる
+                // 経緯: session-screen-layer / テスト: Lower_stays_active_under_keep_active_screen_called_by_session_without_views
+                if (EffectiveBelowMode(context, stack[i]) == BelowMode.KeepActive)
+                {
+                    break;
+                }
+            }
+            return marked;
         }
 
-        private static void DestroyInputBlocker(SessionBase session)
+        /// <summary>
+        /// 先頭でない Session のビューの当たり判定を切り、先頭の Session のビューの当たり判定を戻す。
+        /// 下に入力が抜けないようにするために、見えない板を置く方法は採らない。
+        /// 板は、画面に直接描く UI として置くことになり、カメラに描く UI や 3D の物への入力より必ず先に当たる。上の Session 自身の入力まで遮る
+        /// </summary>
+        // 経緯: session-screen-layer / テスト: Input_reaches_camera_space_view_of_upper_session, Lower_session_gets_no_input_from_the_moment_upper_is_called
+        private static void ApplyInputState(SessionContext context)
         {
-            if (session.InputBlocker != null)
+            var stack = context.Stack;
+            for (var i = 0; i < stack.Count; i++)
             {
-                UnityEngine.Object.Destroy(session.InputBlocker);
+                var isTop = i == stack.Count - 1;
+                foreach (var layer in stack[i].LayerList)
+                {
+                    var screen = layer.CurrentScreen;
+                    if (screen == null || screen.ViewState != ScreenViewState.Loaded)
+                    {
+                        continue;
+                    }
+
+                    if (isTop)
+                    {
+                        foreach (var raycaster in screen.DisabledRaycasters)
+                        {
+                            if (raycaster != null)
+                            {
+                                raycaster.enabled = true;
+                            }
+                        }
+                        screen.DisabledRaycasters.Clear();
+                        continue;
+                    }
+
+                    var roots = screen.GetViewHandle()?.RootObjects;
+                    if (roots == null)
+                    {
+                        continue;
+                    }
+                    foreach (var root in roots)
+                    {
+                        if (root == null)
+                        {
+                            continue;
+                        }
+
+                        _raycasterBuffer.Clear();
+                        root.GetComponentsInChildren(true, _raycasterBuffer);
+                        foreach (var raycaster in _raycasterBuffer)
+                        {
+                            // 元から切ってあった物には触らない
+                            if (raycaster.enabled)
+                            {
+                                raycaster.enabled = false;
+                                screen.DisabledRaycasters.Add(raycaster);
+                            }
+                        }
+                        _raycasterBuffer.Clear();
+
+                        // キーやパッドの決定は、当たり判定を通らず、選択中の物へ届く。覆われた Session の物が選択されていたら、外す
+                        var eventSystem = EventSystem.current;
+                        var selected = eventSystem != null ? eventSystem.currentSelectedGameObject : null;
+                        if (selected != null && selected.transform.IsChildOf(root.transform))
+                        {
+                            eventSystem.SetSelectedGameObject(null);
+                        }
+                    }
+                }
             }
-            session.InputBlocker = null;
         }
 
         /// <summary>
@@ -272,6 +362,19 @@ namespace Lilja.ScreenManagement
         /// 降ろす・止めるのは上の Session から、戻すのは下の Session から行う。
         /// </summary>
         private static async UniTask ReconcileAsync(SessionContext context)
+        {
+            try
+            {
+                await ReconcileViewsAsync(context);
+            }
+            finally
+            {
+                // ビューの状態を合わせる途中で失敗しても、入力の状態は合わせる
+                ApplyInputState(context);
+            }
+        }
+
+        private static async UniTask ReconcileViewsAsync(SessionContext context)
         {
             var stack = context.Stack;
             var count = stack.Count;
@@ -336,9 +439,10 @@ namespace Lilja.ScreenManagement
                     // 止めたままでよい Session は、降ろしてあっても作り直さない
                     continue;
                 }
-                // すぐ閉じる Session のビューは、作り直さない。作り直しても、すぐ破棄することになる
-                // 経緯: session-screen-layer / テスト: Screen_closed_while_unloaded_gets_view_unload_only_once
-                if (session.IsEnding && session.ViewState == SessionViewState.Unloaded)
+                // すぐ閉じる Session のビューは、作り直さず、止めてあった物も動かさない。
+                // 作り直しても、すぐ破棄することになる。動かすと、閉じる直前の画面が一瞬見える
+                // 経緯: session-screen-layer / テスト: Screen_closed_while_unloaded_gets_view_unload_only_once, Canceled_lower_session_is_not_shown_again_before_closing
+                if (session.IsEnding)
                 {
                     continue;
                 }

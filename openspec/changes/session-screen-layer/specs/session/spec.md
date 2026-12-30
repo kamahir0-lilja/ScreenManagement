@@ -64,7 +64,14 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 
 ### Requirement: 選ばなければ、下のビューは止まる
 
-呼ばれる Session が下のビューの扱いを選ばなければ、下のビューは止まり（非アクティブになり）、閉じたときに元に戻らなければならない（MUST）。止めるのは、呼ばれた Session が見せる物を出し終えたときで、それまでは下を見せたままにする。止めずにそのまま動かすことも選べる。開発用に、どの Session を呼んだときも下を降ろす設定を持つ。
+呼ばれる Session が下のビューの扱いを選ばなければ、下のビューは止まり（非アクティブになり）、閉じたときに元に戻らなければならない（MUST）。止めずにそのまま動かすことも選べる。開発用に、どの Session を呼んだときも下を降ろす設定を持つ。
+
+止める時期は、次のとおり。
+
+- 止めるのは、呼ばれた Session が見せる物を出し終えたときで、それまでは下を見せたままにする。画面を覆っている間に出すときは、ビューを読み込む前に止める。
+- 呼ばれた Session が Screen を出さなくても、その上に呼ばれた、下を隠す（止める、降ろす）Session が見せる物を出したら、止める。下をそのまま動かす Session が出しても、止めない。
+- 一度止めたら、その Session が閉じるまで、止めたままにする。
+- 先に止めたのに、何も出せなかったら、元に戻す。
 
 #### Scenario: 下の扱いを選ばない
 
@@ -77,6 +84,30 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 - **WHEN** 下の扱いを選んでいない Session を呼び、その Session が Screen を出す前に待つ
 - **THEN** 一時停止は、呼んだ時点で下に届く。下のビューは、上が Screen を出し終えるまで見えたままで、出し終えたときに止まる
 - **検証**: 自動 Lower_view_stays_until_upper_session_shows_a_screen
+
+#### Scenario: 画面を覆っている間に、最初の Screen を出す
+
+- **WHEN** 画面を覆う演出があるときに、下の扱いを選んでいない Screen を単独で呼ぶ
+- **THEN** 下のビューは、上のビューを読み込む前に止まる
+- **検証**: 自動 Lower_is_stopped_before_upper_view_loads_when_covered
+
+#### Scenario: 覆っている間に、最初の Screen を出すのに失敗する
+
+- **WHEN** 下の扱いを選んでいない Session が、画面を覆う演出を渡して最初の Screen を出し、ビューの読み込みに失敗して、何も出さずに待つ
+- **THEN** 下のビューは、止めたままにならず、動き出す
+- **検証**: 自動 Failed_first_show_under_cover_does_not_leave_lower_stopped
+
+#### Scenario: Screen を出さない Session が、下を隠す Screen を順に呼ぶ
+
+- **WHEN** ビューを出している Session の上に、Screen を出さない Session を呼び、その Session が、下を止める Screen と、下を降ろす Screen を、間を空けて順に単独で呼ぶ
+- **THEN** 1つ目が閉じてから2つ目が出るまでの間、一番下のビューは止まったままで、作り直されない。全部閉じたときに、1回だけ元に戻る
+- **検証**: 自動 Lower_stays_hidden_between_screens_called_by_session_without_views
+
+#### Scenario: Screen を出さない Session が、下をそのまま動かす Screen を呼ぶ
+
+- **WHEN** ビューを出している Session の上に、Screen を出さない Session を呼び、その Session が、下をそのまま動かす Screen を単独で呼ぶ
+- **THEN** 一番下のビューは、止まらない
+- **検証**: 自動 Lower_stays_active_under_keep_active_screen_called_by_session_without_views
 
 #### Scenario: 元から止めてあった物があるビューを、止めて戻す
 
@@ -98,13 +129,29 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 
 ### Requirement: 下の Session には、入力が届かない
 
-Session を呼ぶと、下の Session の画面への入力（UI の当たり判定）は遮られなければならない（MUST）。下のビューをそのまま動かす場合も同じ。遮る物は、呼ばれた Session の全部の Layer より奥に置き、その Session の中の Layer どうしの入力は遮らない。
+Session を呼ぶと、呼んだ時点から、下の Session のビューへの入力は届かなくならなければならない（MUST）。下のビューをそのまま動かす場合も、呼ばれた Session がまだ Screen を出していない場合も同じ。
+
+- 基盤は、先頭でない Session のビューの中にある、当たり判定の部品（uGUI の `GraphicRaycaster`、3D の物への `PhysicsRaycaster` など）を切る。先頭に戻ったときに、基盤が切った物だけを戻す。
+- 覆われた Session のビューの物が選択されていたら、選択を外す。キーやパッドの決定は、当たり判定を通らずに、選択中の物へ届くため。
+- 画面を遮る板は置かない。先頭の Session の入力（カメラに描く UI、3D の物への入力、Layer どうし）は、遮らない。
 
 #### Scenario: 下をそのまま動かす Session の、奥の Layer を押す
 
 - **WHEN** 下をそのまま動かす Session を呼び、奥の Layer に当たり判定のあるビュー、手前の Layer に当たり判定の無いビューを出して、画面の中央を押す
-- **THEN** 入力は、手前の Layer を抜けて、奥の Layer に届く。下の Session のビューとの間には、入力を遮る物がある
+- **THEN** 入力は、手前の Layer を抜けて、奥の Layer に届く。下の Session のビューには、当たらない
 - **検証**: 自動 Input_reaches_all_layers_of_top_session_but_not_lower_session
+
+#### Scenario: 上の Session のビューが、カメラに描く UI
+
+- **WHEN** 画面に直接描く UI のビューを出している Session の上に、カメラに描く UI のビューの Screen を呼んで、画面の中央を押す
+- **THEN** 入力は、上の Session のビューに届く
+- **検証**: 自動 Input_reaches_camera_space_view_of_upper_session
+
+#### Scenario: 呼ばれた Session が、Screen を出す前に待つ間に、下を押す
+
+- **WHEN** UI を選択中のビューを出している Session の上に、Session を呼び、その Session が Screen を出す前に待つ
+- **THEN** 下のビューは見えているが、入力は当たらず、選択は外れる。上が閉じると、また当たる
+- **検証**: 自動 Lower_session_gets_no_input_from_the_moment_upper_is_called
 
 ### Requirement: 降ろす順と、作り直す順が決まっている
 
@@ -140,7 +187,7 @@ Session を呼ぶと、下の Session の画面への入力（UI の当たり判
 
 ### Requirement: キャンセルすると、上から順に閉じる
 
-Session を呼ぶときに渡したトークンをキャンセルすると、その Session の上に呼ばれている Session が上から順に閉じ、最後にその Session が閉じなければならない（MUST）。待っていた側には、キャンセルが届く。これから閉じる Session は、上が閉じても再開させず、降ろしてあったビューも作り直さない。これは、キャンセルの通知が届く順によらない。別のスレッドでキャンセルされても、閉じる手続きはメインスレッドで行う。
+Session を呼ぶときに渡したトークンをキャンセルすると、その Session の上に呼ばれている Session が上から順に閉じ、最後にその Session が閉じなければならない（MUST）。待っていた側には、キャンセルが届く。これから閉じる Session は、上が閉じても再開させず、降ろしてあったビューは作り直さず、止めてあったビューも動かさない。これは、キャンセルの通知が届く順によらない。別のスレッドでキャンセルされても、閉じる手続きはメインスレッドで行う。
 
 #### Scenario: 上に Session を呼んでいる Session をキャンセルする
 
@@ -183,6 +230,18 @@ Session を呼ぶときに渡したトークンをキャンセルすると、そ
 - **WHEN** 上に下を降ろす Session を呼んでいる Session の、トークンをキャンセルする
 - **THEN** 下のビューは、作り直されずに閉じる。降ろす直前の通知は重ねて届かず、読み込んだ直後の通知と同じ回数になる
 - **検証**: 自動 Screen_closed_while_unloaded_gets_view_unload_only_once
+
+#### Scenario: 下のビューが降ろされたまま閉じるときの、ビューハンドルの解放
+
+- **WHEN** 上に下を降ろす Session を呼んでいる Session の、トークンをキャンセルする
+- **THEN** 下のビューハンドルの解放は、降ろしたときの1回だけ呼ばれる。閉じるときに、重ねて呼ばれない
+- **検証**: 自動 View_handle_is_released_once_when_closed_while_unloaded
+
+#### Scenario: 下のビューが止められたまま、まとめて閉じる
+
+- **WHEN** 上に、下を止める Session を呼んでいる Session の、トークンをキャンセルする
+- **THEN** 下のビューは、止まったまま破棄される。閉じる前に、もう一度動き出さない
+- **検証**: 自動 Canceled_lower_session_is_not_shown_again_before_closing
 
 #### Scenario: キャンセル済みのトークンで呼ぶ
 

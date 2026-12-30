@@ -128,6 +128,92 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
+        public IEnumerator Initialize_failure_releases_preloaded_assets() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var template = new GameObject("PrefabTemplate");
+                template.AddComponent<TestView>();
+                try
+                {
+                    var log = new EventLog();
+                    var provider = new CountingPrefabProvider(template);
+                    var context = SessionContext.Create(null, provider);
+                    // 先読みは成功し、その後の初期化で失敗する
+                    var broken = new ProbeScreen("Broken", log, new PrefabViewHandle("Tests/Broken"))
+                    {
+                        InitializeException = new InvalidOperationException("initialize failed"),
+                    };
+                    Exception caught = null;
+
+                    var task = Run(
+                        context,
+                        async (session, _) =>
+                        {
+                            try
+                            {
+                                await session.NewLayer().ShowAsync(broken, "b");
+                            }
+                            catch (Exception exception)
+                            {
+                                caught = exception;
+                            }
+                        }
+                    );
+                    await TestAsync.Result(task, "結果");
+
+                    Assert.AreEqual("initialize failed", caught?.Message);
+                    Assert.IsTrue(broken.IsDisposedProbe);
+                    Assert.AreEqual(1, provider.LoadCount, "先読みで、プレハブを1回ロードした");
+                    Assert.AreEqual(provider.LoadCount, provider.UnloadCount, "先読みしたプレハブは、解放される");
+                }
+                finally
+                {
+                    UnityEngine.Object.Destroy(template);
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Kept_screen_survives_failed_batch() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var kept = new ProbeScreen("Kept", log);
+                var broken = new ProbeScreen(
+                    "Broken",
+                    log,
+                    new PreloadFailingViewHandle(new InvalidOperationException("preload failed"))
+                );
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var back = session.NewLayer();
+                        var front = session.NewLayer();
+                        await back.ShowAsync(kept, "k");
+                        // 閉じるだけで残す
+                        await back.CloseAsync(dispose: false);
+
+                        // 残してあった Screen を、失敗する Screen とまとめて出す
+                        try
+                        {
+                            await session.ShowAll(back.With(kept), front.With(broken, "b"));
+                        }
+                        catch (InvalidOperationException) { }
+
+                        Assert.IsFalse(kept.IsDisposedProbe, "残してあった Screen は、ほかの Screen の失敗で破棄されない");
+                        Assert.IsTrue(broken.IsDisposedProbe, "この操作で初めて出そうとした Screen は、破棄される");
+
+                        // 残してあった Screen は、もう一度出せる
+                        await back.ShowAsync(kept);
+                        Assert.AreSame(kept, back.Current);
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
         public IEnumerator Failed_show_with_transition_lifts_the_cover() =>
             UniTask.ToCoroutine(async () =>
             {

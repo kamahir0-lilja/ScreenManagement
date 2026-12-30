@@ -25,20 +25,6 @@ namespace Lilja.ScreenManagement.Tests
             TestViewHandle.DestroyLeftovers();
             CanvasViewHandle.DestroyLeftovers();
             RaycastViewHandle.DestroyLeftovers();
-
-            // 途中で失敗したテストが残した、入力を遮る板を片付ける
-            foreach (
-                var canvas in UnityEngine.Object.FindObjectsByType<Canvas>(
-                    FindObjectsInactive.Include,
-                    FindObjectsSortMode.None
-                )
-            )
-            {
-                if (canvas.name == "SessionInputBlocker")
-                {
-                    UnityEngine.Object.Destroy(canvas.gameObject);
-                }
-            }
         }
     }
 
@@ -93,6 +79,9 @@ namespace Lilja.ScreenManagement.Tests
 
         public int UnloadCount { get; private set; }
 
+        /// <summary> UnloadAsync が呼ばれた回数。ビューが無いときに呼ばれた分も数える </summary>
+        public int UnloadCallCount { get; private set; }
+
         #region IViewHandle
 
         public GameObject[] RootObjects => _rootObjects;
@@ -128,6 +117,7 @@ namespace Lilja.ScreenManagement.Tests
 
         public UniTask UnloadAsync(CancellationToken cancellationToken)
         {
+            UnloadCallCount++;
             if (_root != null)
             {
                 UnityEngine.Object.Destroy(_root);
