@@ -3,7 +3,7 @@
 [![license](https://img.shields.io/badge/LICENSE-MIT-green.svg)](LICENSE)
 ![unity-version](https://img.shields.io/badge/unity-6000.0+-blue.svg)
 
-State-driven, declarative screen and dialog management system for Unity.
+State-driven, declarative screen management system for Unity.
 
 ---
 
@@ -68,7 +68,6 @@ using Lilja.ScreenManagement;
 | `GameFlow<TArgs, TResult>` | ビューを持たない進行役。複数の画面呼び出しをひとまとめにする |
 | `IViewHandle` | ビューの実体。`PrefabViewHandle` と `SceneViewHandle` を同梱 |
 | `ITransition` | 画面の入れ替わりを覆う演出（フェードなど） |
-| `Lilja.ScreenManagement.Dialog` | ダイアログ一式 |
 
 ### 1. コンテキストを作る
 
@@ -167,8 +166,7 @@ await new MainGroup().CallAsync<TitleScreen, ValueTuple>(context, default);
 var flow = GameFlow.Create<ValueTuple, string>(async (flowContext, _, cancellationToken) =>
 {
     var name = await new NameInputScreen().CallAsync(flowContext, "ななし", cancellationToken);
-    var ok = await ConfirmDialog.CallAsync(
-        flowContext, "確認", $"{name} でよいですか？", cancellationToken: cancellationToken);
+    var ok = await new ConfirmScreen().CallAsync(flowContext, name, cancellationToken);
     return ok ? name : null;
 });
 
@@ -176,24 +174,6 @@ var result = await flow.CallAsync(context, default);
 ```
 
 クラスとして書く場合は、`GameFlow<TArgs, TResult>` を継承して `RunAsync` を実装します。
-
-### 5. ダイアログ
-
-```csharp
-using Lilja.ScreenManagement.Dialog;
-
-var yes = await ConfirmDialog.CallAsync(context, "確認", "保存しますか？");
-
-await SingleButtonDialog.CallAsync(context, "完了", "保存しました。");
-
-var difficulty = await DefaultDialog.Create<int>("難易度")
-    .AddText("選んでください。")
-    .AddButton("やさしい", 0)
-    .AddButton("ふつう", 1)
-    .CallAsync(context);
-```
-
-プレハブを用意しなくても、既定の見た目で動きます。
 
 ---
 
@@ -242,7 +222,7 @@ var difficulty = await DefaultDialog.Create<int>("難易度")
 **グループについて**
 
 - グループの `await` は、グループの画面を閉じて呼び出し元を再開した後に返ります。
-- `SwitchAsync` は、そのグループの現在の画面を差し替えます。現在の画面の上に別の画面（ダイアログや内側のグループ）が載っている場合は、それらもまとめて閉じます。
+- `SwitchAsync` は、そのグループの現在の画面を差し替えます。現在の画面の上に別の画面（内側のグループなど）が載っている場合は、それらもまとめて閉じます。
 - 旧画面を閉じ始めた後に切り替えが失敗した場合、グループは失敗として終了し、例外が `SwitchAsync` と `CallAsync` の両方の `await` 側に返ります。旧画面の `ExitAsync` が例外を投げた場合と、切り替え先の画面を開けなかった場合が該当します（キャンセルの場合は、キャンセルとして終了します）。終了したグループの `SwitchAsync` は例外になります。
 - 登録されていないキーへの `SwitchAsync` は例外になり、現在の画面と履歴は変わりません。
 - `SwitchBackAsync` は、戻る履歴が無いときはグループを正常終了します。戻り先の画面は、前回の引数で作り直されます。

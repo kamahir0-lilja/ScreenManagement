@@ -3,7 +3,7 @@
   "displayName": "Lilja Screen Management",
   "version": "0.1.0",
   "unity": "6000.0",
-  "description": "State-driven, declarative screen and dialog management system for Unity.",
+  "description": "State-driven, declarative screen management system for Unity.",
   "keywords": [
     "lilja"
   ],

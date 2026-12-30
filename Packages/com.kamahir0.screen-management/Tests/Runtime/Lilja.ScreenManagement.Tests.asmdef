@@ -3,7 +3,6 @@
   "rootNamespace": "Lilja.ScreenManagement.Tests",
   "references": [
     "Lilja.ScreenManagement",
-    "Lilja.ScreenManagement.Dialog",
     "UniTask",
     "UnityEngine.UI",
     "UnityEngine.TestRunner",
