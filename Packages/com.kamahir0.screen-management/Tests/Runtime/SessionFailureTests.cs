@@ -214,6 +214,46 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
+        public IEnumerator Kept_screen_survives_view_load_failure_in_batch() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var kept = new ProbeScreen("Kept", log);
+                var broken = new ProbeScreen("Broken", log);
+                broken.Handle.LoadException = new InvalidOperationException("load failed");
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var back = session.NewLayer();
+                        var front = session.NewLayer();
+                        await back.ShowAsync(kept, "k");
+                        // 閉じるだけで残す
+                        await back.CloseAsync(dispose: false);
+
+                        // 残してあった Screen のビューを読み込んだ後で、もう1つの Screen のビューの読み込みが失敗する
+                        try
+                        {
+                            await session.ShowAll(back.With(kept), front.With(broken, "b"));
+                        }
+                        catch (InvalidOperationException) { }
+
+                        Assert.IsFalse(kept.IsDisposedProbe, "残してあった Screen は、読み込みの後の失敗でも破棄されない");
+                        Assert.IsNull(back.Current, "残してあった Screen は、閉じた状態に戻る");
+                        Assert.IsFalse(kept.IsViewLoaded, "ビューは降ろされる");
+                        Assert.IsTrue(broken.IsDisposedProbe);
+
+                        // 残してあった Screen は、もう一度出せる
+                        await back.ShowAsync(kept);
+                        Assert.AreSame(kept, back.Current);
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
         public IEnumerator Failed_show_with_transition_lifts_the_cover() =>
             UniTask.ToCoroutine(async () =>
             {

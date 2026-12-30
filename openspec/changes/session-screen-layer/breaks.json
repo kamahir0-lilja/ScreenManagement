@@ -214,7 +214,7 @@
     "from": "raycaster.enabled = false;",
     "to": "",
     "test": "Lower_session_gets_no_input_from_the_moment_upper_is_called",
-    "confirmed": "c3ccde185e87"
+    "confirmed": "579dadb80015"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
@@ -288,16 +288,58 @@
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
-    "from": "if (!session.CoversBelow && context.Cover != null)",
-    "to": "if (false)",
-    "test": "Lower_is_stopped_before_upper_view_loads_when_covered",
-    "confirmed": "fb6099fb73da"
-  },
-  {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
     "from": "if (stoppedEarly != null && !HasVisibleView(session))",
     "to": "if (false)",
     "test": "Failed_first_show_under_cover_does_not_leave_lower_stopped",
     "confirmed": "a6fed12bad7e"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "if (!session.CoversBelow && context.Cover != null && showsView)",
+    "to": "if (false)",
+    "test": "Lower_is_stopped_before_upper_view_loads_when_covered",
+    "confirmed": "269add8adf98"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "if (!session.CoversBelow && context.Cover != null && showsView)",
+    "to": "if (!session.CoversBelow && context.Cover != null)",
+    "test": "Lower_stays_active_when_first_screen_under_cover_has_no_view",
+    "confirmed": "e3520943e35a"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "else if (stoppedEarly != null && !HasVisibleView(session))",
+    "to": "else if (false)",
+    "test": "Lower_is_restored_when_first_screen_under_cover_has_no_roots",
+    "confirmed": "4643b34ad7ae"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "assignment.Screen.NoteContext(context);",
+    "to": "",
+    "test": "Wait_started_before_show_resumes_after_operation_when_show_fails",
+    "confirmed": "5dfcc6d34800"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "await CloseScreenAsync(screen.Layer, !kept.Contains(screen));",
+    "to": "await CloseScreenAsync(screen.Layer, true);",
+    "test": "Kept_screen_survives_view_load_failure_in_batch",
+    "confirmed": "f3c0914fe2a7"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "from": "GuardSelectionAsync(context).Forget();",
+    "to": "",
+    "test": "Selection_does_not_stay_on_lower_session_kept_active",
+    "confirmed": "851352bd3d54"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "from": "if (raycaster.enabled)",
+    "to": "if (true)",
+    "test": "Covering_disables_enabled_raycasters_and_restores_only_those",
+    "confirmed": "fb2ec756bba4"
   }
 ]

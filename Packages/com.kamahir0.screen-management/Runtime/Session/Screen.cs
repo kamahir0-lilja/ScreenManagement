@@ -161,8 +161,16 @@ namespace Lilja.ScreenManagement
             LastContext = layer.Owner.Context;
         }
 
-        /// <summary> 最後に載っていた先のコンテキスト。Layer から外れた後も覚えておく </summary>
+        /// <summary> 最後に載っていた（載ろうとした）先のコンテキスト。Layer から外れた後も覚えておく </summary>
         internal SessionContext LastContext { get; private set; }
+
+        /// <summary>
+        /// 出そうとしている先のコンテキストを覚える。Layer に載る前に失敗して破棄されても、結果を待っている側が、操作の終わりを待てるようにする
+        /// </summary>
+        internal void NoteContext(SessionContext context)
+        {
+            LastContext = context;
+        }
 
         /// <summary> ビューハンドルが、先読みしたアセットを握っているかもしれないか。ハンドルの解放を呼んだら false に戻す </summary>
         internal bool MayHoldPreloadedAssets { get; set; }

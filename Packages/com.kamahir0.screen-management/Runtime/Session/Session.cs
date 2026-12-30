@@ -109,7 +109,7 @@ namespace Lilja.ScreenManagement
 
         /// <summary>
         /// 下を覆う効力が出ているか。この Session か、その上に呼ばれた Session が、見せる物を出した（または、覆っている間に出し始めた）ときに true になる。
-        /// 一度 true になったら、閉じるまで戻らない
+        /// 一度 true になったら、閉じるまで戻らない。ただし、覆っている間に先に付けたのに、何も見せられなかったときは、false に戻す
         /// </summary>
         internal bool CoversBelow { get; set; }
 

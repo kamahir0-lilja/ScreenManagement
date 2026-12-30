@@ -519,6 +519,65 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
+        public IEnumerator Wait_started_before_show_resumes_after_operation_when_show_fails() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var broken = new ProbeScreen(
+                    "Broken",
+                    log,
+                    new PreloadFailingViewHandle(new InvalidOperationException("preload failed"))
+                );
+                var next = new ProbeScreen("C", log);
+                Exception watchFailure = null;
+                var watched = false;
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var layer = session.NewLayer();
+                        var other = session.NewLayer();
+
+                        // 出す前から、結果を待ち始める
+                        UniTask.Void(async () =>
+                        {
+                            try
+                            {
+                                await broken.WaitForResultAsync();
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                try
+                                {
+                                    // 破棄されたと分かったら、すぐ別の Screen を出す
+                                    await other.ShowAsync(next, "c");
+                                }
+                                catch (Exception exception)
+                                {
+                                    watchFailure = exception;
+                                }
+                            }
+                            watched = true;
+                        });
+
+                        // 先読みで失敗する。Screen は、一度も Layer に載らずに破棄される
+                        try
+                        {
+                            await layer.ShowAsync(broken, "b");
+                        }
+                        catch (InvalidOperationException) { }
+                        await TestAsync.Until(() => watched, "待っていた側の続き");
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+
+                Assert.IsNull(watchFailure, "待っていた側の続きは、出す操作が終わってから走る");
+                Assert.IsTrue(log.Contains("C:Enter(Opened)"));
+            });
+
+        [UnityTest]
         public IEnumerator Waiter_resumes_on_main_thread_when_canceled_from_another_thread() =>
             UniTask.ToCoroutine(async () =>
             {

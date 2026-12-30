@@ -70,6 +70,12 @@ namespace Lilja.ScreenManagement
 
         internal SessionBase Top => _stack.Count > 0 ? _stack[^1] : null;
 
+        /// <summary> 選択の見張りが動いているか </summary>
+        internal bool IsGuardingSelection { get; set; }
+
+        /// <summary> 見張りが最後に見た、覆われていない物への選択。覆われた物に選択が移ったときに、ここへ戻す </summary>
+        internal UnityEngine.GameObject LastAllowedSelection { get; set; }
+
         /// <summary> 始まった操作の通し番号。同じ操作の途中かどうかを見分けるために使う </summary>
         internal int OperationSerial { get; private set; }
 

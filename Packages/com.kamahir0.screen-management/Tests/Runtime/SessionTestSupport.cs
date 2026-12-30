@@ -410,6 +410,35 @@ namespace Lilja.ScreenManagement.Tests
     }
 
     /// <summary>
+    /// 読み込んでも、ルートの GameObject を1つも作らないビューのハンドル。
+    /// </summary>
+    public sealed class RootlessViewHandle : IViewHandle
+    {
+        public GameObject[] RootObjects => Array.Empty<GameObject>();
+
+        public bool IsLoaded { get; private set; }
+
+        public void Initialize(Type ownerType) { }
+
+        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
+        {
+            return UniTask.CompletedTask;
+        }
+
+        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
+        {
+            IsLoaded = true;
+            return UniTask.CompletedTask;
+        }
+
+        public UniTask UnloadAsync(CancellationToken cancellationToken)
+        {
+            IsLoaded = false;
+            return UniTask.CompletedTask;
+        }
+    }
+
+    /// <summary>
     /// 先読みで失敗するビューのハンドル。
     /// </summary>
     public sealed class PreloadFailingViewHandle : IViewHandle

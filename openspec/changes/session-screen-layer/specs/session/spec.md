@@ -68,10 +68,10 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 
 止める時期は、次のとおり。
 
-- 止めるのは、呼ばれた Session が見せる物を出し終えたときで、それまでは下を見せたままにする。画面を覆っている間に出すときは、ビューを読み込む前に止める。
+- 止めるのは、呼ばれた Session が見せる物を出し終えたときで、それまでは下を見せたままにする。画面を覆っている間に、ビューを持つ Screen を出すときは、ビューを読み込む前に止める。
 - 呼ばれた Session が Screen を出さなくても、その上に呼ばれた、下を隠す（止める、降ろす）Session が見せる物を出したら、止める。下をそのまま動かす Session が出しても、止めない。
 - 一度止めたら、その Session が閉じるまで、止めたままにする。
-- 先に止めたのに、何も出せなかったら、元に戻す。
+- 先に止めたのに、見せる物が出なかったら（失敗した、読み込んでも何も作らないビューだった）、元に戻す。
 
 #### Scenario: 下の扱いを選ばない
 
@@ -96,6 +96,18 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 - **WHEN** 下の扱いを選んでいない Session が、画面を覆う演出を渡して最初の Screen を出し、ビューの読み込みに失敗して、何も出さずに待つ
 - **THEN** 下のビューは、止めたままにならず、動き出す
 - **検証**: 自動 Failed_first_show_under_cover_does_not_leave_lower_stopped
+
+#### Scenario: 覆っている間に、ビューを持たない Screen を最初に出す
+
+- **WHEN** 画面を覆う演出があるときに、下の扱いを選んでいない Session が、ビューを持たない Screen を最初に出して、待つ
+- **THEN** 下のビューは、入場のフックの間も、出し終えた後も、止まらない
+- **検証**: 自動 Lower_stays_active_when_first_screen_under_cover_has_no_view
+
+#### Scenario: 覆っている間に、読み込んでも何も作らないビューの Screen を最初に出す
+
+- **WHEN** 画面を覆う演出があるときに、下の扱いを選んでいない Session が、読み込んでもルートを作らないビューの Screen を最初に出して、待つ
+- **THEN** 出し終えた後、下のビューは動いている
+- **検証**: 自動 Lower_is_restored_when_first_screen_under_cover_has_no_roots
 
 #### Scenario: Screen を出さない Session が、下を隠す Screen を順に呼ぶ
 
@@ -129,11 +141,11 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 
 ### Requirement: 下の Session には、入力が届かない
 
-Session を呼ぶと、呼んだ時点から、下の Session のビューへの入力は届かなくならなければならない（MUST）。下のビューをそのまま動かす場合も、呼ばれた Session がまだ Screen を出していない場合も同じ。
+Session が積まれた時点（呼ぶ操作の中で、下への一時停止と、覆う演出が済んだ後）から、下の Session のビューへの入力は届かなくならなければならない（MUST）。下のビューをそのまま動かす場合も、呼ばれた Session がまだ Screen を出していない場合も同じ。
 
-- 基盤は、先頭でない Session のビューの中にある、当たり判定の部品（uGUI の `GraphicRaycaster`、3D の物への `PhysicsRaycaster` など）を切る。先頭に戻ったときに、基盤が切った物だけを戻す。
-- 覆われた Session のビューの物が選択されていたら、選択を外す。キーやパッドの決定は、当たり判定を通らずに、選択中の物へ届くため。
+- 基盤は、先頭でない Session のビューの中にある、当たり判定の部品（uGUI の `GraphicRaycaster`、ビューの中のカメラに付けた `PhysicsRaycaster` など）を切る。先頭に戻ったときに、基盤が切った物だけを戻す。
 - 画面を遮る板は置かない。先頭の Session の入力（カメラに描く UI、3D の物への入力、Layer どうし）は、遮らない。
+- ビューの外にある物と、覆われている間に下のビューが後から作った当たり判定の部品は、切らない。
 
 #### Scenario: 下をそのまま動かす Session の、奥の Layer を押す
 
@@ -147,11 +159,31 @@ Session を呼ぶと、呼んだ時点から、下の Session のビューへの
 - **THEN** 入力は、上の Session のビューに届く
 - **検証**: 自動 Input_reaches_camera_space_view_of_upper_session
 
+#### Scenario: 当たり判定の部品が複数あるビューを、覆って戻す
+
+- **WHEN** UI の当たり判定、3D の物への当たり判定、利用者が切ってある当たり判定を持つビューの Session の上に、Session を呼んで、閉じる
+- **THEN** 覆われている間は、有効だった2つが切られる。戻ったときに、その2つだけが有効に戻る。利用者が切ってあった物は、切れたまま
+- **検証**: 自動 Covering_disables_enabled_raycasters_and_restores_only_those
+
+### Requirement: 覆われた Session の物には、選択が残らない
+
+覆われた Session のビューの物が選択されていてはならない（MUST）。キーやパッドの決定は、当たり判定を通らずに、選択中の物へ届くため。
+
+- Session が積まれたときに、覆われた Session のビューの物が選択されていたら、選択を外す。
+- Session が2つ以上積まれている間は、選択を毎フレーム見る。覆われた Session のビューの物に選択が移ったら、直前に選択されていた、覆われていない物へ戻す。無ければ、外す。uGUI のキーやパッドでの移動は、当たり判定に関係なく、近くの選べる物へ選択を移すため。
+- 戻ったときに、覆われる前の選択を戻すことはしない。
+
 #### Scenario: 呼ばれた Session が、Screen を出す前に待つ間に、下を押す
 
 - **WHEN** UI を選択中のビューを出している Session の上に、Session を呼び、その Session が Screen を出す前に待つ
 - **THEN** 下のビューは見えているが、入力は当たらず、選択は外れる。上が閉じると、また当たる
 - **検証**: 自動 Lower_session_gets_no_input_from_the_moment_upper_is_called
+
+#### Scenario: 下をそのまま動かす Session で、キーやパッドの移動を送る
+
+- **WHEN** ボタンのあるビューの Session の上に、下をそのまま動かす Screen を呼び、その Screen のボタンを選択して、下向きの移動を送る。続けて、決定を送る
+- **THEN** uGUI が下の Session のボタンへ移した選択は、元のボタンへ戻る。決定は、下の Session のボタンに届かない
+- **検証**: 自動 Selection_does_not_stay_on_lower_session_kept_active
 
 ### Requirement: 降ろす順と、作り直す順が決まっている
 

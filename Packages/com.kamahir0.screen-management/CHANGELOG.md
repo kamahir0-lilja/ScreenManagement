@@ -38,6 +38,7 @@
 - **ダイアログ一式（`Lilja.ScreenManagement.Dialog`）を消しました。** Session の手前の Layer に Screen として出す形で作れます。
 - R3 との連携を消しました。
 - `CanvasOrderUtility` を消しました。描画の順は、基盤が Layer の順に付けます。
+- `InvisibleGraphic` を消しました。入力を遮る板を、置かなくなったためです。
 
 ### Fixed
 

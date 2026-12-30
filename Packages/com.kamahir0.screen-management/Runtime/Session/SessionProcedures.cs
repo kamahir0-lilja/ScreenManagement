@@ -272,11 +272,21 @@ namespace Lilja.ScreenManagement
                 // 閉じるだけで残してあった Screen は、この操作が失敗しても破棄しない。寿命は、Session を書く人が決める
                 // 経緯: session-screen-layer / テスト: Kept_screen_survives_failed_batch
                 var kept = new HashSet<ScreenBase>();
+                var showsView = false;
                 foreach (var assignment in ordered)
                 {
                     if (session.OwnedScreens.Contains(assignment.Screen))
                     {
                         kept.Add(assignment.Screen);
+                    }
+
+                    // Layer に載る前に失敗して破棄されても、結果を待っている側の続きを、この操作の後に走らせる
+                    // 経緯: session-screen-layer / テスト: Wait_started_before_show_resumes_after_operation_when_show_fails
+                    assignment.Screen.NoteContext(context);
+
+                    if (assignment.Screen.GetViewHandle() != null)
+                    {
+                        showsView = true;
                     }
                 }
 
@@ -308,7 +318,9 @@ namespace Lilja.ScreenManagement
                 }
 
                 List<SessionBase> stoppedEarly = null;
-                if (!session.CoversBelow && context.Cover != null)
+                // ビューを持つ Screen を出さないなら、先に止めない。見せる物が無いのに、下が消える
+                // 経緯: session-screen-layer / テスト: Lower_stays_active_when_first_screen_under_cover_has_no_view
+                if (!session.CoversBelow && context.Cover != null && showsView)
                 {
                     // 画面を覆っている間に出すときは、ビューを読み込む前に、下を止める。
                     // 出し終えてから止めると、上と下のビュー（カメラや音の受け口）が、しばらく両方動く
@@ -364,6 +376,7 @@ namespace Lilja.ScreenManagement
                         var screen = opened[i];
                         if (screen.Layer != null)
                         {
+                            // 経緯: session-screen-layer / テスト: Kept_screen_survives_view_load_failure_in_batch
                             await CloseScreenAsync(screen.Layer, !kept.Contains(screen));
                         }
                     }
@@ -373,11 +386,7 @@ namespace Lilja.ScreenManagement
                     // 経緯: session-screen-layer / テスト: Failed_first_show_under_cover_does_not_leave_lower_stopped
                     if (stoppedEarly != null && !HasVisibleView(session))
                     {
-                        foreach (var stopped in stoppedEarly)
-                        {
-                            stopped.CoversBelow = false;
-                        }
-                        await RunSafelyAsync(() => ReconcileAsync(context), "下のビューを戻す");
+                        await RestoreStoppedEarlyAsync(context, stoppedEarly);
                     }
 
                     // この操作で覆った分は、外す。外さないと、次に出し終えるまで、画面が覆われたままになる
@@ -395,8 +404,29 @@ namespace Lilja.ScreenManagement
                     MarkCoversBelow(context, session);
                     await RunSafelyAsync(() => ReconcileAsync(context), "下のビューを止める");
                 }
+                else if (stoppedEarly != null && !HasVisibleView(session))
+                {
+                    // 出し終えたが、見せる物が無かった（ルートの無いビューなど）。先に止めた下を、戻す
+                    // 経緯: session-screen-layer / テスト: Lower_is_restored_when_first_screen_under_cover_has_no_roots
+                    await RestoreStoppedEarlyAsync(context, stoppedEarly);
+                }
                 await UncoverSafelyAsync(context);
             }
+        }
+
+        /// <summary>
+        /// 見せる物が出る前に先に止めた下を、元に戻す。
+        /// </summary>
+        private static async UniTask RestoreStoppedEarlyAsync(
+            SessionContext context,
+            List<SessionBase> stoppedEarly
+        )
+        {
+            foreach (var stopped in stoppedEarly)
+            {
+                stopped.CoversBelow = false;
+            }
+            await RunSafelyAsync(() => ReconcileAsync(context), "下のビューを戻す");
         }
 
         /// <summary>

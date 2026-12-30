@@ -336,7 +336,8 @@ namespace Lilja.ScreenManagement
                         root.GetComponentsInChildren(true, _raycasterBuffer);
                         foreach (var raycaster in _raycasterBuffer)
                         {
-                            // 元から切ってあった物には触らない
+                            // 元から切ってあった物には触らない。全部を切って全部を戻すと、利用者が切っていた物まで入る
+                            // 経緯: session-screen-layer / テスト: Covering_disables_enabled_raycasters_and_restores_only_those
                             if (raycaster.enabled)
                             {
                                 raycaster.enabled = false;
@@ -344,16 +345,115 @@ namespace Lilja.ScreenManagement
                             }
                         }
                         _raycasterBuffer.Clear();
+                    }
+                }
+            }
 
-                        // キーやパッドの決定は、当たり判定を通らず、選択中の物へ届く。覆われた Session の物が選択されていたら、外す
-                        var eventSystem = EventSystem.current;
-                        var selected = eventSystem != null ? eventSystem.currentSelectedGameObject : null;
-                        if (selected != null && selected.transform.IsChildOf(root.transform))
+            // キーやパッドの決定は、当たり判定を通らず、選択中の物へ届く。覆われた Session の物が選択されていたら、外す
+            if (!context.IsGuardingSelection)
+            {
+                context.LastAllowedSelection = null;
+            }
+            KeepSelectionOffCoveredViews(context);
+            GuardSelectionAsync(context).Forget();
+        }
+
+        /// <summary>
+        /// 覆われている Session のビューの物が選択されていたら、選択を、最後に見た覆われていない物へ戻す。無ければ、外す。
+        /// </summary>
+        private static void KeepSelectionOffCoveredViews(SessionContext context)
+        {
+            var eventSystem = EventSystem.current;
+            // 選択を付け替えている最中（選択のイベントの中から Session を呼んだとき）は、触らない。次のフレームに見張りが拾う
+            if (eventSystem == null || eventSystem.alreadySelecting)
+            {
+                return;
+            }
+
+            var selected = eventSystem.currentSelectedGameObject;
+            if (selected == null || !IsInCoveredView(context, selected.transform))
+            {
+                context.LastAllowedSelection = selected;
+                return;
+            }
+
+            var back = context.LastAllowedSelection;
+            if (back == null || !back.activeInHierarchy || IsInCoveredView(context, back.transform))
+            {
+                back = null;
+            }
+            context.LastAllowedSelection = back;
+            try
+            {
+                eventSystem.SetSelectedGameObject(back);
+            }
+            catch (Exception exception)
+            {
+                // 選択が変わったときの利用者の処理が例外を投げても、手続きを止めない
+                Log("選択の付け替え", exception);
+            }
+        }
+
+        private static bool IsInCoveredView(SessionContext context, Transform target)
+        {
+            var stack = context.Stack;
+            for (var i = 0; i < stack.Count - 1; i++)
+            {
+                foreach (var layer in stack[i].LayerList)
+                {
+                    var screen = layer.CurrentScreen;
+                    if (screen == null || screen.ViewState != ScreenViewState.Loaded)
+                    {
+                        continue;
+                    }
+                    var roots = screen.GetViewHandle()?.RootObjects;
+                    if (roots == null)
+                    {
+                        continue;
+                    }
+                    foreach (var root in roots)
+                    {
+                        if (root != null && target.IsChildOf(root.transform))
                         {
-                            eventSystem.SetSelectedGameObject(null);
+                            return true;
                         }
                     }
                 }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Session が2つ以上積まれている間、覆われている Session のビューの物に選択が移っていないかを、毎フレーム見る。
+        /// uGUI のキーやパッドでの移動は、Canvas や当たり判定に関係なく、近くの選べる物へ選択を移す。
+        /// 下をそのまま動かしていると、選択が下の Session のボタンへ移り、決定が届く。積んだときに1回外すだけでは、防げない
+        /// </summary>
+        // 経緯: session-screen-layer / テスト: Selection_does_not_stay_on_lower_session_kept_active
+        private static async UniTaskVoid GuardSelectionAsync(SessionContext context)
+        {
+            if (context.IsGuardingSelection || context.Stack.Count < 2)
+            {
+                return;
+            }
+
+            context.IsGuardingSelection = true;
+            try
+            {
+                while (context.Stack.Count >= 2)
+                {
+                    // 決定は、EventSystem の Update で、選択中の物へ届く。それより前に見る
+                    await UniTask.Yield(PlayerLoopTiming.Update);
+                    KeepSelectionOffCoveredViews(context);
+                }
+            }
+            catch (Exception exception)
+            {
+                Log("選択の見張り", exception);
+            }
+            finally
+            {
+                context.IsGuardingSelection = false;
+                context.LastAllowedSelection = null;
             }
         }
 
