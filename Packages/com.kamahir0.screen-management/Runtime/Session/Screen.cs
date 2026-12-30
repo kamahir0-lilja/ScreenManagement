@@ -192,9 +192,17 @@ namespace Lilja.ScreenManagement
             }
             finally
             {
-                _view?.Cancel();
-                _view?.Dispose();
+                var view = _view;
                 _view = null;
+                try
+                {
+                    view?.Cancel();
+                }
+                catch (Exception exception)
+                {
+                    SessionProcedures.Log($"{GetType().Name} のビューの寿命の通知", exception);
+                }
+                view?.Dispose();
             }
         }
 
@@ -235,7 +243,16 @@ namespace Lilja.ScreenManagement
             // 元まで破棄すると、破棄した後にトークンを取ったときに例外になる
             // 経緯: session-screen-layer / テスト: View_token_is_canceled_when_view_is_unloaded
             _lifetime ??= new CancellationTokenSource();
-            _lifetime.Cancel();
+            // 登録された処理が例外を投げても、閉じる手続きを止めない。止めると、Session が積まれたまま残る
+            // 経緯: session-screen-layer / テスト: Exception_in_lifetime_callback_does_not_leave_session_stacked
+            try
+            {
+                _lifetime.Cancel();
+            }
+            catch (Exception exception)
+            {
+                SessionProcedures.Log($"{GetType().Name} の寿命の通知", exception);
+            }
         }
 
         /// <summary> もう一度出されるときに、前の結果を捨てる </summary>
@@ -308,20 +325,39 @@ namespace Lilja.ScreenManagement
         /// <param name="cancellationToken">待つのをやめるためのトークン</param>
         public async UniTask<TResult> WaitForResultAsync(CancellationToken cancellationToken = default)
         {
+            var context = Context;
+            // 操作の途中（フックの中など）から呼ばれたときは、下で操作の終わりを待たない。
+            // 待つと、操作はフックの終わりを待ち、フックは操作の終わりを待って、止まる
+            // 経緯: session-screen-layer / テスト: Waiting_for_result_inside_hook_does_not_hang
+            var calledDuringOperation = context != null && context.IsOperating;
+
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken,
                 LifetimeToken
             );
-            var result = await _completion.Task.AttachExternalCancellation(linked.Token);
-
-            // 結果が、操作の途中（フックの中など）で出たときは、操作が終わるまで待ってから続きを走らせる。
-            // 待たないと、待っていた側の続きが操作の途中に走り、次の操作が「別の操作の途中」として拒まれる
-            // 経緯: session-screen-layer / テスト: Result_set_inside_hook_resumes_waiter_after_operation
-            while (Context != null && Context.IsOperating)
+            try
             {
-                await UniTask.Yield();
+                return await _completion.Task.AttachExternalCancellation(linked.Token);
             }
-            return result;
+            finally
+            {
+                // 別のスレッドでキャンセルされても、続きはメインスレッドで走らせる
+                await UniTask.SwitchToMainThread();
+
+                // 結果（成功、失敗、キャンセル）が、操作の途中（フックの中など）で出たときは、操作が終わるまで待ってから続きを走らせる。
+                // 待たないと、待っていた側の続きが操作の途中に走り、次の操作が「別の操作の途中」として拒まれる。
+                // 成功のときだけ待つ形にすると、失敗を受けて次を出す書き方が拒まれる
+                // 経緯: session-screen-layer / テスト: Result_set_inside_hook_resumes_waiter_after_operation, Waiter_can_show_next_screen_after_screen_fails_inside_hook
+                if (!calledDuringOperation)
+                {
+                    // 破棄された後は、載っていた先が分からなくなるので、待ち始めたときのコンテキストを使う
+                    context = Context ?? context;
+                    while (context != null && context.IsOperating)
+                    {
+                        await UniTask.Yield();
+                    }
+                }
+            }
         }
 
         /// <summary>

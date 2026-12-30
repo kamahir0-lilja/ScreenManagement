@@ -4,6 +4,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 namespace Lilja.ScreenManagement
 {
@@ -13,9 +14,16 @@ namespace Lilja.ScreenManagement
     internal static partial class SessionProcedures
     {
         // 描画の順の数値の割り振り。Canvas の順は 32767 までなので、深さ・Layer・Canvas の数に上限がある。
+        // 1つの Session が使う幅は 1000。その中の割り振りは次のとおり。
+        //   0 〜 799    Layer（20枚）× 1つの Screen のビューの Canvas（40個）
+        //   800 〜 998  空けてある。全部の Layer より手前で、上の Session より奥
+        //   999         上に呼ばれた Session が置く、入力を遮る板
         private const int OrdersPerSession = 1000;
-        private const int OrdersPerLayer = OrdersPerSession / SessionBase.MaxLayerCount;
+        private const int OrdersPerLayer = 40;
         private const int MaxSessionDepth = 32;
+
+        /// <summary> 入力を遮る板の名前 </summary>
+        internal const string InputBlockerName = "SessionInputBlocker";
 
         private const string PlaceholderSceneName = "ScreenManagementPlaceholder";
 
@@ -85,12 +93,6 @@ namespace Lilja.ScreenManagement
                 var depth = context.Stack.IndexOf(session);
 
                 ApplyCanvasOrder(screen, roots, depth);
-                if (depth > 0 && EffectiveBelowMode(context, session) == BelowMode.KeepActive)
-                {
-                    // 下を動かしたままにする Session は、下に入力が抜けないようにする
-                    CanvasOrderUtility.CreateBehindRaycastBlocker(roots);
-                }
-
                 ViewInjectUtility.Inject(screen, roots);
                 await screen.InvokeOnViewLoadedAsync(cancellationToken);
             }
@@ -130,10 +132,9 @@ namespace Lilja.ScreenManagement
                 return;
             }
 
-            EnsurePlaceholderSceneIfLast();
-
             try
             {
+                EnsurePlaceholderSceneIfLast();
                 screen.InvokeOnViewUnload();
             }
             catch (Exception exception)
@@ -215,7 +216,55 @@ namespace Lilja.ScreenManagement
 
         private static BelowMode EffectiveBelowMode(SessionContext context, SessionBase session)
         {
-            return context.AlwaysUnloadBelow ? BelowMode.Unload : session.GetBelowMode();
+            if (context.AlwaysUnloadBelow)
+            {
+                return BelowMode.Unload;
+            }
+
+            var mode = session.GetBelowMode();
+
+            // 上の Session が Screen を出し終えるまでは、下を止めない。
+            // 呼んだ時点で止めると、上のビューを読み込んでいる間、何も出ていない画面が見える
+            // 経緯: session-screen-layer / テスト: Lower_view_stays_until_upper_session_shows_a_screen
+            if (mode == BelowMode.Deactivate && !session.HasShown)
+            {
+                return BelowMode.KeepActive;
+            }
+            return mode;
+        }
+
+        /// <summary>
+        /// 下の Session に入力が抜けないようにする、見えない板を作る。Session の全部の Layer より奥、下の Session の全部より手前に置く。
+        /// Screen のビューごとに置くと、手前の Layer の板が、奥の Layer への入力まで遮る
+        /// </summary>
+        // 経緯: session-screen-layer / テスト: Input_reaches_all_layers_of_top_session_but_not_lower_session
+        private static GameObject CreateInputBlocker(int depth)
+        {
+            var root = new GameObject(InputBlockerName, typeof(RectTransform));
+            UnityEngine.Object.DontDestroyOnLoad(root);
+            var canvas = root.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = depth * OrdersPerSession - 1;
+            root.AddComponent<GraphicRaycaster>();
+
+            var plate = new GameObject("Plate", typeof(RectTransform));
+            plate.transform.SetParent(root.transform, false);
+            var rect = (RectTransform)plate.transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.sizeDelta = Vector2.zero;
+            rect.anchoredPosition = Vector2.zero;
+            plate.AddComponent<InvisibleGraphic>().raycastTarget = true;
+            return root;
+        }
+
+        private static void DestroyInputBlocker(SessionBase session)
+        {
+            if (session.InputBlocker != null)
+            {
+                UnityEngine.Object.Destroy(session.InputBlocker);
+            }
+            session.InputBlocker = null;
         }
 
         /// <summary>
@@ -289,7 +338,7 @@ namespace Lilja.ScreenManagement
                 }
                 // すぐ閉じる Session のビューは、作り直さない。作り直しても、すぐ破棄することになる
                 // 経緯: session-screen-layer / テスト: Screen_closed_while_unloaded_gets_view_unload_only_once
-                if (session.State == SessionState.Closing && session.ViewState == SessionViewState.Unloaded)
+                if (session.IsEnding && session.ViewState == SessionViewState.Unloaded)
                 {
                     continue;
                 }
@@ -346,7 +395,7 @@ namespace Lilja.ScreenManagement
 
                 try
                 {
-                    await LoadViewAsync(context, screen, CancellationToken.None);
+                    await LoadViewAsync(context, screen, session.LifetimeToken);
                     screen.IsViewReloaded = screen.GetViewHandle() != null;
                 }
                 catch (Exception exception)

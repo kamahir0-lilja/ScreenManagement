@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Lilja.ScreenManagement.Tests
 {
@@ -57,6 +58,9 @@ namespace Lilja.ScreenManagement.Tests
         public Func<IDisposable> ViewLoading { get; set; }
 
         public bool IsDisposedProbe { get; private set; }
+
+        /// <summary> 破棄のフックが呼ばれたスレッド </summary>
+        public int DisposeThreadId { get; private set; }
 
         public void Finish(string result)
         {
@@ -141,6 +145,7 @@ namespace Lilja.ScreenManagement.Tests
         protected override void DisposeCore()
         {
             IsDisposedProbe = true;
+            DisposeThreadId = Thread.CurrentThread.ManagedThreadId;
             _log.Add($"{Name}:Dispose");
             if (DisposeException != null)
             {
@@ -301,6 +306,117 @@ namespace Lilja.ScreenManagement.Tests
         private readonly List<Canvas> _canvases = new();
         private GameObject _root;
         private GameObject[] _rootObjects = Array.Empty<GameObject>();
+    }
+
+    /// <summary>
+    /// 画面いっぱいの、入力の当たり判定を持つビューを作るハンドル。入力がどこに届くかのテストに使う。
+    /// </summary>
+    public sealed class RaycastViewHandle : IViewHandle
+    {
+        /// <param name="name">当たり判定を持つ物の名前</param>
+        /// <param name="raycastTarget">当たり判定を有効にするか</param>
+        public RaycastViewHandle(string name, bool raycastTarget = true)
+        {
+            _name = name;
+            _raycastTarget = raycastTarget;
+        }
+
+        public GameObject[] RootObjects => _rootObjects;
+
+        public bool IsLoaded => _root != null;
+
+        public void Initialize(Type ownerType) { }
+
+        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
+        {
+            return UniTask.CompletedTask;
+        }
+
+        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
+        {
+            _root = new GameObject(_name + "Canvas", typeof(RectTransform));
+            _root.AddComponent<TestView>();
+            var canvas = _root.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _root.AddComponent<GraphicRaycaster>();
+
+            var target = new GameObject(_name, typeof(RectTransform));
+            target.transform.SetParent(_root.transform, false);
+            var rect = (RectTransform)target.transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.sizeDelta = Vector2.zero;
+            var image = target.AddComponent<Image>();
+            image.raycastTarget = _raycastTarget;
+
+            _rootObjects = new[] { _root };
+            _createdRoots.Add(_root);
+            return UniTask.CompletedTask;
+        }
+
+        public UniTask UnloadAsync(CancellationToken cancellationToken)
+        {
+            if (_root != null)
+            {
+                UnityEngine.Object.Destroy(_root);
+                _root = null;
+            }
+            _rootObjects = Array.Empty<GameObject>();
+            return UniTask.CompletedTask;
+        }
+
+        public static void DestroyLeftovers()
+        {
+            foreach (var root in _createdRoots)
+            {
+                if (root != null)
+                {
+                    UnityEngine.Object.Destroy(root);
+                }
+            }
+            _createdRoots.Clear();
+        }
+
+        private static readonly List<GameObject> _createdRoots = new();
+
+        private readonly string _name;
+        private readonly bool _raycastTarget;
+        private GameObject _root;
+        private GameObject[] _rootObjects = Array.Empty<GameObject>();
+    }
+
+    /// <summary>
+    /// 先読みで失敗するビューのハンドル。
+    /// </summary>
+    public sealed class PreloadFailingViewHandle : IViewHandle
+    {
+        public PreloadFailingViewHandle(Exception exception)
+        {
+            _exception = exception;
+        }
+
+        public GameObject[] RootObjects => Array.Empty<GameObject>();
+
+        public bool IsLoaded => false;
+
+        public void Initialize(Type ownerType) { }
+
+        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
+        {
+            return UniTask.FromException(_exception);
+        }
+
+        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
+        {
+            return UniTask.FromException(_exception);
+        }
+
+        public UniTask UnloadAsync(CancellationToken cancellationToken)
+        {
+            return UniTask.CompletedTask;
+        }
+
+        private readonly Exception _exception;
     }
 
     /// <summary>

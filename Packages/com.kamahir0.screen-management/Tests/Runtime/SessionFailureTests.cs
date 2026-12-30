@@ -72,6 +72,122 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
+        public IEnumerator Preload_failure_disposes_screens_and_releases_preloaded_assets() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var template = new GameObject("PrefabTemplate");
+                template.AddComponent<TestView>();
+                try
+                {
+                    var log = new EventLog();
+                    var provider = new CountingPrefabProvider(template);
+                    var context = SessionContext.Create(null, provider);
+                    var previous = new ProbeScreen("Previous", log);
+                    // 1つ目は先読みに成功し、2つ目は先読みで失敗する
+                    var good = new ProbeScreen("Good", log, new PrefabViewHandle("Tests/Good"));
+                    var broken = new ProbeScreen(
+                        "Broken",
+                        log,
+                        new PreloadFailingViewHandle(new InvalidOperationException("preload failed"))
+                    );
+                    Exception caught = null;
+
+                    var task = Run(
+                        context,
+                        async (session, _) =>
+                        {
+                            var back = session.NewLayer();
+                            var front = session.NewLayer();
+                            await back.ShowAsync(previous, "p");
+                            try
+                            {
+                                await session.ShowAll(back.With(good, "g"), front.With(broken, "b"));
+                            }
+                            catch (Exception exception)
+                            {
+                                caught = exception;
+                            }
+
+                            Assert.AreSame(previous, back.Current, "先読みで失敗したら、載っていた Screen はそのまま");
+                            Assert.IsNull(front.Current);
+                            Assert.IsFalse(context.IsOperating);
+                        }
+                    );
+                    await TestAsync.Result(task, "結果");
+
+                    Assert.AreEqual("preload failed", caught?.Message, "原因が、そのまま届く");
+                    Assert.IsTrue(good.IsDisposedProbe, "出そうとした Screen は、破棄される");
+                    Assert.IsTrue(broken.IsDisposedProbe, "出そうとした Screen は、破棄される");
+                    Assert.AreEqual(1, provider.LoadCount, "先読みで、プレハブを1回ロードした");
+                    Assert.AreEqual(provider.LoadCount, provider.UnloadCount, "先読みしたプレハブは、解放される");
+                }
+                finally
+                {
+                    UnityEngine.Object.Destroy(template);
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Failed_show_with_transition_lifts_the_cover() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var swap = new RecordingTransition(log, "Swap");
+                var a = new ProbeScreen("A", log);
+                var broken = new ProbeScreen("Broken", log);
+                broken.Handle.LoadException = new InvalidOperationException("load failed");
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var layer = session.NewLayer();
+                        await layer.ShowAsync(a, "a");
+                        try
+                        {
+                            await layer.ShowAsync(broken, "b", transition: swap);
+                        }
+                        catch (InvalidOperationException) { }
+
+                        Assert.IsFalse(swap.IsCovering, "出すのに失敗しても、この操作で覆った分は外れる");
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Exception_in_lifetime_callback_does_not_leave_session_stacked() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var back = new ProbeScreen("Back", log);
+                var front = new ProbeScreen("Front", log);
+                var release = new UniTaskCompletionSource();
+
+                var task = Run(
+                    context,
+                    async (session, cancellationToken) =>
+                    {
+                        var backLayer = session.NewLayer();
+                        var frontLayer = session.NewLayer();
+                        await session.ShowAll(backLayer.With(back, "b"), frontLayer.With(front, "f"));
+                        await release.Task.AttachExternalCancellation(cancellationToken);
+                    }
+                );
+                await TestAsync.Until(() => log.Contains("Front:Enter(Opened)"), "入場");
+                // 手前の Screen の寿命のトークンに登録した処理が、例外を投げる
+                front.LifetimeToken.Register(() => throw new InvalidOperationException("callback failed"));
+                LogAssert.Expect(LogType.Exception, new Regex("callback failed"));
+                release.TrySetResult();
+
+                Assert.AreEqual("end", await TestAsync.Result(task, "結果"));
+                Assert.AreEqual(0, context.Sessions.Count, "Session は、積まれたままにならない");
+                Assert.IsTrue(back.IsDisposedProbe, "後に続く Screen の片付けも、最後まで進む");
+            });
+
+        [UnityTest]
         public IEnumerator Enter_failure_fails_show_and_closes_screen() =>
             UniTask.ToCoroutine(async () =>
             {
@@ -113,7 +229,7 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = SessionContext.Create();
                 // 1つのビューに置ける数を超える Canvas を持つビュー
-                var crowded = new ProbeScreen("Crowded", log, new CanvasViewHandle(51));
+                var crowded = new ProbeScreen("Crowded", log, new CanvasViewHandle(41));
                 Exception caught = null;
 
                 var task = Run(

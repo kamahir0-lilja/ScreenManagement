@@ -318,6 +318,142 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
+        public IEnumerator Waiter_can_show_next_screen_after_screen_fails_inside_hook() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                var b = new ProbeScreen("B", log);
+                var release = new UniTaskCompletionSource();
+                ScriptSession lower = null;
+
+                lower = new ScriptSession(
+                    async (session, _, cancellationToken) =>
+                    {
+                        var layer = session.NewLayer();
+                        await layer.ShowAsync(a, "a");
+                        try
+                        {
+                            await a.WaitForResultAsync(cancellationToken);
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            // 失敗を受け取ったら、すぐ次の Screen を出す
+                            await layer.ShowAsync(b, "b");
+                        }
+                        await release.Task.AttachExternalCancellation(cancellationToken);
+                        return "end";
+                    }
+                );
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "A の表示");
+
+                // 次に入場が届いたときに、フックの中で失敗として終わる
+                a.OnEnter = () =>
+                {
+                    a.FailWith(new InvalidOperationException("failed in hook"));
+                    return UniTask.CompletedTask;
+                };
+                var upper = new ProbeScreen("U", log);
+                var upperTask = upper.CallAsync(lower, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+                upper.Finish("x");
+                await TestAsync.Result(upperTask, "上の結果");
+
+                await TestAsync.Until(() => log.Contains("B:Enter(Opened)"), "待っていた側の続きが、次の Screen を出す");
+
+                release.TrySetResult();
+                Assert.AreEqual("end", await TestAsync.Result(lowerTask, "下の結果"));
+            });
+
+        [UnityTest]
+        public IEnumerator Waiting_for_result_inside_hook_does_not_hang() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var done = new ProbeScreen("Done", log);
+                var waiter = new ProbeScreen("Waiter", log);
+                string received = null;
+                // 入場のフックの中で、ほかの Screen の結果を待つ
+                waiter.OnEnter = async () => received = await done.WaitForResultAsync();
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var back = session.NewLayer();
+                        var front = session.NewLayer();
+                        await back.ShowAsync(done, "d");
+                        done.Finish("ready");
+                        await front.ShowAsync(waiter, "w");
+                    }
+                );
+
+                await TestAsync.Result(task, "結果");
+                Assert.AreEqual("ready", received, "止まらずに、結果を受け取れる");
+            });
+
+        [UnityTest]
+        public IEnumerator Batch_is_loaded_from_back_layer_regardless_of_argument_order() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                var b = new ProbeScreen("B", log);
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var back = session.NewLayer();
+                        var front = session.NewLayer();
+                        // 手前の Layer を先に渡す
+                        await session.ShowAll(front.With(b, "b"), back.With(a, "a"));
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+
+                log.AssertOrder("A:ViewLoaded", "B:ViewLoaded", "A:Enter(Opened)", "B:Enter(Opened)");
+                Assert.Less(log.IndexOf("A:ViewLoading"), log.IndexOf("B:ViewLoading"), "渡した順に関係なく、奥の Layer から読み込む");
+            });
+
+        [UnityTest]
+        public IEnumerator Show_with_transition_covers_the_replacement() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var swap = new RecordingTransition(log, "Swap");
+                var a = new ProbeScreen("A", log);
+                var b = new ProbeScreen("B", log);
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var layer = session.NewLayer();
+                        await layer.ShowAsync(a, "a");
+                        await layer.ShowAsync(b, "b", transition: swap);
+                        Assert.IsFalse(swap.IsCovering, "出し終えたら、覆いは外れている");
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+
+                // 出ていく Screen に退場を届けてから覆い、覆っている間に入れ替えて、最後に覆いを外す
+                log.AssertOrder(
+                    "A:Exit(Closed)",
+                    "Swap:Out",
+                    "A:ViewUnload",
+                    "B:ViewLoaded",
+                    "B:Enter(Opened)",
+                    "Swap:In"
+                );
+            });
+
+        [UnityTest]
         public IEnumerator Screen_can_call_session_and_continue_after_it() =>
             UniTask.ToCoroutine(async () =>
             {

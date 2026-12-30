@@ -144,7 +144,7 @@ public sealed class MenuSession : Session<MenuArgs, MenuResult>
         var content = AddLayer();
         var header = AddLayer();
 
-        // まとめて出す。3つが揃ってから入場が届き、覆いが外れる
+        // まとめて出す。奥の Layer から読み込み、3つが揃ってから入場が届き、覆いが外れる
         var top = new MenuTopScreen();
         await ShowAsync(
             background.With(new MenuBackgroundScreen()),
@@ -205,6 +205,19 @@ protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
 
 降ろされている間も、下の Session と Screen の本体は残り、`await` の続きから再開します。作り直されたビューは、もう一度 `OnViewLoaded` に届きます。
 
+どれを選んでも、下の Session の UI には入力が届きません。上の Session が、自分の全部の Layer より奥に、入力を遮る見えない板を置きます。
+
+**「止める」について知っておくこと**
+
+- 止めるのは、上の Session が Screen を出し終えたときです。それまでは、下を見せたままにします。上のビューを読み込んでいる間に、何も無い画面が見えないようにするためです。
+- 止めている間、下のビューのコルーチンは止まり、再開しません。Animator は初期状態に戻ります。戻ったときに `EnterAsync(Resumed)` で作り直せるように書いてください。
+- 止めるのは、ビューを読み込んだ時点のルートの GameObject です。シーンのビューで、後から作ったルートは止まりません。
+- Screen のシーンに EventSystem やカメラを置くと、一緒に止まります。共通で使う物は、Screen のビューの外に置いてください。
+
+**「降ろす」について知っておくこと**
+
+- 降ろすのは、呼んだ時点です。画面を覆う演出を使わないと、上のビューを読み込み終えるまで、何も無い画面が見えます。
+
 開発中は `context.AlwaysUnloadBelow = true` にすると、どの Session を呼んだときも下を降ろします。作り直せないビューを、早く見つけられます。
 
 ---
@@ -229,11 +242,13 @@ DisposeCore                破棄されるときに1回
 - 配線（ボタンの登録など）は `OnViewLoaded` に、解除は `OnViewUnload` に書きます。
 - 残したい状態は、Screen のフィールドに持ちます。ビューは、いつ作り直されてもよいように書きます。
 - 寿命は、トークンで受け取れます。`LifetimeToken` は Screen が破棄されると、`ViewToken` は今のビューが降ろされるとキャンセルされます。
+- 覆われたまま閉じられる Screen（上から順にまとめて閉じられる場合）には、`ExitAsync(Closed)` は届きません。最後に届いた `ExitAsync(Paused)` の後に、`OnViewUnload` と `DisposeCore` が届きます。
 
 ### 順序の保証
 
 - **覆われるとき**：その Session の全部の Screen に、手前の Layer から `ExitAsync(Paused)` が届きます。
 - **戻るとき**：全部の Screen に、奥の Layer から `EnterAsync(Resumed)` が届きます。ビューが作り直されていれば、`context.IsViewReloaded` が true になります。
+- **まとめて出すとき**：渡した順に関係なく、奥の Layer から読み込みます。全部のビューが揃ってから、奥の Layer から入場が届きます。
 - **降ろすとき**：上の Session から、その中では手前の Layer から降ろします。
 - **作り直すとき**：下の Session から、その中では奥の Layer から作り直します。全部のビューが揃ってから、再開が届きます。
 - **演出**：呼ぶときは、下に退場を届けてから覆い、Screen を出し終えたら覆いを外します。閉じるときは、退場を届けてから覆い、覆っている間に破棄します。
@@ -250,11 +265,13 @@ DisposeCore                破棄されるときに1回
 
 - 上に Session を呼んでいる間、下の Session に Layer を足す、Screen を出す・閉じる、下の Session から別の Session を呼ぶ、はどれも `ScreenOperationException` になります。
 - 下の Session の `RunAsync` が先に終わった場合は、上の Session が閉じるまで待ってから閉じます。
-- 強制的に戻りたいとき（タイトルへ戻すなど）は、下の Session を呼ぶときに渡したトークンをキャンセルします。上の Session から順に閉じます。
+- 強制的に戻りたいとき（タイトルへ戻すなど）は、下の Session を呼ぶときに渡したトークンをキャンセルします。上の Session から順に閉じます。これから閉じる Session は、再開されず、ビューも作り直されません。
+- 別のスレッドでキャンセルしても、閉じる手続きはメインスレッドで行われます。
 
 **失敗したとき**
 
-- Screen を出す途中（ビューの読み込み、入場）で失敗すると、その操作で出そうとした Screen は全部破棄され、例外が `ShowAsync` の `await` 側に返ります。Session は続けられます。
+- Screen を出す途中（アセットの先読み、ビューの読み込み、入場）で失敗すると、その操作で出そうとした Screen は全部破棄され、例外が `ShowAsync` の `await` 側に返ります。Session は続けられます。
+- 入れ替えの場合、アセットの先読みで失敗したときは、載っていた Screen はそのまま残ります。その後で失敗したときは、載っていた Screen はすでに閉じています。
 - `RunAsync` が例外で終わると、Session は閉じ、降ろしていた下のビューを作り直してから、例外が `CallAsync` の `await` 側に返ります。
 - 閉じる途中のフック（`ExitAsync`、`OnViewUnload`、`DisposeCore`）の例外は、ログに出して、閉じる処理を続けます。
 
@@ -262,6 +279,7 @@ DisposeCore                破棄されるときに1回
 
 - DI のコンテナは、ビューの側（シーンやプレハブに置いたコンポーネント）で組み立てます。Screen の本体が持つのは、コンテナではなく状態です。
 - Session の中で共有したいコンテナは、奥の Layer の Screen のビューに置きます。手前の Screen は、`OnViewLoading` で「次に組み立てるコンテナの親」を指定します。奥から読み込まれ、手前から降ろされるので、親子の順が守られます。
+- 降ろす順が守られるのは、`OnViewUnload` が届く順です。プレハブの GameObject の破棄は、フレームの終わりまで遅れます。コンテナの破棄の順を確実にしたいときは、`OnViewUnload` の中で破棄してください。
 - 呼ばれた Session のコンテナの親に、呼んだ側のコンテナを使わないでください。呼んだ側のビューは、降ろされることがあります。
 
 ```csharp
@@ -275,8 +293,10 @@ protected override IDisposable OnViewLoading() => LifetimeScope.EnqueueParent(_b
 
 - **一緒に見える入れ子は1段です。** Session と、その Layer に出した Screen までです。それより深い階層は、Session が Session を呼ぶ形（上が覆う）で作ります。
 - **途中から再開する仕組みはありません。** 待っている処理の続きは、メモリの上にしかありません。
-- **1つの Session に足せる Layer は20まで、1つの Screen のビューに置ける Canvas は50までです。** 描画の順の数値の幅のためです。
+- **1つの Session に足せる Layer は20まで、1つの Screen のビューに置ける Canvas は40まで、重ねられる Session は32段までです。** 描画の順の数値の幅のためです。
 - **描画の順を付けるのは Canvas だけです。** 3D の物やカメラの前後は、利用する側で決めます。
+- **入力を遮るのは、UI（uGUI）の当たり判定だけです。** キーやパッドの入力を直接読む処理は、`ExitAsync(Paused)` で止めてください。
+- **操作の途中（遷移の途中）の入力は、基盤では遮りません。** 途中にボタンを押して別の操作を始めると、`ScreenOperationException` になります。
 - **ダイアログは同梱していません。** Session の手前の Layer に Screen として出す形で作れます。
 - `[View]` 属性による注入は、リフレクションを使います。コード生成は行っていません。
 

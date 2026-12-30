@@ -64,13 +64,19 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 
 ### Requirement: 選ばなければ、下のビューは止まる
 
-呼ばれる Session が下のビューの扱いを選ばなければ、下のビューは止まり（非アクティブになり）、閉じたときに元に戻らなければならない（MUST）。止めずにそのまま動かすことも選べる。開発用に、どの Session を呼んだときも下を降ろす設定を持つ。
+呼ばれる Session が下のビューの扱いを選ばなければ、下のビューは止まり（非アクティブになり）、閉じたときに元に戻らなければならない（MUST）。止めるのは、呼ばれた Session が見せる物を出し終えたときで、それまでは下を見せたままにする。止めずにそのまま動かすことも選べる。開発用に、どの Session を呼んだときも下を降ろす設定を持つ。
 
 #### Scenario: 下の扱いを選ばない
 
 - **WHEN** 下の扱いを選んでいない Session を呼ぶ
 - **THEN** 下のビューは止まるが、破棄はされない。閉じると、同じビューが動き出す
 - **検証**: 自動 Below_is_deactivated_by_default
+
+#### Scenario: 呼ばれた Session が、Screen を出す前に待つ
+
+- **WHEN** 下の扱いを選んでいない Session を呼び、その Session が Screen を出す前に待つ
+- **THEN** 一時停止は、呼んだ時点で下に届く。下のビューは、上が Screen を出し終えるまで見えたままで、出し終えたときに止まる
+- **検証**: 自動 Lower_view_stays_until_upper_session_shows_a_screen
 
 #### Scenario: 元から止めてあった物があるビューを、止めて戻す
 
@@ -89,6 +95,16 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 - **WHEN** どの Session でも下を降ろす設定を入れて、下の扱いを選んでいない Session を呼ぶ
 - **THEN** 下のビューは降ろされ、閉じると作り直される
 - **検証**: 自動 Always_unload_below_switch_unloads_for_any_session
+
+### Requirement: 下の Session には、入力が届かない
+
+Session を呼ぶと、下の Session の画面への入力（UI の当たり判定）は遮られなければならない（MUST）。下のビューをそのまま動かす場合も同じ。遮る物は、呼ばれた Session の全部の Layer より奥に置き、その Session の中の Layer どうしの入力は遮らない。
+
+#### Scenario: 下をそのまま動かす Session の、奥の Layer を押す
+
+- **WHEN** 下をそのまま動かす Session を呼び、奥の Layer に当たり判定のあるビュー、手前の Layer に当たり判定の無いビューを出して、画面の中央を押す
+- **THEN** 入力は、手前の Layer を抜けて、奥の Layer に届く。下の Session のビューとの間には、入力を遮る物がある
+- **検証**: 自動 Input_reaches_all_layers_of_top_session_but_not_lower_session
 
 ### Requirement: 降ろす順と、作り直す順が決まっている
 
@@ -124,13 +140,37 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 
 ### Requirement: キャンセルすると、上から順に閉じる
 
-Session を呼ぶときに渡したトークンをキャンセルすると、その Session の上に呼ばれている Session が上から順に閉じ、最後にその Session が閉じなければならない（MUST）。待っていた側には、キャンセルが届く。
+Session を呼ぶときに渡したトークンをキャンセルすると、その Session の上に呼ばれている Session が上から順に閉じ、最後にその Session が閉じなければならない（MUST）。待っていた側には、キャンセルが届く。これから閉じる Session は、上が閉じても再開させず、降ろしてあったビューも作り直さない。これは、キャンセルの通知が届く順によらない。別のスレッドでキャンセルされても、閉じる手続きはメインスレッドで行う。
 
 #### Scenario: 上に Session を呼んでいる Session をキャンセルする
 
 - **WHEN** Screen を出して上に Session を呼んでいる Session の、トークンをキャンセルする
 - **THEN** 上の Session が先に閉じ、次に下の Session が閉じる。待っていた側には、キャンセルが届く
 - **検証**: 自動 Canceling_lower_session_closes_upper_sessions_first
+
+#### Scenario: 下の中身が待ちに入った後で上を呼び、下をキャンセルする
+
+- **WHEN** Screen を出して待っている Session の上に、後から、下を降ろす Session を呼び、下の Session のトークンをキャンセルする
+- **THEN** 上が先に閉じ、次に下が閉じる。下の Screen に再開は届かず、下のビューは作り直されない
+- **検証**: 自動 Cancel_does_not_resume_lower_session_when_upper_was_called_later
+
+#### Scenario: 上と下に、同じトークンを渡してキャンセルする
+
+- **WHEN** 下の Session と、その上に呼んだ下を降ろす Session に、同じトークンを渡して、キャンセルする
+- **THEN** 上が先に閉じ、次に下が閉じる。下の Screen に再開は届かず、下のビューは作り直されない
+- **検証**: 自動 Cancel_with_shared_token_does_not_resume_lower_session
+
+#### Scenario: 3つ重ねた Session の、一番下をキャンセルする
+
+- **WHEN** Session を3つ重ね、上の2つにはトークンを渡さず、一番下のトークンをキャンセルする
+- **THEN** 上から順に閉じる。真ん中と一番下の Screen に再開は届かず、ビューは作り直されない
+- **検証**: 自動 Cancel_does_not_resume_middle_session_of_three
+
+#### Scenario: 別のスレッドでキャンセルする
+
+- **WHEN** メインスレッドではないスレッドで、Session のトークンをキャンセルする
+- **THEN** Session は閉じ、Screen の破棄はメインスレッドで行われる
+- **検証**: 自動 Cancel_from_another_thread_closes_on_main_thread
 
 #### Scenario: 中身がトークンを見ていない Session をキャンセルする
 
@@ -197,6 +237,12 @@ Session の中身が例外で終わったら、その Session を閉じ、降ろ
 - **WHEN** 結果を返した Screen の、破棄のフックが例外を投げる
 - **THEN** 例外はログに出る。Session は閉じ、結果はそのまま返る
 - **検証**: 自動 Exception_in_dispose_is_logged_and_does_not_stop_closing
+
+#### Scenario: 寿命の通知に登録した処理が例外を投げる
+
+- **WHEN** 2つの Layer に Screen を出した Session が閉じるときに、手前の Screen の寿命の通知に登録した処理が例外を投げる
+- **THEN** 例外はログに出る。奥の Screen の破棄まで進み、Session は積まれたままにならない
+- **検証**: 自動 Exception_in_lifetime_callback_does_not_leave_session_stacked
 
 #### Scenario: 下のビューを作り直せない
 

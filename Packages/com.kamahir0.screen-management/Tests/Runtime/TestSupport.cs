@@ -24,6 +24,21 @@ namespace Lilja.ScreenManagement.Tests
             LogAssert.ignoreFailingMessages = false;
             TestViewHandle.DestroyLeftovers();
             CanvasViewHandle.DestroyLeftovers();
+            RaycastViewHandle.DestroyLeftovers();
+
+            // 途中で失敗したテストが残した、入力を遮る板を片付ける
+            foreach (
+                var canvas in UnityEngine.Object.FindObjectsByType<Canvas>(
+                    FindObjectsInactive.Include,
+                    FindObjectsSortMode.None
+                )
+            )
+            {
+                if (canvas.name == "SessionInputBlocker")
+                {
+                    UnityEngine.Object.Destroy(canvas.gameObject);
+                }
+            }
         }
     }
 

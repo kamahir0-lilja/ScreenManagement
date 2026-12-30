@@ -67,11 +67,16 @@ namespace Lilja.ScreenManagement
                     }
                     await CoverAsync(context, session.GetTransition() ?? context.Transition);
                     context.Stack.Add(session);
+                    if (lower != null)
+                    {
+                        session.InputBlocker = CreateInputBlocker(context.Stack.Count - 1);
+                    }
                     await ReconcileAsync(context);
                 }
                 catch
                 {
                     // 開けなかった。積んでいたら外し、下を元に戻してから、原因を返す
+                    DestroyInputBlocker(session);
                     context.Stack.Remove(session);
                     session.State = SessionState.Closed;
                     session.CancelLifetime();
@@ -101,6 +106,10 @@ namespace Lilja.ScreenManagement
             {
                 error = ExceptionDispatchInfo.Capture(exception);
             }
+
+            // 別のスレッドでキャンセルされると、ここへはそのスレッドで来る。閉じる手続きは、メインスレッドで行う
+            // 経緯: session-screen-layer / テスト: Cancel_from_another_thread_closes_on_main_thread
+            await UniTask.SwitchToMainThread();
 
             await CloseSessionAsync(context, session);
 
@@ -147,30 +156,39 @@ namespace Lilja.ScreenManagement
             {
                 session.CancelLifetime();
 
-                // 中の Screen に、手前の Layer から退場を届ける。それから覆い、覆っている間に破棄する。
-                // 退場を破棄の手続きに任せると、覆った後に届くので、退場の演出が見えなくなる
-                // 経緯: session-screen-layer / テスト: Cover_is_lifted_after_show_batch
-                for (var i = session.LayerList.Count - 1; i >= 0; i--)
+                try
                 {
-                    await ExitScreenAsync(session.LayerList[i].CurrentScreen);
-                }
-                await CoverSafelyAsync(context, session.GetTransition() ?? context.Transition);
-                for (var i = session.LayerList.Count - 1; i >= 0; i--)
-                {
-                    await TeardownScreenAsync(session.LayerList[i], true);
-                }
-
-                // 閉じるだけで残してあった Screen も、ここで破棄する
-                if (session.OwnedScreens.Count > 0)
-                {
-                    var kept = new List<ScreenBase>(session.OwnedScreens);
-                    session.OwnedScreens.Clear();
-                    foreach (var screen in kept)
+                    // 中の Screen に、手前の Layer から退場を届ける。それから覆い、覆っている間に破棄する。
+                    // 退場を破棄の手続きに任せると、覆った後に届くので、退場の演出が見えなくなる
+                    // 経緯: session-screen-layer / テスト: Cover_is_lifted_after_show_batch
+                    for (var i = session.LayerList.Count - 1; i >= 0; i--)
                     {
-                        screen.DisposeInternal();
+                        await ExitScreenAsync(session.LayerList[i].CurrentScreen);
+                    }
+                    await CoverSafelyAsync(context, session.GetTransition() ?? context.Transition);
+                    for (var i = session.LayerList.Count - 1; i >= 0; i--)
+                    {
+                        await TeardownScreenAsync(session.LayerList[i], true);
+                    }
+
+                    // 閉じるだけで残してあった Screen も、ここで破棄する
+                    if (session.OwnedScreens.Count > 0)
+                    {
+                        var kept = new List<ScreenBase>(session.OwnedScreens);
+                        session.OwnedScreens.Clear();
+                        foreach (var screen in kept)
+                        {
+                            screen.DisposeInternal();
+                        }
                     }
                 }
+                catch (Exception exception)
+                {
+                    // 片付けの途中で想定外の例外が出ても、積んだままにはしない。残すと、下の Session が先頭に戻れなくなる
+                    Log("Session を閉じる手続き", exception);
+                }
 
+                DestroyInputBlocker(session);
                 context.Stack.Remove(session);
                 session.State = SessionState.Closed;
                 session.DetachLifetime();
@@ -184,7 +202,7 @@ namespace Lilja.ScreenManagement
                 }
                 // 下の Session も閉じている途中なら、再開させない。再開させると、すぐ閉じる Screen に入場が届く
                 // 経緯: session-screen-layer / テスト: Canceling_lower_session_closes_upper_sessions_first
-                else if (top.State == SessionState.Running)
+                else if (!top.IsEnding)
                 {
                     await ResumeAsync(top);
 
@@ -247,48 +265,50 @@ namespace Lilja.ScreenManagement
                 return;
             }
 
+            // 渡された順に関係なく、奥の Layer から扱う。手前のビューが、奥のビューに頼れるようにするため
+            // 経緯: session-screen-layer / テスト: Batch_is_loaded_from_back_layer_regardless_of_argument_order
+            var ordered = (ScreenAssignment[])assignments.Clone();
+            Array.Sort(ordered, (x, y) => x.Layer.Index.CompareTo(y.Layer.Index));
+
             var context = session.Context;
             using (context.BeginOperation("Screen を出す"))
             {
                 var token = session.LifetimeToken;
 
                 // アセットを先に読んでおく。入れ替えのときに、何も出ていない時間を短くするため
-                var preloads = new List<UniTask>(assignments.Length);
-                foreach (var assignment in assignments)
-                {
-                    preloads.Add(PreloadViewAsync(context, assignment.Screen, token));
-                }
-                await UniTask.WhenAll(preloads);
+                await PreloadAllAsync(context, session, ordered, token);
 
                 // 出ていく Screen に、手前から退場を届ける。覆う演出があれば覆い、それから破棄する
-                for (var i = assignments.Length - 1; i >= 0; i--)
+                for (var i = ordered.Length - 1; i >= 0; i--)
                 {
-                    var previous = assignments[i].Layer.CurrentScreen;
-                    if (previous != assignments[i].Screen)
+                    var previous = ordered[i].Layer.CurrentScreen;
+                    if (previous != ordered[i].Screen)
                     {
                         await ExitScreenAsync(previous);
                     }
                 }
-                if (transition != null)
+                var coveredHere = false;
+                if (transition != null && context.Cover == null)
                 {
                     await CoverAsync(context, transition);
+                    coveredHere = true;
                 }
-                for (var i = assignments.Length - 1; i >= 0; i--)
+                for (var i = ordered.Length - 1; i >= 0; i--)
                 {
-                    var layer = assignments[i].Layer;
-                    if (layer.CurrentScreen != assignments[i].Screen)
+                    var layer = ordered[i].Layer;
+                    if (layer.CurrentScreen != ordered[i].Screen)
                     {
-                        await TeardownScreenAsync(layer, assignments[i].DisposePrevious);
+                        await TeardownScreenAsync(layer, ordered[i].DisposePrevious);
                     }
                 }
 
-                var opened = new List<ScreenBase>(assignments.Length);
+                var opened = new List<ScreenBase>(ordered.Length);
                 try
                 {
-                    // 渡された順に、初期化して、ビューを読み込む。入場は、ここではまだ届けない。
+                    // 奥の Layer から順に、初期化して、ビューを読み込む。入場は、ここではまだ届けない。
                     // 読み込みと入場を1つのループにまとめると、ほかの Layer のビューが無いうちに入場が届く
                     // 経緯: session-screen-layer / テスト: Cover_is_lifted_after_show_batch
-                    foreach (var assignment in assignments)
+                    foreach (var assignment in ordered)
                     {
                         var screen = assignment.Screen;
                         if (assignment.Layer.CurrentScreen == screen)
@@ -331,10 +351,92 @@ namespace Lilja.ScreenManagement
                             await CloseScreenAsync(screen.Layer, true);
                         }
                     }
+                    await DiscardUnshownAsync(session, ordered);
+
+                    // この操作で覆った分は、外す。外さないと、次に出し終えるまで、画面が覆われたままになる
+                    // 経緯: session-screen-layer / テスト: Failed_show_with_transition_lifts_the_cover
+                    if (coveredHere)
+                    {
+                        await UncoverSafelyAsync(context);
+                    }
                     throw;
                 }
 
+                if (!session.HasShown && HasVisibleView(session))
+                {
+                    // 見せる物が出たので、下のビューを止める（止める、を選んでいる場合）
+                    session.HasShown = true;
+                    await RunSafelyAsync(() => ReconcileAsync(context), "下のビューを止める");
+                }
                 await UncoverSafelyAsync(context);
+            }
+        }
+
+        /// <summary>
+        /// 出そうとしている全部の Screen のアセットを、並べて先に読む。
+        /// 1つでも失敗したら、全部の読み込みが終わるのを待ってから、出そうとした Screen を片付けて、原因を返す。
+        /// 片付けないと、先読みできた分のアセットを握ったままになり、Screen も破棄されない
+        /// </summary>
+        // 経緯: session-screen-layer / テスト: Preload_failure_disposes_screens_and_releases_preloaded_assets
+        private static async UniTask PreloadAllAsync(
+            SessionContext context,
+            SessionBase session,
+            ScreenAssignment[] ordered,
+            CancellationToken cancellationToken
+        )
+        {
+            ExceptionDispatchInfo failure = null;
+
+            async UniTask PreloadOneAsync(ScreenBase screen)
+            {
+                try
+                {
+                    await PreloadViewAsync(context, screen, cancellationToken);
+                }
+                catch (Exception exception)
+                {
+                    failure ??= ExceptionDispatchInfo.Capture(exception);
+                }
+            }
+
+            var preloads = new List<UniTask>(ordered.Length);
+            foreach (var assignment in ordered)
+            {
+                preloads.Add(PreloadOneAsync(assignment.Screen));
+            }
+            await UniTask.WhenAll(preloads);
+
+            if (failure == null)
+            {
+                return;
+            }
+            await DiscardUnshownAsync(session, ordered);
+            failure.Throw();
+        }
+
+        /// <summary>
+        /// 出そうとして、まだ Layer に載っていない Screen を片付ける。先読みしたアセットを手放し、Screen を破棄する。
+        /// </summary>
+        private static async UniTask DiscardUnshownAsync(SessionBase session, ScreenAssignment[] ordered)
+        {
+            foreach (var assignment in ordered)
+            {
+                var screen = assignment.Screen;
+                if (screen.Layer != null || screen.IsDisposed)
+                {
+                    continue;
+                }
+
+                var handle = screen.GetViewHandle();
+                if (handle != null)
+                {
+                    await RunSafelyAsync(
+                        () => handle.UnloadAsync(CancellationToken.None),
+                        $"{screen.GetType().Name} の先読みしたアセットの解放"
+                    );
+                }
+                session.OwnedScreens.Remove(screen);
+                screen.DisposeInternal();
             }
         }
 

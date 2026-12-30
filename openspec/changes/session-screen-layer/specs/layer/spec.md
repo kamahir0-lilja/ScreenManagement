@@ -26,15 +26,37 @@ Session は、Layer を自由に足し、Layer に Screen を割り当てられ�
 - **THEN** 中身だけが入れ替わる。背景とヘッダーのビューは作り直されず、一時停止も退場も届かない
 - **検証**: 自動 Replacing_content_keeps_other_layers
 
+### Requirement: 複数の Layer に、まとめて出せる
+
+複数の Layer に、1回の操作でまとめて Screen を出せなければならない（MUST）。渡した順に関係なく、奥の Layer から順に読み込み、全部のビューが揃ってから、奥の Layer から順に入場を届ける。（要件: C5）
+
+#### Scenario: 手前の Layer を先に渡して、まとめて出す
+
+- **WHEN** 2つの Layer に、手前の Layer を先に渡して、まとめて Screen を出す
+- **THEN** 奥の Layer の Screen から読み込まれ、2つとも読み込んだ後に、奥の Layer から入場が届く
+- **検証**: 自動 Batch_is_loaded_from_back_layer_regardless_of_argument_order
+
 ### Requirement: 同じ Layer に出すと、入れ替わる
 
-Screen が載っている Layer に別の Screen を出すと、載っていた Screen が閉じてから、新しい Screen が出なければならない（MUST）。
+Screen が載っている Layer に別の Screen を出すと、載っていた Screen が閉じてから、新しい Screen が出なければならない（MUST）。入れ替えは、既定では画面を覆わない。入れ替えごとに、画面を覆う演出を渡せる。渡したときは、載っていた Screen に退場を届けてから覆い、覆っている間に入れ替えて、出し終えたら覆いを外す。出すのに失敗したときも、その操作で覆った分は外す。
 
 #### Scenario: Screen が載っている Layer に、別の Screen を出す
 
 - **WHEN** Screen が載っている Layer に、別の Screen を出す
 - **THEN** 載っていた Screen に退場が届き、ビューが破棄され、Screen が破棄される。その後に、新しい Screen が初期化され、ビューが読み込まれ、入場が届く
 - **検証**: 自動 Show_replaces_current_screen
+
+#### Scenario: 画面を覆う演出を渡して、入れ替える
+
+- **WHEN** Screen が載っている Layer に、画面を覆う演出を渡して、別の Screen を出す
+- **THEN** 載っていた Screen に退場が届いてから覆い、覆っている間にビューが入れ替わり、新しい Screen の入場の後に覆いが外れる
+- **検証**: 自動 Show_with_transition_covers_the_replacement
+
+#### Scenario: 画面を覆う演出を渡した入れ替えが、失敗する
+
+- **WHEN** 画面を覆う演出を渡して、ビューを読み込めない Screen を出す
+- **THEN** 例外が届いた時点で、覆いは外れている
+- **検証**: 自動 Failed_show_with_transition_lifts_the_cover
 
 ### Requirement: Screen の寿命は、Session を書く人が決める
 
@@ -64,7 +86,7 @@ Screen には、初期化、ビューを読み込む直前、ビューを読み�
 
 ### Requirement: Screen の結果は、出した側が受け取る
 
-Screen は結果を返せ、Screen を出した側は、その結果を待てなければならない（MUST）。Screen が失敗として終わったら、待っていた側に例外が届く。（要件: C1）
+Screen は結果を返せ、Screen を出した側は、その結果を待てなければならない（MUST）。Screen が失敗として終わったら、待っていた側に例外が届く。結果や失敗が、操作の途中（フックの中など）で出たときは、待っていた側の続きは、その操作が終わってから走る。フックの中で結果を待っても、止まってはならない。（要件: C1）
 
 #### Scenario: Session が、Layer に出した Screen の結果を待つ
 
@@ -77,6 +99,18 @@ Screen は結果を返せ、Screen を出した側は、その結果を待てな
 - **WHEN** 結果を待たれている Screen が、上の Session が閉じて戻ったときの入場のフックの中で、結果を返す
 - **THEN** 待っていた側の続きは、その操作が終わってから走る。続きの中で、すぐ次の Screen を出せる
 - **検証**: 自動 Result_set_inside_hook_resumes_waiter_after_operation
+
+#### Scenario: Screen が、フックの中で失敗として終わる
+
+- **WHEN** 結果を待たれている Screen が、上の Session が閉じて戻ったときの入場のフックの中で、失敗として終わる
+- **THEN** 待っていた側は例外を受け取り、その中で、すぐ次の Screen を出せる
+- **検証**: 自動 Waiter_can_show_next_screen_after_screen_fails_inside_hook
+
+#### Scenario: フックの中で、ほかの Screen の結果を待つ
+
+- **WHEN** Screen の入場のフックの中で、すでに結果を返している別の Screen の結果を待つ
+- **THEN** 止まらずに、結果を受け取れる
+- **検証**: 自動 Waiting_for_result_inside_hook_does_not_hang
 
 #### Scenario: Screen が失敗として終わる
 
@@ -122,7 +156,13 @@ Screen は、自分が破棄されたことと、今のビューの個体が降�
 
 ### Requirement: 出すのに失敗したら、片付けて、原因を返す
 
-Screen を出す途中（ビューの読み込み、入場）で失敗したら、その操作で出そうとした Screen を全部片付けて破棄し、原因を出そうとした側に返さなければならない（MUST）。Session は、その後も続けられる。
+Screen を出す途中（アセットの先読み、ビューの読み込み、入場）で失敗したら、その操作で出そうとした Screen を全部片付けて破棄し、先読みしたアセットを手放し、原因を出そうとした側に返さなければならない（MUST）。Session は、その後も続けられる。先読みで失敗したときは、Layer に載っていた Screen は閉じずに残る。
+
+#### Scenario: アセットの先読みで失敗する
+
+- **WHEN** Screen が載っている Layer と空の Layer に、まとめて Screen を出し、片方の先読みは成功して、もう片方の先読みが失敗する
+- **THEN** 原因がそのまま届く。出そうとした2つの Screen は破棄され、先読みしたアセットは手放される。載っていた Screen は、そのまま残る
+- **検証**: 自動 Preload_failure_disposes_screens_and_releases_preloaded_assets
 
 #### Scenario: ビューを読み込めない
 
@@ -132,7 +172,7 @@ Screen を出す途中（ビューの読み込み、入場）で失敗したら�
 
 #### Scenario: 描画の順を付けられないビュー
 
-- **WHEN** 1つのビューに置ける数（50）を超える Canvas を持つビューの Screen を出す
+- **WHEN** 1つのビューに置ける数（40）を超える Canvas を持つビューの Screen を出す
 - **THEN** 例外になり、Screen は破棄される。読み込んだ直後の通知が届いていないので、降ろす直前の通知も届かない
 - **検証**: 自動 Too_many_canvases_fails_show_without_view_hooks
 

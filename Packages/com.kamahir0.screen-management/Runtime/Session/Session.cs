@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using UnityEngine;
 
 namespace Lilja.ScreenManagement
 {
@@ -107,6 +108,27 @@ namespace Lilja.ScreenManagement
         /// <summary> 今のビューの状態（上の Session の都合で決まる） </summary>
         internal SessionViewState ViewState { get; set; }
 
+        /// <summary> 見せられるビューを、一度でも出し終えたか </summary>
+        internal bool HasShown { get; set; }
+
+        /// <summary> 下の Session に入力が抜けないようにする板。一番下の Session には無い </summary>
+        internal GameObject InputBlocker { get; set; }
+
+        /// <summary>
+        /// 閉じている途中か、これから閉じることが決まっているか。
+        /// キャンセルの通知が届く順は決まっていないので、状態だけでなく、つないであるトークンも直接見る。
+        /// 状態だけを見ると、上の Session が先に閉じたときに、すぐ閉じる下の Session を再開させてしまう
+        /// </summary>
+        internal bool IsEnding =>
+            State == SessionState.Closing
+            || State == SessionState.Closed
+            // 呼ぶときに渡されたトークン
+            // 経緯: session-screen-layer / テスト: Cancel_does_not_resume_lower_session_when_upper_was_called_later, Cancel_with_shared_token_does_not_resume_lower_session
+            || _callerToken.IsCancellationRequested
+            // 下の Session の寿命。下が閉じるなら、自分も閉じる
+            // 経緯: session-screen-layer / テスト: Cancel_does_not_resume_middle_session_of_three
+            || _lowerToken.IsCancellationRequested;
+
         internal List<ScreenLayer> LayerList => _layers;
 
         /// <summary> この Session が出したことがあり、まだ破棄していない Screen </summary>
@@ -123,6 +145,8 @@ namespace Lilja.ScreenManagement
         )
         {
             Context = context;
+            _callerToken = callerToken;
+            _lowerToken = lowerToken;
             _lifetime = new CancellationTokenSource();
             _callerRegistration = callerToken.Register(CancelLifetime);
             // 下の Session の寿命にもつなぐ。下が閉じられたら、呼ぶときにトークンを渡されていなくても、上から順に閉じる
@@ -166,6 +190,8 @@ namespace Lilja.ScreenManagement
         private CancellationTokenSource _lifetime;
         private CancellationTokenRegistration _callerRegistration;
         private CancellationTokenRegistration _lowerRegistration;
+        private CancellationToken _callerToken;
+        private CancellationToken _lowerToken;
     }
 
     /// <summary>
