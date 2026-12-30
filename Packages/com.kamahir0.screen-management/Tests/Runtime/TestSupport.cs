@@ -75,12 +75,12 @@ namespace Lilja.ScreenManagement.Tests
 
         public void Initialize(Type ownerType) { }
 
-        public UniTask PreloadAsync(GameScreenContext context, CancellationToken cancellationToken)
+        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
         {
             return UniTask.CompletedTask;
         }
 
-        public UniTask LoadAsync(GameScreenContext context, CancellationToken cancellationToken)
+        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
         {
             if (_root != null)
             {

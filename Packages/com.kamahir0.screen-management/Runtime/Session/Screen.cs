@@ -1,0 +1,349 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using UnityEngine;
+
+namespace Lilja.ScreenManagement
+{
+    internal enum ScreenViewState
+    {
+        /// <summary> 読み込んでいない（出していない、または閉じた） </summary>
+        NotLoaded,
+
+        /// <summary> 読み込んである </summary>
+        Loaded,
+
+        /// <summary> 上の Session の都合で、降ろしてある。戻るときに作り直す </summary>
+        TemporarilyUnloaded,
+    }
+
+    /// <summary>
+    /// Screen の、引数と結果の型によらない部分。直接は継承せず、<see cref="Screen{TArgs, TResult}"/> を継承する。
+    /// </summary>
+    public abstract class ScreenBase : IScreen, ISessionCallerInternal
+    {
+        // 外のアセンブリから、この型を直接継承させない
+        private protected ScreenBase() { }
+
+        /// <inheritdoc />
+        public ScreenLayer Layer { get; private set; }
+
+        /// <summary>
+        /// 載っている Session。Layer に出ていなければ null。
+        /// </summary>
+        public ISession Session => Layer?.Owner;
+
+        /// <summary>
+        /// 属しているコンテキスト。Layer に出ていなければ null。
+        /// </summary>
+        public SessionContext Context => Layer?.Owner.Context;
+
+        /// <inheritdoc />
+        public bool IsViewLoaded => ViewState == ScreenViewState.Loaded && _viewHandle != null;
+
+        /// <summary>
+        /// この Screen が破棄されるとキャンセルされるトークン。
+        /// </summary>
+        public CancellationToken LifetimeToken => (_lifetime ??= new CancellationTokenSource()).Token;
+
+        /// <summary>
+        /// 今のビューの個体が降ろされるとキャンセルされるトークン。ビューが作り直されると、新しいトークンになる。
+        /// ビューが無い間は、キャンセル済みのトークンを返す。
+        /// </summary>
+        public CancellationToken ViewToken => _view?.Token ?? new CancellationToken(true);
+
+        /// <summary>
+        /// ビューの実体（シーンかプレハブ）。null なら、ビューを持たない。
+        /// </summary>
+        protected virtual IViewHandle ViewHandle => null;
+
+        /// <summary>
+        /// この Screen を単独で呼んだとき（<see cref="Screen{TArgs, TResult}.CallAsync"/>）の、下にある Session のビューの扱い。
+        /// Layer に出したときは使われない。
+        /// </summary>
+        protected internal virtual BelowMode BelowModeWhenCalledAlone => BelowMode.Deactivate;
+
+        /// <summary>
+        /// この Screen を単独で呼んだときに画面を覆う演出。null なら、コンテキストの演出を使う。
+        /// Layer に出したときは使われない。
+        /// </summary>
+        protected internal virtual ITransition TransitionWhenCalledAlone => null;
+
+        /// <summary>
+        /// ビューを読み込む直前に呼ばれる。返した物は、読み込みが終わると破棄される。
+        /// 読み込みの間だけ有効にしたい設定（DI のスコープの親の指定など）に使う。
+        /// </summary>
+        protected virtual IDisposable OnViewLoading() => null;
+
+        /// <summary>
+        /// ビューが読み込まれた直後に呼ばれる。ビューが作り直されるたびに呼ばれる。
+        /// </summary>
+        protected virtual void OnViewLoaded() { }
+
+        /// <summary>
+        /// ビューが読み込まれた直後に呼ばれる。待つ処理が要るときは、こちらを上書きする。
+        /// 既定の実装は <see cref="OnViewLoaded"/> を呼ぶ。
+        /// </summary>
+        /// <param name="cancellationToken">載っている Session が閉じ始めるとキャンセルされるトークン</param>
+        protected virtual UniTask OnViewLoadedAsync(CancellationToken cancellationToken)
+        {
+            OnViewLoaded();
+            return UniTask.CompletedTask;
+        }
+
+        /// <summary>
+        /// 入場。Layer に出されたときと、載っている Session が先頭に戻ったときに呼ばれる。
+        /// </summary>
+        protected virtual UniTask EnterAsync(
+            ScreenEnterContext context,
+            CancellationToken cancellationToken
+        )
+        {
+            return UniTask.CompletedTask;
+        }
+
+        /// <summary>
+        /// 退場。Layer から閉じられるときと、載っている Session が覆われるときに呼ばれる。
+        /// </summary>
+        protected virtual UniTask ExitAsync(
+            ScreenExitContext context,
+            CancellationToken cancellationToken
+        )
+        {
+            return UniTask.CompletedTask;
+        }
+
+        /// <summary>
+        /// ビューが降ろされる直前に呼ばれる。<see cref="OnViewLoaded"/> と対になる。
+        /// </summary>
+        protected virtual void OnViewUnload() { }
+
+        /// <summary>
+        /// 破棄されるときに呼ばれる。この Screen が握っている物を手放す。
+        /// </summary>
+        protected virtual void DisposeCore() { }
+
+        internal bool IsInitialized { get; set; }
+
+        internal bool IsDisposed { get; private set; }
+
+        /// <summary> 入場が届いていて、退場がまだ届いていない </summary>
+        internal bool IsEntered { get; set; }
+
+        internal ScreenViewState ViewState { get; set; }
+
+        /// <summary> 覆われている間に、ビューが作り直された </summary>
+        internal bool IsViewReloaded { get; set; }
+
+        /// <summary> ビューの読み込みの後のフックを呼んだ（対になるフックを呼ぶ必要がある） </summary>
+        internal bool IsViewLoadedNotified { get; set; }
+
+        internal IViewHandle GetViewHandle()
+        {
+            if (!_viewHandleResolved)
+            {
+                _viewHandle = ViewHandle;
+                _viewHandleResolved = true;
+            }
+            return _viewHandle;
+        }
+
+        internal BelowMode GetBelowModeWhenCalledAlone() => BelowModeWhenCalledAlone;
+
+        internal ITransition GetTransitionWhenCalledAlone() => TransitionWhenCalledAlone;
+
+        internal void AttachTo(ScreenLayer layer)
+        {
+            Layer = layer;
+            layer.CurrentScreen = this;
+        }
+
+        internal void Detach()
+        {
+            if (Layer != null && Layer.CurrentScreen == this)
+            {
+                Layer.CurrentScreen = null;
+            }
+            Layer = null;
+        }
+
+        internal IDisposable InvokeOnViewLoading() => OnViewLoading();
+
+        internal UniTask InvokeOnViewLoadedAsync(CancellationToken cancellationToken)
+        {
+            _view = new CancellationTokenSource();
+            IsViewLoadedNotified = true;
+            return OnViewLoadedAsync(cancellationToken);
+        }
+
+        internal void InvokeOnViewUnload()
+        {
+            if (!IsViewLoadedNotified)
+            {
+                return;
+            }
+            IsViewLoadedNotified = false;
+            try
+            {
+                OnViewUnload();
+            }
+            finally
+            {
+                _view?.Cancel();
+                _view?.Dispose();
+                _view = null;
+            }
+        }
+
+        internal UniTask InvokeEnterAsync(ScreenEnterContext context, CancellationToken cancellationToken)
+        {
+            return EnterAsync(context, cancellationToken);
+        }
+
+        internal UniTask InvokeExitAsync(ScreenExitContext context, CancellationToken cancellationToken)
+        {
+            return ExitAsync(context, cancellationToken);
+        }
+
+        /// <summary>
+        /// 基盤が非アクティブにしたルート。元から非アクティブだった物を、戻すときにアクティブにしないために覚えておく。
+        /// </summary>
+        internal List<GameObject> DeactivatedRoots { get; } = new();
+
+        internal void DisposeInternal()
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+            IsDisposed = true;
+
+            CancelPendingResult();
+            try
+            {
+                DisposeCore();
+            }
+            catch (Exception exception)
+            {
+                SessionProcedures.Log($"{GetType().Name} の破棄", exception);
+            }
+
+            // 破棄した後に寿命のトークンを取られても、キャンセル済みを返せるように、元は捨てずに残す
+            _lifetime ??= new CancellationTokenSource();
+            _lifetime.Cancel();
+        }
+
+        /// <summary> もう一度出されるときに、前の結果を捨てる </summary>
+        internal abstract void ResetResult();
+
+        /// <summary> 結果を待っている処理を、キャンセルで終わらせる </summary>
+        internal abstract void CancelPendingResult();
+
+        #region ISessionCallerInternal
+
+        SessionContext ISessionCallerInternal.CallerContext => Context;
+
+        SessionBase ISessionCallerInternal.CallerSession => Layer?.Owner;
+
+        ScreenBase ISessionCallerInternal.CallerScreen => this;
+
+        #endregion
+
+        private IViewHandle _viewHandle;
+        private bool _viewHandleResolved;
+        private CancellationTokenSource _lifetime;
+        private CancellationTokenSource _view;
+    }
+
+    /// <summary>
+    /// Session の Layer に出す画面。本体は pure C# で、ビュー（シーンかプレハブ）より長生きする。
+    /// 単独で呼ぶこともできる（<see cref="CallAsync"/>）。
+    /// </summary>
+    /// <typeparam name="TArgs">引数の型</typeparam>
+    /// <typeparam name="TResult">結果の型</typeparam>
+    public abstract class Screen<TArgs, TResult> : ScreenBase
+    {
+        /// <summary>
+        /// 初期化。最初に出されるときに、1回だけ呼ばれる。ビューは、まだ読み込まれていない。
+        /// </summary>
+        /// <param name="args">出すときに渡された引数</param>
+        /// <param name="cancellationToken">載っている Session が閉じ始めるとキャンセルされるトークン</param>
+        protected virtual UniTask InitializeAsync(TArgs args, CancellationToken cancellationToken)
+        {
+            return UniTask.CompletedTask;
+        }
+
+        /// <summary>
+        /// 結果を返す。待っている側（<see cref="WaitForResultAsync"/>）が受け取る。
+        /// </summary>
+        protected void Complete(TResult result)
+        {
+            _completion.TrySetResult(result);
+        }
+
+        /// <summary>
+        /// 失敗として終わらせる。待っている側に、例外が届く。
+        /// </summary>
+        protected void Fail(Exception exception)
+        {
+            _completion.TrySetException(exception ?? throw new ArgumentNullException(nameof(exception)));
+        }
+
+        /// <summary>
+        /// キャンセルとして終わらせる。待っている側に、<see cref="OperationCanceledException"/> が届く。
+        /// </summary>
+        protected void Cancel()
+        {
+            _completion.TrySetCanceled();
+        }
+
+        /// <summary>
+        /// この Screen が結果を返すのを待つ。Screen が破棄されると、キャンセルで終わる。
+        /// </summary>
+        /// <param name="cancellationToken">待つのをやめるためのトークン</param>
+        public async UniTask<TResult> WaitForResultAsync(CancellationToken cancellationToken = default)
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                LifetimeToken
+            );
+            return await _completion.Task.AttachExternalCancellation(linked.Token);
+        }
+
+        /// <summary>
+        /// この Screen を単独で呼び、結果を待つ。Screen を1つだけ出す Session に包んで呼ぶ。
+        /// </summary>
+        /// <param name="caller">呼ぶ側。コンテキスト、Session、Screen のどれか。Session と Screen の中からは <c>this</c> を渡す</param>
+        /// <param name="args">引数</param>
+        /// <param name="cancellationToken">キャンセルすると、閉じる</param>
+        public UniTask<TResult> CallAsync(
+            ISessionCaller caller,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return new SingleScreenSession<TArgs, TResult>(this).CallAsync(caller, args, cancellationToken);
+        }
+
+        internal UniTask InvokeInitializeAsync(TArgs args, CancellationToken cancellationToken)
+        {
+            return InitializeAsync(args, cancellationToken);
+        }
+
+        internal override void ResetResult()
+        {
+            if (_completion.Task.Status != UniTaskStatus.Pending)
+            {
+                _completion = new UniTaskCompletionSource<TResult>();
+            }
+        }
+
+        internal override void CancelPendingResult()
+        {
+            _completion.TrySetCanceled();
+        }
+
+        private UniTaskCompletionSource<TResult> _completion = new();
+    }
+}

@@ -1,0 +1,137 @@
+# Spec Delta
+
+## Purpose
+
+Session の中の Layer と Screen の動作を定める。Layer を足す、Screen を出す・入れ替える・閉じる、ライフサイクルの順、ビューの受け取り方、寿命の伝え方を含む。
+
+## ADDED Requirements
+
+### Requirement: Session は Layer を足し、Screen を割り当てる
+
+Session は、Layer を自由に足し、Layer に Screen を割り当てられなければならない（MUST）。1つの Layer に載る Screen は1つ。Layer を足した順が、奥から手前の描画の順になる。上に呼んだ Session は、下の Session の全部の Layer より手前になる。（要件: C6、合意: session-screen-layer）
+
+#### Scenario: 2つの Layer に Screen を出し、その上に Session を呼ぶ
+
+- **WHEN** 2つの Layer に、手前の Layer から先に Screen を出し、その上に Session を呼ぶ
+- **THEN** 出した順に関係なく、後から足した Layer が手前に描かれる。1つのビューの中の順は保たれる。上に呼んだ Session は、下の全部の Layer より手前に描かれる
+- **検証**: 自動 Layers_are_drawn_in_added_order
+
+### Requirement: 複数の Layer の Screen は、一緒に出ていられる
+
+1つの Layer の Screen を入れ替えても、ほかの Layer の Screen には何も届かず、出たままでなければならない（MUST）。複数の画面で共通の背景やヘッダーは、別の Layer に出しておくことで扱える。（要件: C6）
+
+#### Scenario: 背景、中身、ヘッダーを出して、中身だけ入れ替える
+
+- **WHEN** 3つの Layer に背景、中身、ヘッダーを出し、中身の Layer に別の Screen を出す
+- **THEN** 中身だけが入れ替わる。背景とヘッダーのビューは作り直されず、一時停止も退場も届かない
+- **検証**: 自動 Replacing_content_keeps_other_layers
+
+### Requirement: 同じ Layer に出すと、入れ替わる
+
+Screen が載っている Layer に別の Screen を出すと、載っていた Screen が閉じてから、新しい Screen が出なければならない（MUST）。
+
+#### Scenario: Screen が載っている Layer に、別の Screen を出す
+
+- **WHEN** Screen が載っている Layer に、別の Screen を出す
+- **THEN** 載っていた Screen に退場が届き、ビューが破棄され、Screen が破棄される。その後に、新しい Screen が初期化され、ビューが読み込まれ、入場が届く
+- **検証**: 自動 Show_replaces_current_screen
+
+### Requirement: Screen の寿命は、Session を書く人が決める
+
+入れ替えや閉じるときに、Screen を破棄するか、閉じるだけで残すかを選べなければならない（MUST）。残した Screen は、もう一度出せる。初期化は最初の1回だけ行われる。残したままの Screen は、Session が閉じるときに破棄される。（合意: session-screen-layer）
+
+#### Scenario: 破棄せずに入れ替えて、もう一度出す
+
+- **WHEN** 載っていた Screen を破棄せずに入れ替え、後でその Screen をもう一度出し、最後に閉じるだけで残したまま Session が終わる
+- **THEN** 残した Screen は破棄されず、ビューだけが降ろされる。もう一度出すと、初期化はされず、ビューが読み込み直されて入場が届く。Session が閉じると、残してあった Screen も破棄される
+- **検証**: 自動 Closed_screen_can_be_kept_and_shown_again
+
+### Requirement: Screen のライフサイクルは、決まった順で届く
+
+Screen には、初期化、ビューを読み込む直前、ビューを読み込んだ直後、入場、退場、ビューを降ろす直前、破棄が、この順で届かなければならない（MUST）。ビューを持たない Screen には、ビューについての通知は届かない。
+
+#### Scenario: Screen を出して、閉じる
+
+- **WHEN** ビューを持つ Screen を出し、結果を返して閉じる
+- **THEN** 初期化、読み込む直前、読み込んだ直後、入場、退場、降ろす直前、破棄が、この順で1回ずつ届く
+- **検証**: 自動 Screen_lifecycle_runs_in_order
+
+#### Scenario: ビューを持たない Screen を出す
+
+- **WHEN** ビューを持たない Screen を出し、結果を返して閉じる
+- **THEN** 初期化、入場、退場、破棄だけが届く
+- **検証**: 自動 Screen_without_view_can_be_shown
+
+### Requirement: Screen の結果は、出した側が受け取る
+
+Screen は結果を返せ、Screen を出した側は、その結果を待てなければならない（MUST）。Screen が失敗として終わったら、待っていた側に例外が届く。（要件: C1）
+
+#### Scenario: Session が、Layer に出した Screen の結果を待つ
+
+- **WHEN** Session が Layer に Screen を出して結果を待ち、Screen が結果を返す
+- **THEN** 結果が Session に届く。Screen は閉じて破棄され、Layer は空く
+- **検証**: 自動 Layer_call_returns_screen_result_and_disposes_screen
+
+#### Scenario: Screen が失敗として終わる
+
+- **WHEN** 結果を待たれている Screen が、失敗として終わる
+- **THEN** 待っていた側に、その例外が届く。Screen は破棄される
+- **検証**: 自動 Screen_failure_reaches_the_waiter
+
+### Requirement: Screen は、ビューの部品を型で受け取る
+
+Screen の本体はビューを持たないクラスで、ビューが読み込まれるたびに、ビューの中の部品を型で指定して受け取れなければならない（MUST）。基盤は、受け取る部品の型も、ロジックの置き場も定めない。ビューが降ろされると、受け取った参照は外れる。（要件: C3、C4）
+
+#### Scenario: 種類の違う部品を受け取る
+
+- **WHEN** Unity の部品と自作の部品を受け取る Screen を出し、閉じる
+- **THEN** 出ている間は両方の部品を受け取っていて、閉じると参照は外れる
+- **検証**: 自動 Screen_receives_view_components_of_any_type
+
+### Requirement: ビューの読み込みを囲める
+
+Screen は、ビューを読み込む直前に呼ばれ、読み込みが終わったときに片付けられる処理を、差し込めなければならない（MUST）。ビューが作り直されるたびに呼ばれる。DI ライブラリのスコープを、Session の中で親子にするために使える。（要件: C5）
+
+#### Scenario: 読み込みを囲む処理を差し込む
+
+- **WHEN** 読み込みを囲む処理を持つ Screen を出す
+- **THEN** 処理は読み込む前に呼ばれ、返した物は読み込んだ後に片付けられる。その後に、読み込んだ直後の通知が届く
+- **検証**: 自動 View_loading_hook_wraps_the_load
+
+#### Scenario: DI ライブラリのスコープを、奥の Layer と手前の Layer で親子にする
+
+- **WHEN** ビューに DI のスコープを置いた Screen を、奥の Layer と手前の Layer に出す。手前の Screen は、読み込みを囲む処理で、奥のスコープを親に指定する。その後、上に下を降ろす Session を呼んで戻る
+- **THEN** 手前のスコープは奥のスコープの子になり、奥に登録した物を解決できる。戻った後は、作り直した手前が、作り直した奥から解決できる
+- **検証**: 自動 Scope_in_front_layer_becomes_child_of_scope_in_back_layer
+
+### Requirement: 寿命を、キャンセルで受け取れる
+
+Screen は、自分が破棄されたことと、今のビューの個体が降ろされたことを、それぞれキャンセルとして受け取れなければならない（MUST）。ビューが作り直されると、新しい個体の分が渡される。
+
+#### Scenario: ビューが降ろされ、作り直され、最後に破棄される
+
+- **WHEN** Screen が上に下を降ろす Session を呼んで戻り、その後に Session が閉じる
+- **THEN** ビューが降ろされた時点で、そのビューの分だけがキャンセルされる。作り直したビューには新しい分が付く。破棄されると、Screen の分がキャンセルされる
+- **検証**: 自動 View_token_is_canceled_when_view_is_unloaded
+
+### Requirement: 出すのに失敗したら、片付けて、原因を返す
+
+Screen を出す途中（ビューの読み込み、入場）で失敗したら、その操作で出そうとした Screen を全部片付けて破棄し、原因を出そうとした側に返さなければならない（MUST）。Session は、その後も続けられる。
+
+#### Scenario: ビューを読み込めない
+
+- **WHEN** ビューを読み込めない Screen を出す
+- **THEN** 原因がそのまま届き、Screen は破棄され、Layer には残らない。読み込んだ直後の通知が届いていないので、降ろす直前の通知も届かない。その Layer には、続けて別の Screen を出せる
+- **検証**: 自動 View_load_failure_fails_show_and_disposes_screen
+
+#### Scenario: 入場が失敗する
+
+- **WHEN** 入場が例外を投げる Screen を出す
+- **THEN** 原因が届き、ビューが破棄され、Screen が破棄される。入場が終わっていないので、退場は届かない
+- **検証**: 自動 Enter_failure_fails_show_and_closes_screen
+
+#### Scenario: まとめて出す途中で、1つが失敗する
+
+- **WHEN** 2つの Layer にまとめて Screen を出し、2つ目のビューを読み込めない
+- **THEN** 原因が届き、2つとも破棄され、どちらの Layer にも残らない。入場は、どちらにも届いていない
+- **検証**: 自動 Failure_in_batch_discards_all_screens_of_the_batch

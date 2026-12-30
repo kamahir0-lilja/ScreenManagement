@@ -1,0 +1,368 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using UnityEngine;
+
+namespace Lilja.ScreenManagement.Tests
+{
+    /// <summary>
+    /// 呼ばれたフックを記録する Screen。引数も結果も文字列。
+    /// </summary>
+    public sealed class ProbeScreen : Screen<string, string>
+    {
+        /// <param name="name">ログに出す名前</param>
+        /// <param name="log">フックを記録する先</param>
+        /// <param name="handle">ビュー。省くとテスト用のビューを作る。<see cref="NoView"/> を渡すとビューなし</param>
+        public ProbeScreen(string name, EventLog log, IViewHandle handle = null)
+        {
+            Name = name;
+            _log = log;
+            _handle = ReferenceEquals(handle, NoView) ? null : handle ?? new TestViewHandle();
+        }
+
+        /// <summary> ビューを持たない Screen を作るための印 </summary>
+        public static readonly IViewHandle NoView = new TestViewHandle();
+
+        public string Name { get; }
+
+        public string Args { get; private set; }
+
+        public TestView View => _view;
+
+        /// <summary> テスト用のビューを使っているときの、そのハンドル </summary>
+        public TestViewHandle Handle => _handle as TestViewHandle;
+
+        public BelowMode AloneMode { get; set; } = BelowMode.Deactivate;
+
+        public ITransition AloneTransition { get; set; }
+
+        public Exception InitializeException { get; set; }
+
+        public Exception ViewLoadedException { get; set; }
+
+        public Exception EnterException { get; set; }
+
+        public Exception ExitException { get; set; }
+
+        public Exception DisposeException { get; set; }
+
+        /// <summary> 設定すると、入場がこれを待つ </summary>
+        public UniTaskCompletionSource EnterGate { get; set; }
+
+        /// <summary> 設定すると、入場の中で呼ばれる </summary>
+        public Func<UniTask> OnEnter { get; set; }
+
+        /// <summary> 設定すると、ビューを読み込む直前に呼ばれ、返した物が読み込みの後に破棄される </summary>
+        public Func<IDisposable> ViewLoading { get; set; }
+
+        public bool IsDisposedProbe { get; private set; }
+
+        public void Finish(string result)
+        {
+            Complete(result);
+        }
+
+        public void FailWith(Exception exception)
+        {
+            Fail(exception);
+        }
+
+        protected override IViewHandle ViewHandle => _handle;
+
+        protected override BelowMode BelowModeWhenCalledAlone => AloneMode;
+
+        protected override ITransition TransitionWhenCalledAlone => AloneTransition;
+
+        protected override UniTask InitializeAsync(string args, CancellationToken cancellationToken)
+        {
+            Args = args;
+            _log.Add($"{Name}:Initialize({args})");
+            return InitializeException != null
+                ? UniTask.FromException(InitializeException)
+                : UniTask.CompletedTask;
+        }
+
+        protected override IDisposable OnViewLoading()
+        {
+            _log.Add($"{Name}:ViewLoading");
+            return ViewLoading?.Invoke();
+        }
+
+        protected override void OnViewLoaded()
+        {
+            _log.Add($"{Name}:ViewLoaded");
+            if (ViewLoadedException != null)
+            {
+                throw ViewLoadedException;
+            }
+        }
+
+        protected override async UniTask EnterAsync(
+            ScreenEnterContext context,
+            CancellationToken cancellationToken
+        )
+        {
+            _log.Add(
+                context.IsViewReloaded
+                    ? $"{Name}:Enter({context.Reason},reloaded)"
+                    : $"{Name}:Enter({context.Reason})"
+            );
+            if (EnterGate != null)
+            {
+                await EnterGate.Task;
+            }
+            if (OnEnter != null)
+            {
+                await OnEnter();
+            }
+            if (EnterException != null)
+            {
+                throw EnterException;
+            }
+        }
+
+        protected override UniTask ExitAsync(
+            ScreenExitContext context,
+            CancellationToken cancellationToken
+        )
+        {
+            _log.Add($"{Name}:Exit({context.Reason})");
+            return ExitException != null
+                ? UniTask.FromException(ExitException)
+                : UniTask.CompletedTask;
+        }
+
+        protected override void OnViewUnload()
+        {
+            _log.Add($"{Name}:ViewUnload");
+        }
+
+        protected override void DisposeCore()
+        {
+            IsDisposedProbe = true;
+            _log.Add($"{Name}:Dispose");
+            if (DisposeException != null)
+            {
+                throw DisposeException;
+            }
+        }
+
+        [View]
+        private TestView _view;
+
+        private readonly EventLog _log;
+        private readonly IViewHandle _handle;
+    }
+
+    /// <summary>
+    /// 中身を関数で渡す Session。引数も結果も文字列。
+    /// </summary>
+    public sealed class ScriptSession : Session<string, string>
+    {
+        public ScriptSession(
+            Func<ScriptSession, string, CancellationToken, UniTask<string>> run,
+            BelowMode below = BelowMode.Deactivate,
+            ITransition transition = null
+        )
+        {
+            _run = run;
+            _below = below;
+            _transition = transition;
+        }
+
+        /// <summary> Layer を足す（テストから呼べるようにしたもの） </summary>
+        public ScreenLayer NewLayer()
+        {
+            return AddLayer();
+        }
+
+        /// <summary> まとめて出す（テストから呼べるようにしたもの） </summary>
+        public UniTask ShowAll(params ScreenAssignment[] assignments)
+        {
+            return ShowAsync(assignments);
+        }
+
+        protected override BelowMode BelowMode => _below;
+
+        protected override ITransition Transition => _transition;
+
+        protected override UniTask<string> RunAsync(string args, CancellationToken cancellationToken)
+        {
+            return _run(this, args, cancellationToken);
+        }
+
+        private readonly Func<ScriptSession, string, CancellationToken, UniTask<string>> _run;
+        private readonly BelowMode _below;
+        private readonly ITransition _transition;
+    }
+
+    /// <summary>
+    /// 覆う・外すを記録する演出。
+    /// </summary>
+    public sealed class RecordingTransition : ITransition
+    {
+        public RecordingTransition(EventLog log, string name = "Transition")
+        {
+            _log = log;
+            _name = name;
+        }
+
+        /// <summary> 今、覆っているか </summary>
+        public bool IsCovering { get; private set; }
+
+        public UniTask OutAsync(CancellationToken cancellationToken)
+        {
+            IsCovering = true;
+            _log.Add($"{_name}:Out");
+            return UniTask.CompletedTask;
+        }
+
+        public UniTask InAsync(CancellationToken cancellationToken)
+        {
+            IsCovering = false;
+            _log.Add($"{_name}:In");
+            return UniTask.CompletedTask;
+        }
+
+        private readonly EventLog _log;
+        private readonly string _name;
+    }
+
+    /// <summary>
+    /// Canvas を持つビューを作るハンドル。描画の順のテストに使う。
+    /// </summary>
+    public sealed class CanvasViewHandle : IViewHandle
+    {
+        public CanvasViewHandle(int canvasCount = 1)
+        {
+            _canvasCount = canvasCount;
+        }
+
+        public IReadOnlyList<Canvas> Canvases => _canvases;
+
+        public GameObject[] RootObjects => _rootObjects;
+
+        public bool IsLoaded => _root != null;
+
+        public bool IsUnloadedTemporarily { get; set; }
+
+        public bool UnloadsAncestors => false;
+
+        public void Initialize(Type ownerType) { }
+
+        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
+        {
+            return UniTask.CompletedTask;
+        }
+
+        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
+        {
+            _root = new GameObject("CanvasView");
+            _root.AddComponent<TestView>();
+            _canvases.Clear();
+            for (var i = 0; i < _canvasCount; i++)
+            {
+                var child = new GameObject($"Canvas{i}", typeof(RectTransform));
+                child.transform.SetParent(_root.transform, false);
+                var canvas = child.AddComponent<Canvas>();
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                canvas.sortingOrder = i;
+                _canvases.Add(canvas);
+            }
+            _rootObjects = new[] { _root };
+            _createdRoots.Add(_root);
+            return UniTask.CompletedTask;
+        }
+
+        public UniTask UnloadAsync(CancellationToken cancellationToken)
+        {
+            if (_root != null)
+            {
+                UnityEngine.Object.Destroy(_root);
+                _root = null;
+            }
+            _canvases.Clear();
+            _rootObjects = Array.Empty<GameObject>();
+            return UniTask.CompletedTask;
+        }
+
+        public static void DestroyLeftovers()
+        {
+            foreach (var root in _createdRoots)
+            {
+                if (root != null)
+                {
+                    UnityEngine.Object.Destroy(root);
+                }
+            }
+            _createdRoots.Clear();
+        }
+
+        private static readonly List<GameObject> _createdRoots = new();
+
+        private readonly int _canvasCount;
+        private readonly List<Canvas> _canvases = new();
+        private GameObject _root;
+        private GameObject[] _rootObjects = Array.Empty<GameObject>();
+    }
+
+    /// <summary>
+    /// 記録した順を確かめる補助。
+    /// </summary>
+    public static class EventLogExtensions
+    {
+        /// <summary> 最初に出てくる位置。無ければ -1 </summary>
+        public static int IndexOf(this EventLog log, string entry)
+        {
+            for (var i = 0; i < log.Entries.Count; i++)
+            {
+                if (log.Entries[i] == entry)
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        /// <summary> 最後に出てくる位置。無ければ -1 </summary>
+        public static int LastIndexOf(this EventLog log, string entry)
+        {
+            for (var i = log.Entries.Count - 1; i >= 0; i--)
+            {
+                if (log.Entries[i] == entry)
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// 渡した項目が、この順で（間に別の項目があってもよい）出てくることを確かめる。
+        /// </summary>
+        public static void AssertOrder(this EventLog log, params string[] entries)
+        {
+            var position = -1;
+            foreach (var entry in entries)
+            {
+                var found = -1;
+                for (var i = position + 1; i < log.Entries.Count; i++)
+                {
+                    if (log.Entries[i] == entry)
+                    {
+                        found = i;
+                        break;
+                    }
+                }
+                if (found < 0)
+                {
+                    NUnit.Framework.Assert.Fail(
+                        $"「{entry}」が、期待した順で出てきません。期待: {string.Join(", ", entries)}\n実際: {log}"
+                    );
+                }
+                position = found;
+            }
+        }
+    }
+}

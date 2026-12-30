@@ -47,6 +47,11 @@ namespace Lilja.ScreenManagement
             return typeName;
         }
 
+        /// <summary>
+        /// ロードしたシーン。ロードしていない間は無効な値。
+        /// </summary>
+        public Scene Scene => _loadedScene;
+
         #region IViewHandle
 
         /// <inheritdoc />
@@ -75,14 +80,14 @@ namespace Lilja.ScreenManagement
         }
 
         /// <inheritdoc />
-        public UniTask PreloadAsync(GameScreenContext context, CancellationToken cancellationToken)
+        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
         {
             return UniTask.CompletedTask;
         }
 
         /// <inheritdoc />
         public async UniTask LoadAsync(
-            GameScreenContext context,
+            IViewLoadContext context,
             CancellationToken cancellationToken
         )
         {

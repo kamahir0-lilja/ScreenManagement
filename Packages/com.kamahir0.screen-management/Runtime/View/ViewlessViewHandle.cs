@@ -43,13 +43,13 @@ namespace Lilja.ScreenManagement
         public void Initialize(Type ownerType) { }
 
         /// <inheritdoc />
-        public UniTask PreloadAsync(GameScreenContext context, CancellationToken cancellationToken)
+        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
         {
             return UniTask.CompletedTask;
         }
 
         /// <inheritdoc />
-        public UniTask LoadAsync(GameScreenContext context, CancellationToken cancellationToken)
+        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
         {
             return UniTask.CompletedTask;
         }

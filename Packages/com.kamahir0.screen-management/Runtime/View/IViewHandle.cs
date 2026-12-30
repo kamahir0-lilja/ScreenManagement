@@ -42,7 +42,7 @@ namespace Lilja.ScreenManagement
         /// <param name="context">ロード時コンテキスト</param>
         /// <param name="cancellationToken">キャンセル用トークン</param>
         /// <returns>非同期タスク</returns>
-        UniTask PreloadAsync(GameScreenContext context, CancellationToken cancellationToken);
+        UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken);
 
         /// <summary>
         /// ビューアセットをロードし、GameObject を生成してアクティベートします。
@@ -50,7 +50,7 @@ namespace Lilja.ScreenManagement
         /// <param name="context">ロード時コンテキスト</param>
         /// <param name="cancellationToken">キャンセル用トークン</param>
         /// <returns>非同期タスク</returns>
-        UniTask LoadAsync(GameScreenContext context, CancellationToken cancellationToken);
+        UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken);
 
         /// <summary>
         /// 生成された GameObject を破棄し、ロードされたビューアセットをメモリから非同期でアンロード（解放）します。

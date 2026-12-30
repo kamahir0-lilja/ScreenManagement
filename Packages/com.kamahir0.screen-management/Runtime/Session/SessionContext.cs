@@ -1,0 +1,124 @@
+using System;
+using System.Collections.Generic;
+
+namespace Lilja.ScreenManagement
+{
+    /// <summary>
+    /// Session を積む場所と、共通の設定（既定の演出、アセットの読み込み方）をまとめたもの。
+    /// </summary>
+    public sealed class SessionContext : IViewLoadContext, ISessionCallerInternal
+    {
+        private SessionContext() { }
+
+        /// <summary>
+        /// 新しいコンテキストを作る。
+        /// </summary>
+        /// <param name="transition">Session を呼ぶとき・閉じるときに画面を覆う、既定の演出。null なら覆わない</param>
+        /// <param name="prefabProvider">プレハブの読み込み方。null なら Resources から読む</param>
+        /// <param name="sceneLoader">シーンの読み込み方。null なら既定の読み込み方</param>
+        public static SessionContext Create(
+            ITransition transition = null,
+            IPrefabProvider prefabProvider = null,
+            ISceneLoader sceneLoader = null
+        )
+        {
+            return new SessionContext
+            {
+                Transition = transition,
+                _prefabProvider = prefabProvider ?? new ResourcesPrefabProvider(),
+                _sceneLoader = sceneLoader ?? new DefaultSceneLoader(),
+            };
+        }
+
+        /// <summary>
+        /// Session を呼ぶとき・閉じるときに画面を覆う、既定の演出。null なら覆わない。
+        /// </summary>
+        public ITransition Transition { get; set; }
+
+        /// <inheritdoc />
+        public IPrefabProvider PrefabProvider
+        {
+            get => _prefabProvider;
+            set => _prefabProvider = value ?? throw new ArgumentNullException(nameof(value));
+        }
+
+        /// <inheritdoc />
+        public ISceneLoader SceneLoader
+        {
+            get => _sceneLoader;
+            set => _sceneLoader = value ?? throw new ArgumentNullException(nameof(value));
+        }
+
+        /// <summary>
+        /// 呼ばれている Session。下から上の順。
+        /// </summary>
+        public IReadOnlyList<ISession> Sessions => _stack;
+
+        /// <summary>
+        /// 操作（Session を呼ぶ・閉じる、Screen を出す・閉じる）の途中かどうか。
+        /// 途中に別の操作をすると <see cref="ScreenOperationException"/> になる。
+        /// </summary>
+        public bool IsOperating => _operation != null;
+
+        /// <summary>
+        /// 開発用。true にすると、どの Session を呼んだときも、下のビューを降ろす。
+        /// 作り直せないビューを、どの呼び出しでも見つけるために使う。
+        /// </summary>
+        public bool AlwaysUnloadBelow { get; set; }
+
+        internal List<SessionBase> Stack => _stack;
+
+        internal SessionBase Top => _stack.Count > 0 ? _stack[^1] : null;
+
+        /// <summary> 今、画面を覆っている演出。覆っていなければ null </summary>
+        internal ITransition Cover { get; set; }
+
+        /// <summary>
+        /// 操作を始める。別の操作の途中なら例外にする。返り値を破棄すると、操作が終わる。
+        /// </summary>
+        internal OperationScope BeginOperation(string name)
+        {
+            if (_operation != null)
+            {
+                throw new ScreenOperationException(
+                    $"別の操作（{_operation}）の途中です。「{name}」は、前の操作が終わってから行ってください。ライフサイクルのフックの中からは、操作できません。"
+                );
+            }
+            _operation = name;
+            return new OperationScope(this);
+        }
+
+        internal readonly struct OperationScope : IDisposable
+        {
+            internal OperationScope(SessionContext context)
+            {
+                _context = context;
+            }
+
+            public void Dispose()
+            {
+                if (_context != null)
+                {
+                    _context._operation = null;
+                }
+            }
+
+            private readonly SessionContext _context;
+        }
+
+        #region ISessionCallerInternal
+
+        SessionContext ISessionCallerInternal.CallerContext => this;
+
+        SessionBase ISessionCallerInternal.CallerSession => null;
+
+        ScreenBase ISessionCallerInternal.CallerScreen => null;
+
+        #endregion
+
+        private readonly List<SessionBase> _stack = new();
+        private string _operation;
+        private IPrefabProvider _prefabProvider;
+        private ISceneLoader _sceneLoader;
+    }
+}

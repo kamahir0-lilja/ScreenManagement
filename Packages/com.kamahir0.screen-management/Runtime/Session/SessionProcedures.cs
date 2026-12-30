@@ -1,0 +1,603 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace Lilja.ScreenManagement
+{
+    /// <summary>
+    /// Session と Screen の操作の手続き。
+    /// 操作は1つずつ行う。操作の途中に別の操作が来たら、待たせずに例外にする。
+    /// </summary>
+    internal static partial class SessionProcedures
+    {
+        #region Session を呼ぶ・閉じる
+
+        public static async UniTask<TResult> CallAsync<TArgs, TResult>(
+            Session<TArgs, TResult> session,
+            ISessionCaller caller,
+            TArgs args,
+            CancellationToken cancellationToken
+        )
+        {
+            if (session == null)
+            {
+                throw new ArgumentNullException(nameof(session));
+            }
+            if (caller is not ISessionCallerInternal callerInternal)
+            {
+                throw new ArgumentException(
+                    "[Lilja.ScreenManagement] 呼ぶ側には、SessionContext、Session、Screen のどれかを渡してください。",
+                    nameof(caller)
+                );
+            }
+            if (session.State != SessionState.Created)
+            {
+                throw new ScreenOperationException(
+                    "Session は使い捨てです。同じ実体を2回呼ぶことはできません。"
+                );
+            }
+
+            var context =
+                callerInternal.CallerContext
+                ?? throw new ScreenOperationException(
+                    "呼ぶ側が、まだどのコンテキストにも属していません。Layer に出ていない Screen からは呼べません。"
+                );
+            RequireCallable(context, callerInternal);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            using (context.BeginOperation("Session を呼ぶ"))
+            {
+                var lower = context.Top;
+                session.Attach(
+                    context,
+                    cancellationToken,
+                    lower?.LifetimeToken ?? CancellationToken.None
+                );
+                session.State = SessionState.Opening;
+                try
+                {
+                    // 下の Session に退場を届けてから、覆う
+                    if (lower != null)
+                    {
+                        await PauseAsync(lower);
+                    }
+                    await CoverAsync(context, session.GetTransition() ?? context.Transition);
+                    context.Stack.Add(session);
+                    await ReconcileAsync(context);
+                }
+                catch
+                {
+                    // 開けなかった。積んでいたら外し、下を元に戻してから、原因を返す
+                    context.Stack.Remove(session);
+                    session.State = SessionState.Closed;
+                    session.CancelLifetime();
+                    await RunSafelyAsync(() => ReconcileAsync(context), "下のビューの復元");
+                    if (lower != null && context.Top == lower)
+                    {
+                        await ResumeAsync(lower);
+                    }
+                    await UncoverSafelyAsync(context);
+                    throw;
+                }
+                session.State = SessionState.Running;
+            }
+
+            var result = default(TResult);
+            ExceptionDispatchInfo error = null;
+            try
+            {
+                // 利用者のコードがトークンを見ていなくても、閉じられたら待つのをやめる
+                result = await session
+                    .InvokeRunAsync(args, session.LifetimeToken)
+                    .AttachExternalCancellation(session.LifetimeToken);
+            }
+            catch (Exception exception)
+            {
+                error = ExceptionDispatchInfo.Capture(exception);
+            }
+
+            await CloseSessionAsync(context, session);
+
+            error?.Throw();
+            return result;
+        }
+
+        private static void RequireCallable(SessionContext context, ISessionCallerInternal caller)
+        {
+            var callerSession = caller.CallerSession;
+            if (callerSession == null)
+            {
+                // コンテキストから直接呼ぶ。今の先頭の上に載る
+                return;
+            }
+
+            if (callerSession.State != SessionState.Running)
+            {
+                throw new ScreenOperationException(
+                    "閉じた（または閉じている途中の）Session からは、Session を呼べません。"
+                );
+            }
+            if (context.Top != callerSession)
+            {
+                throw new ScreenOperationException(
+                    "覆われている Session からは、Session を呼べません。上に呼んだ Session が閉じてから呼んでください。"
+                );
+            }
+        }
+
+        private static async UniTask CloseSessionAsync(SessionContext context, SessionBase session)
+        {
+            session.State = SessionState.Closing;
+
+            // 上に Session が残っている間は、閉じない。別の操作の途中も待つ
+            while (context.Top != session || context.IsOperating)
+            {
+                await UniTask.Yield();
+            }
+
+            using (context.BeginOperation("Session を閉じる"))
+            {
+                session.CancelLifetime();
+
+                // 中の Screen に、手前の Layer から退場を届ける。それから覆い、覆っている間に破棄する
+                for (var i = session.LayerList.Count - 1; i >= 0; i--)
+                {
+                    await ExitScreenAsync(session.LayerList[i].CurrentScreen);
+                }
+                await CoverSafelyAsync(context, session.GetTransition() ?? context.Transition);
+                for (var i = session.LayerList.Count - 1; i >= 0; i--)
+                {
+                    await TeardownScreenAsync(session.LayerList[i], true);
+                }
+
+                // 閉じるだけで残してあった Screen も、ここで破棄する
+                if (session.OwnedScreens.Count > 0)
+                {
+                    var kept = new List<ScreenBase>(session.OwnedScreens);
+                    session.OwnedScreens.Clear();
+                    foreach (var screen in kept)
+                    {
+                        screen.DisposeInternal();
+                    }
+                }
+
+                context.Stack.Remove(session);
+                session.State = SessionState.Closed;
+
+                await RunSafelyAsync(() => ReconcileAsync(context), "下のビューの復元");
+
+                var top = context.Top;
+                if (top == null)
+                {
+                    await UncoverSafelyAsync(context);
+                }
+                else if (top.State == SessionState.Running)
+                {
+                    await ResumeAsync(top);
+
+                    // 次に見せる物があるときだけ、覆いを外す。
+                    // ビューを出していない Session が先頭の間は、覆ったままにする
+                    if (HasVisibleView(top))
+                    {
+                        await UncoverSafelyAsync(context);
+                    }
+                }
+                // 下の Session も閉じている途中なら、再開させず、覆ったままにする
+            }
+        }
+
+        #endregion
+
+        #region Screen を出す・閉じる
+
+        public static void RequireOperable(SessionBase session, string operation)
+        {
+            switch (session.State)
+            {
+                case SessionState.Running:
+                    break;
+                case SessionState.Created:
+                case SessionState.Opening:
+                    throw new ScreenOperationException(
+                        $"まだ呼ばれていない Session では、「{operation}」はできません。RunAsync の中で行ってください。"
+                    );
+                default:
+                    throw new ScreenOperationException(
+                        $"閉じた（または閉じている途中の）Session では、「{operation}」はできません。"
+                    );
+            }
+
+            if (!session.IsTop)
+            {
+                throw new ScreenOperationException(
+                    $"覆われている Session では、「{operation}」はできません。上に呼んだ Session が閉じてから行ってください。"
+                );
+            }
+        }
+
+        public static async UniTask ShowAsync(
+            SessionBase session,
+            ScreenAssignment[] assignments,
+            ITransition transition
+        )
+        {
+            if (assignments == null)
+            {
+                throw new ArgumentNullException(nameof(assignments));
+            }
+            RequireOperable(session, "Screen を出す");
+            ValidateAssignments(session, assignments);
+            if (assignments.Length == 0)
+            {
+                return;
+            }
+
+            var context = session.Context;
+            using (context.BeginOperation("Screen を出す"))
+            {
+                var token = session.LifetimeToken;
+
+                // アセットを先に読んでおく。入れ替えのときに、何も出ていない時間を短くするため
+                var preloads = new List<UniTask>(assignments.Length);
+                foreach (var assignment in assignments)
+                {
+                    preloads.Add(PreloadViewAsync(context, assignment.Screen, token));
+                }
+                await UniTask.WhenAll(preloads);
+
+                // 出ていく Screen に、手前から退場を届ける。覆う演出があれば覆い、それから破棄する
+                for (var i = assignments.Length - 1; i >= 0; i--)
+                {
+                    var previous = assignments[i].Layer.CurrentScreen;
+                    if (previous != assignments[i].Screen)
+                    {
+                        await ExitScreenAsync(previous);
+                    }
+                }
+                if (transition != null)
+                {
+                    await CoverAsync(context, transition);
+                }
+                for (var i = assignments.Length - 1; i >= 0; i--)
+                {
+                    var layer = assignments[i].Layer;
+                    if (layer.CurrentScreen != assignments[i].Screen)
+                    {
+                        await TeardownScreenAsync(layer, assignments[i].DisposePrevious);
+                    }
+                }
+
+                var opened = new List<ScreenBase>(assignments.Length);
+                try
+                {
+                    // 渡された順に、初期化して、ビューを読み込む
+                    foreach (var assignment in assignments)
+                    {
+                        var screen = assignment.Screen;
+                        if (assignment.Layer.CurrentScreen == screen)
+                        {
+                            // すでにこの Layer に出ている
+                            continue;
+                        }
+
+                        screen.AttachTo(assignment.Layer);
+                        session.OwnedScreens.Add(screen);
+                        opened.Add(screen);
+                        screen.ResetResult();
+
+                        if (!screen.IsInitialized)
+                        {
+                            await assignment.Initialize(token);
+                            screen.IsInitialized = true;
+                        }
+                        await LoadViewAsync(context, screen, token);
+                    }
+
+                    // 全部のビューが揃ってから、入場を届ける
+                    foreach (var screen in opened)
+                    {
+                        await screen.InvokeEnterAsync(
+                            new ScreenEnterContext(ScreenEnterReason.Opened, false),
+                            token
+                        );
+                        screen.IsEntered = true;
+                    }
+                }
+                catch
+                {
+                    // 出すのに失敗した。この操作で出そうとした Screen は、全部片付けて破棄する
+                    for (var i = opened.Count - 1; i >= 0; i--)
+                    {
+                        var screen = opened[i];
+                        if (screen.Layer != null)
+                        {
+                            await CloseScreenAsync(screen.Layer, true);
+                        }
+                    }
+                    throw;
+                }
+
+                await UncoverSafelyAsync(context);
+            }
+        }
+
+        private static void ValidateAssignments(SessionBase session, ScreenAssignment[] assignments)
+        {
+            for (var i = 0; i < assignments.Length; i++)
+            {
+                var layer = assignments[i].Layer;
+                var screen = assignments[i].Screen;
+                if (layer == null || screen == null)
+                {
+                    throw new ArgumentException(
+                        "[Lilja.ScreenManagement] 割り当てが空です。ScreenLayer.With で作ってください。"
+                    );
+                }
+                if (layer.Owner != session)
+                {
+                    throw new ScreenOperationException("別の Session の Layer には、出せません。");
+                }
+                if (screen.IsDisposed)
+                {
+                    throw new ScreenOperationException(
+                        $"破棄済みの Screen（{screen.GetType().Name}）は、出せません。"
+                    );
+                }
+                if (screen.Layer != null && screen.Layer != layer)
+                {
+                    throw new ScreenOperationException(
+                        $"{screen.GetType().Name} は、すでに別の Layer に出ています。先に閉じてください。"
+                    );
+                }
+                for (var j = 0; j < i; j++)
+                {
+                    if (assignments[j].Layer == layer)
+                    {
+                        throw new ScreenOperationException(
+                            "1回の操作で、同じ Layer に2つの Screen は出せません。"
+                        );
+                    }
+                    if (assignments[j].Screen == screen)
+                    {
+                        throw new ScreenOperationException(
+                            "1回の操作で、同じ Screen を2つの Layer には出せません。"
+                        );
+                    }
+                }
+            }
+        }
+
+        public static async UniTask CloseLayerAsync(ScreenLayer layer, bool dispose)
+        {
+            var session = layer.Owner;
+            RequireOperable(session, "Screen を閉じる");
+            if (layer.CurrentScreen == null)
+            {
+                return;
+            }
+
+            using (session.Context.BeginOperation("Screen を閉じる"))
+            {
+                await CloseScreenAsync(layer, dispose);
+            }
+        }
+
+        /// <summary>
+        /// 結果を受け取った後の後片付け。その Screen がまだその Layer に出ていれば、閉じて破棄する。
+        /// Session が閉じ始めていれば、Session を閉じる手続きに任せる。
+        /// </summary>
+        public static async UniTask CloseScreenIfShownAsync(ScreenLayer layer, ScreenBase screen)
+        {
+            var session = layer.Owner;
+            var context = session.Context;
+
+            while (true)
+            {
+                if (layer.CurrentScreen != screen || session.State != SessionState.Running)
+                {
+                    return;
+                }
+                if (session.IsTop && !context.IsOperating)
+                {
+                    break;
+                }
+                // 覆われている間と、別の操作の途中は、終わるまで待つ
+                await UniTask.Yield();
+            }
+
+            using (context.BeginOperation("Screen を閉じる"))
+            {
+                await CloseScreenAsync(layer, true);
+            }
+        }
+
+        /// <summary>
+        /// Layer に載っている Screen を閉じる。退場、ビューの破棄、（破棄するなら）Screen の破棄の順。
+        /// 途中のフックが例外を投げても、ログに出して最後まで続ける。
+        /// </summary>
+        private static async UniTask CloseScreenAsync(ScreenLayer layer, bool dispose)
+        {
+            await ExitScreenAsync(layer.CurrentScreen);
+            await TeardownScreenAsync(layer, dispose);
+        }
+
+        /// <summary>
+        /// 閉じる Screen に退場を届ける。入場が届いていない（覆われて一時停止している）Screen には届けない。
+        /// </summary>
+        private static async UniTask ExitScreenAsync(ScreenBase screen)
+        {
+            if (screen == null || !screen.IsEntered)
+            {
+                return;
+            }
+
+            screen.IsEntered = false;
+            try
+            {
+                await screen.InvokeExitAsync(
+                    new ScreenExitContext(ScreenExitReason.Closed),
+                    CancellationToken.None
+                );
+            }
+            catch (Exception exception)
+            {
+                Log($"{screen.GetType().Name} の退場", exception);
+            }
+        }
+
+        /// <summary>
+        /// Layer に載っている Screen のビューを破棄し、Layer から外す。破棄するなら、Screen も破棄する。
+        /// </summary>
+        private static async UniTask TeardownScreenAsync(ScreenLayer layer, bool dispose)
+        {
+            var screen = layer.CurrentScreen;
+            if (screen == null)
+            {
+                return;
+            }
+
+            screen.IsEntered = false;
+            await UnloadViewAsync(screen, false);
+            screen.Detach();
+
+            if (dispose)
+            {
+                layer.Owner.OwnedScreens.Remove(screen);
+                screen.DisposeInternal();
+            }
+        }
+
+        #endregion
+
+        #region 一時停止と再開
+
+        /// <summary>
+        /// 覆われる Session の全 Screen に、退場を届ける。手前の Layer から。
+        /// </summary>
+        private static async UniTask PauseAsync(SessionBase session)
+        {
+            for (var i = session.LayerList.Count - 1; i >= 0; i--)
+            {
+                var screen = session.LayerList[i].CurrentScreen;
+                if (screen == null || !screen.IsEntered)
+                {
+                    continue;
+                }
+
+                screen.IsEntered = false;
+                try
+                {
+                    await screen.InvokeExitAsync(
+                        new ScreenExitContext(ScreenExitReason.Paused),
+                        CancellationToken.None
+                    );
+                }
+                catch (Exception exception)
+                {
+                    Log($"{screen.GetType().Name} の一時停止", exception);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 先頭に戻った Session の全 Screen に、入場を届ける。奥の Layer から。
+        /// </summary>
+        private static async UniTask ResumeAsync(SessionBase session)
+        {
+            foreach (var layer in session.LayerList)
+            {
+                var screen = layer.CurrentScreen;
+                if (screen == null || screen.IsEntered)
+                {
+                    continue;
+                }
+
+                var reloaded = screen.IsViewReloaded;
+                screen.IsViewReloaded = false;
+                try
+                {
+                    await screen.InvokeEnterAsync(
+                        new ScreenEnterContext(ScreenEnterReason.Resumed, reloaded),
+                        session.LifetimeToken
+                    );
+                    screen.IsEntered = true;
+                }
+                catch (Exception exception)
+                {
+                    Log($"{screen.GetType().Name} の再開", exception);
+                }
+            }
+        }
+
+        #endregion
+
+        #region 演出
+
+        private static async UniTask CoverAsync(SessionContext context, ITransition transition)
+        {
+            if (transition == null || context.Cover != null)
+            {
+                return;
+            }
+            await transition.OutAsync(CancellationToken.None);
+            context.Cover = transition;
+        }
+
+        private static UniTask CoverSafelyAsync(SessionContext context, ITransition transition)
+        {
+            return RunSafelyAsync(() => CoverAsync(context, transition), "画面を覆う演出");
+        }
+
+        private static UniTask UncoverSafelyAsync(SessionContext context)
+        {
+            var transition = context.Cover;
+            if (transition == null)
+            {
+                return UniTask.CompletedTask;
+            }
+            context.Cover = null;
+            return RunSafelyAsync(
+                () => transition.InAsync(CancellationToken.None),
+                "画面の覆いを外す演出"
+            );
+        }
+
+        #endregion
+
+        #region 共通
+
+        private static async UniTask RunSafelyAsync(Func<UniTask> action, string what)
+        {
+            try
+            {
+                await action();
+            }
+            catch (Exception exception)
+            {
+                Log(what, exception);
+            }
+        }
+
+        internal static void Log(string what, Exception exception)
+        {
+            // 閉じられたことによるキャンセルは、失敗ではない
+            if (exception is OperationCanceledException)
+            {
+                return;
+            }
+
+            Debug.LogException(
+                new Exception(
+                    $"[Lilja.ScreenManagement] {what}の途中で例外が発生しました。処理は続けます。",
+                    exception
+                )
+            );
+        }
+
+        #endregion
+    }
+}

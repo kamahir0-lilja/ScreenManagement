@@ -1,0 +1,257 @@
+using System;
+using System.Collections;
+using System.Text.RegularExpressions;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace Lilja.ScreenManagement.Tests
+{
+    /// <summary>
+    /// 途中で失敗したときの動作のテスト。
+    /// </summary>
+    public sealed class SessionFailureTests : ScreenManagementTestBase
+    {
+        private static UniTask<string> Run(
+            SessionContext context,
+            Func<ScriptSession, CancellationToken, UniTask> body
+        )
+        {
+            var session = new ScriptSession(
+                async (s, _, cancellationToken) =>
+                {
+                    await body(s, cancellationToken);
+                    return "end";
+                }
+            );
+            return session.CallAsync(context, "args");
+        }
+
+        [UnityTest]
+        public IEnumerator View_load_failure_fails_show_and_disposes_screen() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var broken = new ProbeScreen("Broken", log);
+                broken.Handle.LoadException = new InvalidOperationException("load failed");
+                var next = new ProbeScreen("Next", log);
+                Exception caught = null;
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var layer = session.NewLayer();
+                        try
+                        {
+                            await layer.ShowAsync(broken, "b");
+                        }
+                        catch (Exception exception)
+                        {
+                            caught = exception;
+                        }
+
+                        Assert.IsNull(layer.Current, "出せなかった Screen は、Layer に残らない");
+                        Assert.IsFalse(context.IsOperating);
+
+                        // Session は続けられる
+                        await layer.ShowAsync(next, "n");
+                        Assert.AreSame(next, layer.Current);
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+
+                Assert.IsInstanceOf<InvalidOperationException>(caught);
+                Assert.AreEqual("load failed", caught.Message, "原因が、そのまま届く");
+                Assert.IsTrue(broken.IsDisposedProbe);
+                Assert.IsFalse(log.Contains("Broken:ViewLoaded"));
+                Assert.IsFalse(log.Contains("Broken:ViewUnload"), "読み込みの後のフックを呼んでいなければ、対のフックも呼ばない");
+            });
+
+        [UnityTest]
+        public IEnumerator Enter_failure_fails_show_and_closes_screen() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var broken = new ProbeScreen("Broken", log)
+                {
+                    EnterException = new InvalidOperationException("enter failed"),
+                };
+                Exception caught = null;
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var layer = session.NewLayer();
+                        try
+                        {
+                            await layer.ShowAsync(broken, "b");
+                        }
+                        catch (Exception exception)
+                        {
+                            caught = exception;
+                        }
+                        Assert.IsNull(layer.Current);
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+
+                Assert.AreEqual("enter failed", caught?.Message);
+                log.AssertOrder("Broken:ViewLoaded", "Broken:Enter(Opened)", "Broken:ViewUnload", "Broken:Dispose");
+                Assert.IsFalse(log.Contains("Broken:Exit(Closed)"), "入場が終わっていない Screen に、退場は届かない");
+            });
+
+        [UnityTest]
+        public IEnumerator Failure_in_batch_discards_all_screens_of_the_batch() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var good = new ProbeScreen("Good", log);
+                var broken = new ProbeScreen("Broken", log);
+                broken.Handle.LoadException = new InvalidOperationException("load failed");
+                Exception caught = null;
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var back = session.NewLayer();
+                        var front = session.NewLayer();
+                        try
+                        {
+                            await session.ShowAll(back.With(good, "g"), front.With(broken, "b"));
+                        }
+                        catch (Exception exception)
+                        {
+                            caught = exception;
+                        }
+                        Assert.IsNull(back.Current, "まとめて出す操作が失敗したら、その操作で出そうとした Screen は全部片付く");
+                        Assert.IsNull(front.Current);
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+
+                Assert.AreEqual("load failed", caught?.Message);
+                Assert.IsTrue(good.IsDisposedProbe);
+                Assert.IsTrue(broken.IsDisposedProbe);
+                Assert.IsFalse(log.Contains("Good:Enter(Opened)"), "全部が揃うまで、入場は届かない");
+            });
+
+        [UnityTest]
+        public IEnumerator Exception_in_exit_on_close_is_logged_and_close_continues() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                var upper = new ProbeScreen("U", log)
+                {
+                    AloneMode = BelowMode.Unload,
+                    ExitException = new InvalidOperationException("exit failed"),
+                };
+                var release = new UniTaskCompletionSource();
+                var task = Run(
+                    context,
+                    async (session, cancellationToken) =>
+                    {
+                        await session.NewLayer().ShowAsync(a, "a");
+                        await release.Task.AttachExternalCancellation(cancellationToken);
+                    }
+                );
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+                var upperTask = upper.CallAsync(a, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+
+                LogAssert.Expect(LogType.Exception, new Regex("exit failed"));
+                upper.Finish("x");
+
+                Assert.AreEqual("x", await TestAsync.Result(upperTask, "上の結果"), "確定した結果は、そのまま返る");
+                Assert.IsTrue(upper.IsDisposedProbe, "退場が失敗しても、破棄まで進む");
+                Assert.IsTrue(a.IsViewLoaded, "下のビューは復元される");
+                Assert.IsTrue(log.Contains("A:Enter(Resumed,reloaded)"), "呼んだ側は再開する");
+
+                release.TrySetResult();
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Failed_restore_is_logged_and_session_continues() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var release = new UniTaskCompletionSource();
+                var task = Run(
+                    context,
+                    async (session, cancellationToken) =>
+                    {
+                        await session.NewLayer().ShowAsync(a, "a");
+                        await release.Task.AttachExternalCancellation(cancellationToken);
+                    }
+                );
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+                var upperTask = upper.CallAsync(a, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+
+                // 下のビューが、作り直せなくなった
+                a.Handle.LoadException = new InvalidOperationException("restore failed");
+                LogAssert.Expect(LogType.Exception, new Regex("restore failed"));
+                upper.Finish("x");
+
+                Assert.AreEqual("x", await TestAsync.Result(upperTask, "上の結果"));
+                Assert.IsFalse(a.IsViewLoaded);
+                Assert.AreEqual(1, context.Sessions.Count, "下の Session は、積まれたまま");
+
+                release.TrySetResult();
+                Assert.AreEqual("end", await TestAsync.Result(task, "結果"), "下の Session は、最後まで動ける");
+                Assert.IsTrue(a.IsDisposedProbe);
+            });
+
+        [UnityTest]
+        public IEnumerator Screen_failure_reaches_the_waiter() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var screen = new ProbeScreen("S", log);
+
+                var task = screen.CallAsync(context, "a");
+                await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
+                screen.FailWith(new InvalidOperationException("screen failed"));
+
+                var exception = await TestAsync.Settle(task, "結果");
+                Assert.IsInstanceOf<InvalidOperationException>(exception);
+                Assert.AreEqual("screen failed", exception.Message);
+                Assert.IsTrue(screen.IsDisposedProbe);
+                Assert.AreEqual(0, context.Sessions.Count);
+            });
+
+        [UnityTest]
+        public IEnumerator Exception_in_dispose_is_logged_and_does_not_stop_closing() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var screen = new ProbeScreen("S", log)
+                {
+                    DisposeException = new InvalidOperationException("dispose failed"),
+                };
+
+                var task = screen.CallAsync(context, "a");
+                await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
+                LogAssert.Expect(LogType.Exception, new Regex("dispose failed"));
+                screen.Finish("done");
+
+                Assert.AreEqual("done", await TestAsync.Result(task, "結果"));
+                Assert.AreEqual(0, context.Sessions.Count);
+            });
+    }
+}

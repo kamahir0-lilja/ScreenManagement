@@ -1,0 +1,38 @@
+{
+  "name": "Lilja.ScreenManagement.Tests.VContainer",
+  "rootNamespace": "Lilja.ScreenManagement.Tests",
+  "references": [
+    "Lilja.ScreenManagement",
+    "Lilja.ScreenManagement.Tests",
+    "UniTask",
+    "VContainer",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS",
+    "LILJA_DEPENDENCY_UNITASK_PRESENT",
+    "LILJA_TEST_VCONTAINER_PRESENT"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.cysharp.unitask",
+      "expression": "",
+      "define": "LILJA_DEPENDENCY_UNITASK_PRESENT"
+    },
+    {
+      "name": "jp.hadashikick.vcontainer",
+      "expression": "",
+      "define": "LILJA_TEST_VCONTAINER_PRESENT"
+    }
+  ],
+  "noEngineReferences": false
+}

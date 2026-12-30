@@ -1,0 +1,219 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+
+namespace Lilja.ScreenManagement
+{
+    internal enum SessionState
+    {
+        Created,
+        Opening,
+        Running,
+        Closing,
+        Closed,
+    }
+
+    /// <summary>
+    /// 上に載っている Session の都合で決まる、ビューの状態。
+    /// </summary>
+    internal enum SessionViewState
+    {
+        Active,
+        Inactive,
+        Unloaded,
+    }
+
+    /// <summary>
+    /// Session の、引数と結果の型によらない部分。直接は継承せず、<see cref="Session{TArgs, TResult}"/> を継承する。
+    /// </summary>
+    public abstract class SessionBase : ISession, ISessionCallerInternal
+    {
+        /// <summary>
+        /// 1つの Session に足せる Layer の数。描画の順の数値の幅で決まる。
+        /// </summary>
+        public const int MaxLayerCount = 20;
+
+        // 外のアセンブリから、この型を直接継承させない
+        private protected SessionBase() { }
+
+        /// <summary>
+        /// 属しているコンテキスト。呼ばれる前は null。
+        /// </summary>
+        public SessionContext Context { get; private set; }
+
+        /// <inheritdoc />
+        public IReadOnlyList<ScreenLayer> Layers => _layers;
+
+        /// <inheritdoc />
+        public bool IsTop => Context != null && Context.Top == this;
+
+        /// <summary>
+        /// この Session が閉じ始めるとキャンセルされるトークン。
+        /// 下の Session が閉じられるときも、キャンセルされる。
+        /// </summary>
+        public CancellationToken LifetimeToken => _lifetime?.Token ?? CancellationToken.None;
+
+        /// <summary>
+        /// この Session を呼んだときの、下にある Session のビューの扱い。既定は、止める。
+        /// </summary>
+        protected virtual BelowMode BelowMode => BelowMode.Deactivate;
+
+        /// <summary>
+        /// この Session を呼ぶとき・閉じるときに画面を覆う演出。null なら、コンテキストの演出を使う。
+        /// </summary>
+        protected virtual ITransition Transition => null;
+
+        /// <summary>
+        /// Layer を足す。足した順が、奥から手前の順になる。
+        /// </summary>
+        protected ScreenLayer AddLayer()
+        {
+            SessionProcedures.RequireOperable(this, "Layer を足す");
+            if (_layers.Count >= MaxLayerCount)
+            {
+                throw new ScreenOperationException(
+                    $"1つの Session に足せる Layer は {MaxLayerCount} までです。"
+                );
+            }
+
+            var layer = new ScreenLayer(this, _layers.Count);
+            _layers.Add(layer);
+            return layer;
+        }
+
+        /// <summary>
+        /// 複数の Layer に、まとめて Screen を出す。渡した順に読み込み、全部が揃ってから入場が届く。
+        /// 画面が覆われていれば、出し終えたときに覆いが外れる。
+        /// </summary>
+        /// <param name="assignments"><see cref="ScreenLayer.With{TArgs, TResult}"/> で作った割り当て</param>
+        protected UniTask ShowAsync(params ScreenAssignment[] assignments)
+        {
+            return SessionProcedures.ShowAsync(this, assignments, null);
+        }
+
+        /// <summary>
+        /// 画面を覆う演出を使って、複数の Layer に、まとめて Screen を出す。
+        /// </summary>
+        /// <param name="transition">出す前に画面を覆う演出</param>
+        /// <param name="assignments"><see cref="ScreenLayer.With{TArgs, TResult}"/> で作った割り当て</param>
+        protected UniTask ShowAsync(ITransition transition, params ScreenAssignment[] assignments)
+        {
+            return SessionProcedures.ShowAsync(this, assignments, transition);
+        }
+
+        internal SessionState State { get; set; }
+
+        /// <summary> 今のビューの状態（上の Session の都合で決まる） </summary>
+        internal SessionViewState ViewState { get; set; }
+
+        internal List<ScreenLayer> LayerList => _layers;
+
+        /// <summary> この Session が出したことがあり、まだ破棄していない Screen </summary>
+        internal HashSet<ScreenBase> OwnedScreens { get; } = new();
+
+        internal BelowMode GetBelowMode() => BelowMode;
+
+        internal ITransition GetTransition() => Transition;
+
+        internal void Attach(
+            SessionContext context,
+            CancellationToken callerToken,
+            CancellationToken lowerToken
+        )
+        {
+            Context = context;
+            _lifetime = CancellationTokenSource.CreateLinkedTokenSource(callerToken, lowerToken);
+        }
+
+        internal void CancelLifetime()
+        {
+            try
+            {
+                _lifetime?.Cancel();
+            }
+            catch (Exception exception)
+            {
+                SessionProcedures.Log("Session の終了の通知", exception);
+            }
+        }
+
+        #region ISessionCallerInternal
+
+        SessionContext ISessionCallerInternal.CallerContext => Context;
+
+        SessionBase ISessionCallerInternal.CallerSession => this;
+
+        ScreenBase ISessionCallerInternal.CallerScreen => null;
+
+        #endregion
+
+        private readonly List<ScreenLayer> _layers = new();
+        private CancellationTokenSource _lifetime;
+    }
+
+    /// <summary>
+    /// 呼んで結果を待つ単位。引数と結果を持つ。
+    /// 中で Layer を足して Screen を出し、Screen の結果を見て次を決め、結果を返す。
+    /// 呼ぶと、下にある Session は覆われる。
+    /// </summary>
+    /// <typeparam name="TArgs">引数の型</typeparam>
+    /// <typeparam name="TResult">結果の型</typeparam>
+    public abstract class Session<TArgs, TResult> : SessionBase
+    {
+        /// <summary>
+        /// Session の中身。戻り値が、この Session の結果になる。
+        /// 待つ処理には、渡されたトークンを渡す。Session が閉じられると、キャンセルされる。
+        /// </summary>
+        /// <param name="args">呼ぶときに渡された引数</param>
+        /// <param name="cancellationToken">この Session が閉じ始めるとキャンセルされるトークン</param>
+        protected abstract UniTask<TResult> RunAsync(TArgs args, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// この Session を呼び、結果を待つ。同じ実体を2回呼ぶことはできない。
+        /// </summary>
+        /// <param name="caller">呼ぶ側。コンテキスト、Session、Screen のどれか。Session と Screen の中からは <c>this</c> を渡す</param>
+        /// <param name="args">引数</param>
+        /// <param name="cancellationToken">キャンセルすると、この Session と、その上に呼ばれた Session が閉じる</param>
+        public UniTask<TResult> CallAsync(
+            ISessionCaller caller,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return SessionProcedures.CallAsync(this, caller, args, cancellationToken);
+        }
+
+        internal UniTask<TResult> InvokeRunAsync(TArgs args, CancellationToken cancellationToken)
+        {
+            return RunAsync(args, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Screen を1つだけ出して、その結果を返す Session。Screen を単独で呼ぶときに使われる。
+    /// </summary>
+    internal sealed class SingleScreenSession<TArgs, TResult> : Session<TArgs, TResult>
+    {
+        public SingleScreenSession(Screen<TArgs, TResult> screen)
+        {
+            _screen = screen ?? throw new ArgumentNullException(nameof(screen));
+        }
+
+        protected override BelowMode BelowMode => _screen.GetBelowModeWhenCalledAlone();
+
+        protected override ITransition Transition => _screen.GetTransitionWhenCalledAlone();
+
+        protected override async UniTask<TResult> RunAsync(
+            TArgs args,
+            CancellationToken cancellationToken
+        )
+        {
+            // 閉じるのは、Session を閉じる手続きに任せる。退場してから覆う、の順にするため
+            await AddLayer().ShowAsync(_screen, args);
+            return await _screen.WaitForResultAsync(cancellationToken);
+        }
+
+        private readonly Screen<TArgs, TResult> _screen;
+    }
+}

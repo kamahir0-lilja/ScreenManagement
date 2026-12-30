@@ -1,18 +1,54 @@
 {
-  "sourceExtensions": [".cs", ".mjs", ".sh", ".asmdef"],
-  "testPaths": ["(^|/)Tests/", "\\.test\\.[a-z]+$"],
+  "sourceExtensions": [
+    ".cs",
+    ".mjs",
+    ".sh",
+    ".asmdef"
+  ],
+  "testPaths": [
+    "(^|/)Tests/",
+    "(^|/)tests/",
+    "\\.test\\.[a-z]+$"
+  ],
   "testNamePatterns": [
     "\\bpublic (?:void|IEnumerator) {name}\\s*\\(",
     "\\btest\\(\\s*[\"'`]{name}[\"'`]"
   ],
-  "ignore": ["node_modules", ".git", "Library", "Temp", "Logs", "UserSettings", "Build", "obj", "bin"],
-  "breakLinks": ["node_modules"],
+  "ignore": [
+    "node_modules",
+    ".git",
+    "Library",
+    "Temp",
+    "Logs",
+    "UserSettings",
+    "Build",
+    "obj",
+    "bin"
+  ],
+  "breakLinks": [
+    "node_modules"
+  ],
   "breakTests": [
     {
-      "tests": "^Packages/com\\.kamahir0\\.screen-management/Tests/Runtime/",
+      "tests": "^Packages/com\\.kamahir0\\.screen-management/Tests/",
       "run": "./scripts/test-unity.sh PlayMode {test}",
       "failed": "^FAIL {test}$"
+    },
+    {
+      "tests": "^tests/.*\\.test\\.mjs$",
+      "run": "node --test --test-reporter=tap --test-name-pattern={test} tests/package.test.mjs",
+      "failed": "^not ok \\d+ - {test}$"
     }
   ],
-  "verify": ["npm run --silent test:workflow", "./scripts/test-unity.sh"]
+  "verify": [
+    [
+      "npm run --silent test:workflow",
+      "node --test tests/package.test.mjs"
+    ],
+    "./scripts/test-unity.sh"
+  ],
+  "spikePaths": [
+    "spike/",
+    "TestProject/Assets/Spike/"
+  ]
 }

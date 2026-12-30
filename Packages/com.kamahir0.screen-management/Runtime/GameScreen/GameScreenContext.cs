@@ -7,7 +7,7 @@ namespace Lilja.ScreenManagement
     /// <summary>
     /// 画面スタックの共通の設定パラメータや、アクティブな画面リスト、多重遷移防止などを一元管理するコンテキストクラス。
     /// </summary>
-    public sealed class GameScreenContext
+    public sealed class GameScreenContext : IViewLoadContext
     {
         internal GameScreenContext()
         {

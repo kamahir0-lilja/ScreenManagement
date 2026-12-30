@@ -79,7 +79,7 @@ namespace Lilja.ScreenManagement
 
         /// <inheritdoc />
         public async UniTask PreloadAsync(
-            GameScreenContext context,
+            IViewLoadContext context,
             CancellationToken cancellationToken
         )
         {
@@ -101,7 +101,7 @@ namespace Lilja.ScreenManagement
 
         /// <inheritdoc />
         public async UniTask LoadAsync(
-            GameScreenContext context,
+            IViewLoadContext context,
             CancellationToken cancellationToken
         )
         {
