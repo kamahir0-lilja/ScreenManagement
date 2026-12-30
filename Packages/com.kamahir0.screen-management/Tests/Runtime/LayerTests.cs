@@ -13,12 +13,6 @@ namespace Lilja.ScreenManagement.Tests
     /// </summary>
     public sealed class LayerTests : ScreenManagementTestBase
     {
-        [TearDown]
-        public void DestroyCanvasViews()
-        {
-            CanvasViewHandle.DestroyLeftovers();
-        }
-
         /// <summary>
         /// Session を開き、中身を渡した関数で動かす。関数が終わると Session も閉じる。
         /// </summary>
@@ -280,6 +274,50 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
+        public IEnumerator Result_set_inside_hook_resumes_waiter_after_operation() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                var b = new ProbeScreen("B", log);
+                var release = new UniTaskCompletionSource();
+                ScriptSession lower = null;
+
+                lower = new ScriptSession(
+                    async (session, _, cancellationToken) =>
+                    {
+                        var layer = session.NewLayer();
+                        await layer.ShowAsync(a, "a");
+                        var result = await a.WaitForResultAsync(cancellationToken);
+                        // 結果を受け取ったら、すぐ次の Screen を出す
+                        await layer.ShowAsync(b, "b");
+                        await release.Task.AttachExternalCancellation(cancellationToken);
+                        return result;
+                    }
+                );
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "A の表示");
+
+                // 次に入場が届いたとき（上の Session が閉じて戻ったとき）に、フックの中で結果を返す
+                a.OnEnter = () =>
+                {
+                    a.Finish("from hook");
+                    return UniTask.CompletedTask;
+                };
+                var upper = new ProbeScreen("U", log);
+                var upperTask = upper.CallAsync(lower, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+                upper.Finish("x");
+                await TestAsync.Result(upperTask, "上の結果");
+
+                await TestAsync.Until(() => log.Contains("B:Enter(Opened)"), "待っていた側の続きが、次の Screen を出す");
+
+                release.TrySetResult();
+                Assert.AreEqual("from hook", await TestAsync.Result(lowerTask, "下の結果"));
+            });
+
+        [UnityTest]
         public IEnumerator Screen_can_call_session_and_continue_after_it() =>
             UniTask.ToCoroutine(async () =>
             {
@@ -393,6 +431,7 @@ namespace Lilja.ScreenManagement.Tests
                 release.TrySetResult();
                 await TestAsync.Result(task, "結果");
                 Assert.IsTrue(lifetimeToken.IsCancellationRequested, "破棄されると、寿命のトークンがキャンセルされる");
+                Assert.IsTrue(a.LifetimeToken.IsCancellationRequested, "破棄した後に取っても、キャンセル済みのトークンが返る");
             });
 
         private sealed class Scope : IDisposable

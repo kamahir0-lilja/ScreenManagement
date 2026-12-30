@@ -15,7 +15,7 @@ namespace Lilja.ScreenManagement
     }
 
     /// <summary>
-    /// ロードされたビュー（GameObjectツリー）から、画面オブジェクト（GameScreenBase）の [View] 属性付きフィールドまたはプロパティへ参照をリフレクションを用いて動的自動注入・ null クリアするユーティリティクラス。
+    /// ロードされたビュー（GameObjectツリー）から、画面オブジェクト（Screen）の [View] 属性付きフィールドまたはプロパティへ参照をリフレクションを用いて動的自動注入・ null クリアするユーティリティクラス。
     /// </summary>
     public static class ViewInjectUtility
     {

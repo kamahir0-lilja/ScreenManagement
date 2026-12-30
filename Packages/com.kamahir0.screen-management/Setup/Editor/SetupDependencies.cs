@@ -20,13 +20,6 @@ namespace Lilja.ScreenManagement.Setup.Editor
             InstallPackage("https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask", "UniTask");
         }
 #endif
-#if !LILJA_DEPENDENCY_R3_PRESENT
-        [MenuItem("Lilja/Dependencies/ScreenManagement/Install R3")]
-        private static void InstallR3()
-        {
-            InstallPackage("https://github.com/Cysharp/R3.git?path=src/R3.Unity/Assets/R3.Unity", "R3");
-        }
-#endif
 
         private static void InstallPackage(string gitUrl, string packageName)
         {

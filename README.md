@@ -37,12 +37,10 @@ https://github.com/kamahir0-lilja/ScreenManagement.git?path=/Packages/com.kamahi
 
 本パッケージは以下の外部ライブラリと連携します：
 - **UniTask** (`com.cysharp.unitask`) [必須]
-- **R3** (`com.cysharp.r3`) [任意]：画面の寿命に紐づく `Lifetime` / `ViewLifetime` が使えるようになります
 - **Addressables** (`com.unity.addressables`) [任意]：`AddressablePrefabProvider` が使えるようになります
 
-プロジェクトに外部依存が未導入の場合、Unity Editorのメニューバーからワンクリックで自動導入できます：
+プロジェクトに UniTask が未導入の場合、Unity Editorのメニューバーからワンクリックで自動導入できます：
 - `Lilja > Dependencies > ScreenManagement > Install UniTask`
-- `Lilja > Dependencies > ScreenManagement > Install R3`
 
 UniTask が入っていない間、本パッケージのアセンブリはコンパイル対象から外れます。
 
@@ -55,49 +53,54 @@ using Lilja.ScreenManagement;
 
 ### 考え方
 
-画面を「関数のように呼んで、結果を `await` で受け取る」ためのライブラリです。
+画面を「関数のように呼んで、結果を `await` で受け取る」ためのライブラリです。呼ばれる画面は、どこから呼ばれたかを知らずに、自分のことだけを書けます。
 
-- 画面は純粋な C# のクラスです。ビュー（Prefab や Scene）より先に作られ、ビューより長く生きます。
-- 開いた画面は、1本のスタックに積まれます。上に別の画面を呼んだ画面は、破棄されずに結果を待ち続けます。
+- **Session** は、呼んで結果を待つ単位です。引数と結果を持ちます。呼ぶと、下にある Session を覆います。
+- **Screen** は、Session の中に出す画面です。本体は純粋な C# のクラスで、ビュー（Prefab や Scene）より長く生きます。
+- **Layer** は、Session の中の Screen の置き場です。Session が自由に足します。足した順が、奥から手前の順になります。
+- 上に Session を呼んだ側は、破棄されずに結果を待ち続けます。待っている間、ビューだけを降ろしてメモリを空けることもできます。
 
 | 部品 | 役割 |
 | --- | --- |
-| `GameScreenContext` | 画面のスタック1本と、共通の設定（既定のトランジション、アセットの読み込み方） |
-| `AwaitableGameScreen<TArgs, TResult>` | 呼んで結果を待つ画面 |
-| `GameScreenGroup` と `GameScreen<TArgs>` | グループの中で画面を排他的に切り替える（履歴つき） |
-| `GameFlow<TArgs, TResult>` | ビューを持たない進行役。複数の画面呼び出しをひとまとめにする |
+| `SessionContext` | Session を積む場所と、共通の設定（既定の演出、アセットの読み込み方） |
+| `Session<TArgs, TResult>` | 呼んで結果を待つ単位。中で Layer を足し、Screen を出し、結果を決める |
+| `Screen<TArgs, TResult>` | Layer に出す画面。単独で呼ぶこともできる |
+| `ScreenLayer` | Session の中の Screen の置き場。1つの Layer に載る Screen は1つ |
 | `IViewHandle` | ビューの実体。`PrefabViewHandle` と `SceneViewHandle` を同梱 |
-| `ITransition` | 画面の入れ替わりを覆う演出（フェードなど） |
+| `ITransition` | 画面を覆う演出（フェードなど） |
 
 ### 1. コンテキストを作る
 
 ```csharp
-var context = GameScreenContext.CreateRoot(transition: new MyFade());
+var context = SessionContext.Create(transition: new MyFade());
 ```
 
-| 引数 | 省略したとき |
-| --- | --- |
-| `transition` | 既定のトランジションが無い状態になります。グループを使う場合は必ず渡してください。演出が要らなければ `ITransition.None` を渡します |
-| `prefabProvider` | `Resources` から読み込みます。Addressables を使う場合は `new AddressablePrefabProvider()` を渡します |
-| `sceneLoader` | `SceneManager` で加算ロードします。シーンは Build Settings に登録しておきます |
+- `transition` は、Session を呼ぶとき・閉じるときに画面を覆う演出です。省くと覆いません。
+- プレハブは、既定では `Resources` から読みます。Addressables を使う場合は `prefabProvider: new AddressablePrefabProvider()` を渡します。
 
-### 2. 呼んで結果を待つ画面
+### 2. Screen を書いて、呼ぶ
+
+単純な画面は、Screen を1つ書くだけで呼べます。
 
 ```csharp
-public sealed class NameInputScreen : AwaitableGameScreen<string, string>
+public sealed class NameInputScreen : Screen<string, string>
 {
-    // Resources/Screens/NameInput.prefab を使う
-    protected override IViewHandle ViewHandle => PrefabViewHandle.Default;
+    // ビューの実体。省くと、ビューを持たない Screen になる
+    protected override IViewHandle ViewHandle => new PrefabViewHandle("Screens/NameInput");
+
+    // ビューのコンポーネントは、型で受け取る。ビューが作り直されるたびに、入れ直される
+    [View]
+    private NameInputView _view;
 
     protected override UniTask InitializeAsync(string defaultName, CancellationToken cancellationToken)
     {
-        _defaultName = defaultName; // この時点では、ビューはまだありません
+        _name = defaultName;
         return UniTask.CompletedTask;
     }
 
     protected override void OnViewLoaded()
     {
-        _view.SetName(_defaultName);
+        _view.SetName(_name);
         _view.OkButton.onClick.AddListener(OnClickOk);
     }
 
@@ -108,165 +111,200 @@ public sealed class NameInputScreen : AwaitableGameScreen<string, string>
 
     private void OnClickOk()
     {
-        Complete(_view.Name); // 結果を返して閉じる
+        _name = _view.Name;
+        Complete(_name); // 結果を返す。呼んだ側の await が再開する
     }
 
-    [View]
-    private NameInputView _view; // プレハブに付けた MonoBehaviour
-
-    private string _defaultName;
+    private string _name;
 }
 ```
 
 ```csharp
-// 呼ぶ側
+// 最初の呼び出しは、コンテキストを「呼ぶ側」として渡す
 var name = await new NameInputScreen().CallAsync(context, "ななし");
 ```
 
-- 画面のインスタンスは使い捨てです。同じインスタンスを2回呼ぶと例外になります。
-- 閉じるときは、画面の中から `Complete(result)`、`Fail(exception)`、`Cancel()` のいずれかを呼びます。
-
-### 3. グループの中で画面を切り替える
+Screen や Session の中から別の画面を呼ぶときは、**自分自身を「呼ぶ側」として渡します**。誰が呼んだかを、基盤が知るためです。
 
 ```csharp
-public sealed class MainGroup : GameScreenGroup
+var result = await new BattleScreen(enemies).CallAsync(this, default, cancellationToken);
+```
+
+### 3. Session を書く
+
+複数の Screen を組み合わせるとき、共通の背景やヘッダーを出したいとき、結果を自分で組み立てたいときは、Session を書きます。
+
+```csharp
+public sealed class MenuSession : Session<MenuArgs, MenuResult>
 {
-    protected override void Configure(IGameScreenGroupBuilder builder)
+    protected override async UniTask<MenuResult> RunAsync(MenuArgs args, CancellationToken cancellationToken)
     {
-        builder.Register<TitleScreen, ValueTuple>();
-        builder.Register<HomeScreen, ValueTuple>();
+        // Layer を足す。足した順が、奥から手前の順になる
+        var background = AddLayer();
+        var content = AddLayer();
+        var header = AddLayer();
+
+        // まとめて出す。3つが揃ってから入場が届き、覆いが外れる
+        var top = new MenuTopScreen();
+        await ShowAsync(
+            background.With(new MenuBackgroundScreen()),
+            content.With(top),
+            header.With(new MenuHeaderScreen())
+        );
+
+        while (true)
+        {
+            // Screen の結果を見て、次を決める
+            switch (await top.WaitForResultAsync(cancellationToken))
+            {
+                case MenuTopResult.Character:
+                    // 中身の Layer だけを入れ替える。背景とヘッダーは出たまま
+                    await content.CallAsync(new MenuCharacterScreen(), default, cancellationToken);
+                    top = new MenuTopScreen();
+                    await content.ShowAsync(top);
+                    break;
+
+                case MenuTopResult.BackToTitle:
+                    return MenuResult.BackToTitle;
+
+                default:
+                    return MenuResult.Closed;
+            }
+        }
     }
 }
-
-public sealed class TitleScreen : GameScreen<ValueTuple>
-{
-    // シーン "Title" を使う
-    protected override IViewHandle ViewHandle => SceneViewHandle.Default;
-
-    private void OnClickStart()
-    {
-        Group.SwitchAsync<HomeScreen, ValueTuple>(default).Forget();
-    }
-}
 ```
 
 ```csharp
-// 開始する側。グループが終了するまで待ちます
-await new MainGroup().CallAsync<TitleScreen, ValueTuple>(context, default);
+var result = await new MenuSession().CallAsync(this, args, cancellationToken);
 ```
 
-- 画面の中からは `Group.SwitchAsync`（切り替え）、`Group.SwitchBackAsync`（1つ戻る）、`Group.Complete`（グループを終了）を呼べます。
-- `Register<TScreen, TArgs>()` は、引数なしのコンストラクタで画面を作ります。コンストラクタに引数が要る場合は、生成用の関数を渡す `Register` を使います。
-- `CallAsync` はハンドルを返します。ハンドルを `await` するとグループの終了まで待ち、`WaitForInitialScreenEnterAsync()` を使うと最初の画面の表示完了まで待ちます。
-- グループも使い捨てです。
+- Session の中身は `RunAsync` に書きます。戻り値が、Session の結果になります。
+- `layer.ShowAsync(screen)` は、Layer に Screen を出します。別の Screen が載っていれば、入れ替えます。
+- `layer.CallAsync(screen)` は、出して、結果を待って、閉じて破棄するまでを1つにまとめたものです。
+- 入れ替えで出ていく Screen は、既定では破棄されます。`disposePrevious: false` を渡すと、閉じるだけで残り、後でもう一度出せます。
+- Screen を出さず、ほかの Session を順に呼ぶだけの Session も書けます。
 
-### 4. フローで画面呼び出しをまとめる
+### 4. 下のビューの扱いを選ぶ
+
+Session を呼ぶと、下にある Session は覆われます。覆われた下のビューをどうするかは、**呼ばれる側**が選びます。
+
+| 選び方 | 下のビュー | 向いている場面 |
+| --- | --- | --- |
+| `BelowMode.Deactivate`（既定） | 止める（非アクティブにする）。閉じたら元に戻す | ふつうの画面 |
+| `BelowMode.Unload` | 降ろす（破棄する）。閉じたら作り直す | メモリを多く使う画面 |
+| `BelowMode.KeepActive` | そのまま動かす | 下を見せたまま重ねたいとき |
 
 ```csharp
-var flow = GameFlow.Create<ValueTuple, string>(async (flowContext, _, cancellationToken) =>
-{
-    var name = await new NameInputScreen().CallAsync(flowContext, "ななし", cancellationToken);
-    var ok = await new ConfirmScreen().CallAsync(flowContext, name, cancellationToken);
-    return ok ? name : null;
-});
+// Session の場合
+protected override BelowMode BelowMode => BelowMode.Unload;
 
-var result = await flow.CallAsync(context, default);
+// 単独で呼ぶ Screen の場合
+protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
 ```
 
-クラスとして書く場合は、`GameFlow<TArgs, TResult>` を継承して `RunAsync` を実装します。
+降ろされている間も、下の Session と Screen の本体は残り、`await` の続きから再開します。作り直されたビューは、もう一度 `OnViewLoaded` に届きます。
+
+開発中は `context.AlwaysUnloadBelow = true` にすると、どの Session を呼んだときも下を降ろします。作り直せないビューを、早く見つけられます。
 
 ---
 
 ## 🔁 ライフサイクル
 
-画面 A が画面 B を呼び、B が結果を返して閉じるまでの順番です。
+Screen に届く通知は、次の順です。
 
-| 順番 | 呼ばれるもの | 補足 |
-| --- | --- | --- |
-| 1 | A の `ExitAsync`（`ExitType.OnPause`） | A は破棄されません |
-| 2 | B の `InitializeAsync(args)` | **ビューはまだありません** |
-| 3 | B のビューのロードと `[View]` の注入 | |
-| 4 | B の `OnViewLoaded` | ここから `[View]` を使えます |
-| 5 | B の `EnterAsync`（`EnterType.OnOpen`） | |
-| 6 | （B が `Complete` を呼ぶ） | |
-| 7 | B の `ExitAsync`（`ExitType.OnClose`） | |
-| 8 | B の `OnViewUnload` | この後、`[View]` は null になります |
-| 9 | B の `DisposeCore` | |
-| 10 | A の `EnterAsync`（`EnterType.OnResume`） | |
-| 11 | `CallAsync` の `await` が結果を返す | |
+```
+InitializeAsync            最初に出されるときに1回
+  ┌ OnViewLoading          ビューを読み込む直前。返した物は、読み込みの後に破棄される
+  │ OnViewLoaded           ビューを読み込んだ直後（待つ処理があれば OnViewLoadedAsync）
+  │   EnterAsync(Opened)   Layer に出された
+  │   ExitAsync(Paused)    上に Session が呼ばれて、覆われた
+  │   EnterAsync(Resumed)  上の Session が閉じて、先頭に戻った
+  │   ExitAsync(Closed)    Layer から閉じられる
+  └ OnViewUnload           ビューを降ろす直前
+DisposeCore                破棄されるときに1回
+```
 
-グループの切り替えでは、旧画面の 7〜9 の後に、新画面の 2〜5 が走ります。
+- `OnViewLoaded` と `OnViewUnload` は、必ず対で届きます。ビューが作り直されると、もう一度届きます。
+- 配線（ボタンの登録など）は `OnViewLoaded` に、解除は `OnViewUnload` に書きます。
+- 残したい状態は、Screen のフィールドに持ちます。ビューは、いつ作り直されてもよいように書きます。
+- 寿命は、トークンで受け取れます。`LifetimeToken` は Screen が破棄されると、`ViewToken` は今のビューが降ろされるとキャンセルされます。
+
+### 順序の保証
+
+- **覆われるとき**：その Session の全部の Screen に、手前の Layer から `ExitAsync(Paused)` が届きます。
+- **戻るとき**：全部の Screen に、奥の Layer から `EnterAsync(Resumed)` が届きます。ビューが作り直されていれば、`context.IsViewReloaded` が true になります。
+- **降ろすとき**：上の Session から、その中では手前の Layer から降ろします。
+- **作り直すとき**：下の Session から、その中では奥の Layer から作り直します。全部のビューが揃ってから、再開が届きます。
+- **演出**：呼ぶときは、下に退場を届けてから覆い、Screen を出し終えたら覆いを外します。閉じるときは、退場を届けてから覆い、覆っている間に破棄します。
 
 ### 知っておくこと
 
-**ビューについて**
+**操作は1つずつ**
 
-- `OnViewLoaded` と `OnViewUnload` は必ず対で呼ばれます。ただし、1つの画面で複数回呼ばれることがあります。下のビューを捨てる画面（`SceneViewHandle` の既定）が上に開くと、下の画面のビューはアンロードされ、上の画面が閉じたときに作り直されるためです。
-- そのため、ビューへのイベント購読は `OnViewLoaded` で行い、`OnViewUnload` で外してください。
-- 別の画面を `await` で呼んだ後は、呼ぶ前に取り出しておいたビューの参照を使い回さないでください。作り直されている可能性があります。`[View]` のフィールドは入れ直されます。
-- `[View]` は、ビュー配下から**型だけ**で探し、最初に見つかった1つを入れます。同じ型のコンポーネントが複数ある場合、どれが入るかはヒエラルキーの並び順で決まります。画面ごとに専用の View コンポーネントを1つ置き、それを `[View]` で受ける形を推奨します。見つからないときは警告ログが出ます。
-- `PrefabViewHandle.Default` のキーは `Screens/{クラス名から末尾の Screen を除いた名前}`、`SceneViewHandle.Default` のシーン名は `{クラス名から末尾の Screen を除いた名前}` です。
-- `SceneViewHandle` は、既定で下の画面のビューをアンロードします。残したい場合は `new SceneViewHandle(sceneName, unloadsAncestors: false)` とします。
+- 操作（Session を呼ぶ・閉じる、Screen を出す・閉じる）の途中に別の操作をすると、`ScreenOperationException` になります。待たされることはありません。
+- ライフサイクルのフックの中から操作することは、できません。次の画面を呼ぶのは、`RunAsync` の中か、フックが終わった後（ボタンの処理など）にします。
+- 複数の Layer に出したいときは、1つずつ `await` するか、`ShowAsync` にまとめて渡します。
 
-**片付けについて**
+**覆われている Session は操作できない**
 
-- ビューに関する片付けは `OnViewUnload` に、画面が持つ資源の片付けは `DisposeCore` に書いてください。どちらも、画面が閉じられるときに必ず呼ばれます。
-- **`ExitAsync(OnClose)` に片付けを書かないでください。** 画面がまとめて閉じられるとき、`ExitAsync(OnClose)` が呼ばれるのは一番上の画面だけです。途中の画面は `ExitAsync(OnPause)` の状態のまま破棄されます。`ExitAsync` は退場の演出を書く場所です。
-- 閉じる途中で `ExitAsync`、`OnViewUnload`、`DisposeCore` が例外を投げた場合、例外をログに出して、閉じる処理を最後まで続けます（下のビューの復元と、呼び出し元の再開まで行います）。グループの切り替えで旧画面の `ExitAsync` が例外を投げた場合だけは扱いが違います（下の「グループについて」を参照）。
+- 上に Session を呼んでいる間、下の Session に Layer を足す、Screen を出す・閉じる、下の Session から別の Session を呼ぶ、はどれも `ScreenOperationException` になります。
+- 下の Session の `RunAsync` が先に終わった場合は、上の Session が閉じるまで待ってから閉じます。
+- 強制的に戻りたいとき（タイトルへ戻すなど）は、下の Session を呼ぶときに渡したトークンをキャンセルします。上の Session から順に閉じます。
 
-**まとめて閉じられる場合について**
+**失敗したとき**
 
-- 下の画面が完了したり、外側のグループが切り替わったりすると、その上に載っている画面はまとめて閉じられます。
-- まとめて閉じられた画面やグループを待っていた `await` は、`OperationCanceledException` で終わります。
+- Screen を出す途中（ビューの読み込み、入場）で失敗すると、その操作で出そうとした Screen は全部破棄され、例外が `ShowAsync` の `await` 側に返ります。Session は続けられます。
+- `RunAsync` が例外で終わると、Session は閉じ、降ろしていた下のビューを作り直してから、例外が `CallAsync` の `await` 側に返ります。
+- 閉じる途中のフック（`ExitAsync`、`OnViewUnload`、`DisposeCore`）の例外は、ログに出して、閉じる処理を続けます。
 
-**グループについて**
+**DI ライブラリと使うとき**
 
-- グループの `await` は、グループの画面を閉じて呼び出し元を再開した後に返ります。
-- `SwitchAsync` は、そのグループの現在の画面を差し替えます。現在の画面の上に別の画面（内側のグループなど）が載っている場合は、それらもまとめて閉じます。
-- 旧画面を閉じ始めた後に切り替えが失敗した場合、グループは失敗として終了し、例外が `SwitchAsync` と `CallAsync` の両方の `await` 側に返ります。旧画面の `ExitAsync` が例外を投げた場合と、切り替え先の画面を開けなかった場合が該当します（キャンセルの場合は、キャンセルとして終了します）。終了したグループの `SwitchAsync` は例外になります。
-- 登録されていないキーへの `SwitchAsync` は例外になり、現在の画面と履歴は変わりません。
-- `SwitchBackAsync` は、戻る履歴が無いときはグループを正常終了します。戻り先の画面は、前回の引数で作り直されます。
+- DI のコンテナは、ビューの側（シーンやプレハブに置いたコンポーネント）で組み立てます。Screen の本体が持つのは、コンテナではなく状態です。
+- Session の中で共有したいコンテナは、奥の Layer の Screen のビューに置きます。手前の Screen は、`OnViewLoading` で「次に組み立てるコンテナの親」を指定します。奥から読み込まれ、手前から降ろされるので、親子の順が守られます。
+- 呼ばれた Session のコンテナの親に、呼んだ側のコンテナを使わないでください。呼んだ側のビューは、降ろされることがあります。
 
-**トランジションについて**
-
-- `ITransition` は、`OutAsync` で画面を覆い、`InAsync` で覆いを外します。退場する側が覆い、入場する側が外します。
-- 画面は `EnterAsync` / `ExitAsync` の中で `context.Transition.PlayAsync(...)` を呼んで、再生のタイミングを自分で決められます。呼ばなければ、`EnterAsync` / `ExitAsync` の後に自動で再生されます。
-- 使われるトランジションは次の順で決まります。`null` は「コンテキストの既定を使う」、`ITransition.None` は「演出なし」の意味です。
-
-| 場面 | 使われるもの |
-| --- | --- |
-| `AwaitableGameScreen` を呼ぶ・閉じる | 画面の `OverrideTransition`。**既定は `ITransition.None`** です。コンテキストの既定を使いたい場合は `null` を返すようにします |
-| グループを開始する・終了する | グループの `OverrideTransition(transition)`。未指定ならコンテキストの既定 |
-| グループの中で切り替える | `OverrideTransition<TFrom, TTo>(transition)` で登録した組。未登録ならコンテキストの既定 |
-| フローを呼ぶ・終わる | コンテキストの既定 |
+```csharp
+// VContainer の例。ビューが作り直されるたびに呼ばれるので、そのたびに奥のスコープを取り直す
+protected override IDisposable OnViewLoading() => LifetimeScope.EnqueueParent(_background.Scope);
+```
 
 ---
 
 ## ⚠️ 既知の制限
 
-- **画面を開く・閉じる操作は直列化されていません。** 多重実行を防いでいるのは `SwitchAsync` 同士だけです。ボタンの二度押しで `CallAsync` が2回走らないよう、利用側でボタンを無効にするなどの対処をしてください。遷移の演出中もボタンは押せます。
-- **切り替えの途中で走るライフサイクル（`InitializeAsync` / `EnterAsync` / `ExitAsync`）の中で、同じコンテキストの `SwitchAsync` を `await` しないでください。** 終わらなくなります。`.Forget()` で投げれば、進行中の切り替えの後に実行されます。
-- **フローを呼ぶと、コンテキストの既定のトランジションで画面が覆われます。** フローの中で開く画面が `OverrideTransition` を既定（`ITransition.None`）のままにしていると、覆いはフローが終わるまで外れません。フローの中で開く画面は、`OverrideTransition` が `null` を返すようにしてください。
-- **フローがまとめて閉じられても、フローの処理（`RunAsync`）は自動では止まりません。** フローの中で待っていた画面呼び出しは `OperationCanceledException` で終わりますが、それ以外（時間待ちなど）を待っている処理は続きます。
-- **`PreloadViewAsync` で先読みだけして開かなかった画面のアセットは、解放する手段がありません。**
-- 画面やビューの寿命に紐づく `CancellationToken` はありません。`EnterAsync` などに渡されるトークンは、呼び出し時に渡されたものです。R3 を導入している場合は `Lifetime` / `ViewLifetime` に破棄処理を登録できます。
+- **一緒に見える入れ子は1段です。** Session と、その Layer に出した Screen までです。それより深い階層は、Session が Session を呼ぶ形（上が覆う）で作ります。
+- **途中から再開する仕組みはありません。** 待っている処理の続きは、メモリの上にしかありません。
+- **1つの Session に足せる Layer は20まで、1つの Screen のビューに置ける Canvas は50までです。** 描画の順の数値の幅のためです。
+- **描画の順を付けるのは Canvas だけです。** 3D の物やカメラの前後は、利用する側で決めます。
+- **ダイアログは同梱していません。** Session の手前の Layer に Screen として出す形で作れます。
+- `[View]` 属性による注入は、リフレクションを使います。コード生成は行っていません。
 
 ---
 
 ## 🛠️ 開発・検証方法
 
-本リポジトリ自体が独立したUnityプロジェクトになっています。Unity Hubから本リポジトリのルートフォルダを開くことで、開発および動作確認が可能です。
-
-- 配布対象パッケージ本体: `Packages/com.kamahir0.screen-management/` (Embedded Package)
-- 開発・動作検証用コード: `Assets/Development/`
+このリポジトリは、パッケージを埋め込んだ Unity プロジェクトです。パッケージ本体は `Packages/com.kamahir0.screen-management` にあります。
 
 ### テスト
 
-PlayMode テストを `Packages/com.kamahir0.screen-management/Tests/Runtime/` に置いています。**Window > General > Test Runner** の PlayMode から実行します。
+テストは `Packages/com.kamahir0.screen-management/Tests` にあります。パッケージを参照するだけの小さなプロジェクト（`TestProject`）で動かします。
 
-- テストのアセンブリは、UniTask が入っているときだけコンパイルされます。本リポジトリのプロジェクトで実行する場合は、上記のメニューから UniTask を導入してください。
-- 本パッケージを Git URL やパスで参照している別のプロジェクトで実行する場合は、そのプロジェクトの `Packages/manifest.json` に `"testables": ["com.kamahir0.screen-management"]` を追加します。本リポジトリのように埋め込みパッケージとして開いている場合は不要です。
-- Scene 画面のテストは、同梱のテスト用シーン（`Tests/Runtime/Scenes/`）を、実行の間だけ Build Settings に登録します。
+```bash
+./scripts/test-unity.sh
+```
+
+```bash
+./scripts/test-unity.sh PlayMode <テスト名>
+```
+
+Unity のエディタは、`TestProject/ProjectSettings/ProjectVersion.txt` と同じ版を使います。別の場所のエディタを使うときは、環境変数 `UNITY_EDITOR` で指定します。
+
+ほかのプロジェクトでテストを動かすときは、`Packages/manifest.json` の `testables` に `com.kamahir0.screen-management` を足します。
+
+### 進め方
+
+このリポジトリは、要件を人間が決め、仕様とコードを AI が決める進め方で開発しています。決まりは `docs/workflow.md`、要件は `REQUIREMENTS.md`、仕様は `openspec/specs/` にあります。
 
 ---
 

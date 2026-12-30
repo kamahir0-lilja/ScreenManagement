@@ -4,9 +4,29 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Lilja.ScreenManagement.Tests
 {
+    /// <summary>
+    /// テストクラスの共通基底。テストごとの後始末を行う。
+    /// </summary>
+    public abstract class ScreenManagementTestBase
+    {
+        [UnityTearDown]
+        public System.Collections.IEnumerator TearDown()
+        {
+            // 観測されなかった例外の報告が、後続のテストに紛れ込まないよう、ここで吐き出させる
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            yield return null;
+
+            LogAssert.ignoreFailingMessages = false;
+            TestViewHandle.DestroyLeftovers();
+            CanvasViewHandle.DestroyLeftovers();
+        }
+    }
+
     /// <summary>
     /// ライフサイクルの呼び出しを、呼ばれた順に記録するログ。
     /// </summary>
@@ -51,11 +71,6 @@ namespace Lilja.ScreenManagement.Tests
     /// </summary>
     public sealed class TestViewHandle : IViewHandle
     {
-        public TestViewHandle(bool unloadsAncestors = false)
-        {
-            _unloadsAncestors = unloadsAncestors;
-        }
-
         /// <summary> 設定すると、LoadAsync がこの例外で失敗する </summary>
         public Exception LoadException { get; set; }
 
@@ -68,10 +83,6 @@ namespace Lilja.ScreenManagement.Tests
         public GameObject[] RootObjects => _rootObjects;
 
         public bool IsLoaded => _root != null;
-
-        public bool IsUnloadedTemporarily { get; set; }
-
-        public bool UnloadsAncestors => _unloadsAncestors;
 
         public void Initialize(Type ownerType) { }
 
@@ -131,7 +142,6 @@ namespace Lilja.ScreenManagement.Tests
 
         private static readonly List<GameObject> _createdRoots = new();
 
-        private readonly bool _unloadsAncestors;
         private GameObject _root;
         private GameObject[] _rootObjects = Array.Empty<GameObject>();
     }

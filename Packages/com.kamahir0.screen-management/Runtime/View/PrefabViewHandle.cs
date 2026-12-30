@@ -21,15 +21,12 @@ namespace Lilja.ScreenManagement
         /// 新しい <see cref="PrefabViewHandle"/> インスタンスを初期化します。
         /// </summary>
         /// <param name="prefabKey">プレハブアセットを特定するキー名</param>
-        /// <param name="unloadsAncestors">このビューロード時に先祖画面のアンロードを要求するか</param>
-        public PrefabViewHandle(string prefabKey, bool unloadsAncestors = false)
+        public PrefabViewHandle(string prefabKey)
         {
             _specifiedKey = prefabKey;
-            _unloadsAncestors = unloadsAncestors;
         }
 
         private readonly string _specifiedKey;
-        private readonly bool _unloadsAncestors;
         private string _resolvedKey;
         private GameObject _prefab;
         private bool _holdsPrefab;
@@ -57,12 +54,6 @@ namespace Lilja.ScreenManagement
 
         /// <inheritdoc />
         public bool IsLoaded => _instance != null;
-
-        /// <inheritdoc />
-        public bool IsUnloadedTemporarily { get; set; }
-
-        /// <inheritdoc />
-        public bool UnloadsAncestors => _unloadsAncestors;
 
         /// <inheritdoc />
         public void Initialize(Type ownerType)

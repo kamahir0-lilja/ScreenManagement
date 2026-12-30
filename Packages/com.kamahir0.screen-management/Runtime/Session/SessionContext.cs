@@ -78,6 +78,8 @@ namespace Lilja.ScreenManagement
         /// </summary>
         internal OperationScope BeginOperation(string name)
         {
+            // 待たせずに拒む。待たせると、フックの中から操作したときに、互いに待ち合って止まる
+            // 経緯: session-screen-layer / テスト: Operation_during_operation_is_rejected, Operation_from_hook_is_rejected_instead_of_hanging
             if (_operation != null)
             {
                 throw new ScreenOperationException(

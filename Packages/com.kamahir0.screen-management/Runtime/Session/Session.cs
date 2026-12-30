@@ -123,7 +123,21 @@ namespace Lilja.ScreenManagement
         )
         {
             Context = context;
-            _lifetime = CancellationTokenSource.CreateLinkedTokenSource(callerToken, lowerToken);
+            _lifetime = new CancellationTokenSource();
+            _callerRegistration = callerToken.Register(CancelLifetime);
+            // 下の Session の寿命にもつなぐ。下が閉じられたら、呼ぶときにトークンを渡されていなくても、上から順に閉じる
+            // 経緯: session-screen-layer / テスト: Canceling_lower_session_closes_upper_sessions_first
+            _lowerRegistration = lowerToken.Register(CancelLifetime);
+        }
+
+        /// <summary>
+        /// 閉じ終えたら、呼んだ側と下の Session のトークンへのつなぎを外す。
+        /// 寿命のトークンの元は捨てない。閉じた後にトークンを見られても、キャンセル済みと答えられるようにするため。
+        /// </summary>
+        internal void DetachLifetime()
+        {
+            _callerRegistration.Dispose();
+            _lowerRegistration.Dispose();
         }
 
         internal void CancelLifetime()
@@ -150,6 +164,8 @@ namespace Lilja.ScreenManagement
 
         private readonly List<ScreenLayer> _layers = new();
         private CancellationTokenSource _lifetime;
+        private CancellationTokenRegistration _callerRegistration;
+        private CancellationTokenRegistration _lowerRegistration;
     }
 
     /// <summary>

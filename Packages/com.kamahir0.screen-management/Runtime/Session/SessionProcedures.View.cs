@@ -254,10 +254,12 @@ namespace Lilja.ScreenManagement
                 }
             }
 
-            for (var i = count - 1; i >= 0; i--)
+            // 降ろす・止めるのは、上の Session から。下から降ろすと、上のビューが頼っている物が先に消える
+            // 経緯: session-screen-layer / テスト: Sessions_are_unloaded_from_top_and_restored_from_bottom
+            for (var upper = count - 1; upper >= 0; upper--)
             {
-                var session = stack[i];
-                if (desired[i] == SessionViewState.Unloaded)
+                var session = stack[upper];
+                if (desired[upper] == SessionViewState.Unloaded)
                 {
                     if (session.ViewState != SessionViewState.Unloaded)
                     {
@@ -265,7 +267,7 @@ namespace Lilja.ScreenManagement
                         session.ViewState = SessionViewState.Unloaded;
                     }
                 }
-                else if (desired[i] == SessionViewState.Inactive)
+                else if (desired[upper] == SessionViewState.Inactive)
                 {
                     if (session.ViewState == SessionViewState.Active)
                     {
@@ -275,12 +277,20 @@ namespace Lilja.ScreenManagement
                 }
             }
 
+            // 戻すのは、下の Session から。上から戻すと、下のビューが無いうちに上のビューができる
+            // 経緯: session-screen-layer / テスト: Sessions_are_unloaded_from_top_and_restored_from_bottom
             for (var i = 0; i < count; i++)
             {
                 var session = stack[i];
                 if (desired[i] != SessionViewState.Active)
                 {
                     // 止めたままでよい Session は、降ろしてあっても作り直さない
+                    continue;
+                }
+                // すぐ閉じる Session のビューは、作り直さない。作り直しても、すぐ破棄することになる
+                // 経緯: session-screen-layer / テスト: Screen_closed_while_unloaded_gets_view_unload_only_once
+                if (session.State == SessionState.Closing && session.ViewState == SessionViewState.Unloaded)
+                {
                     continue;
                 }
 
@@ -304,6 +314,8 @@ namespace Lilja.ScreenManagement
         /// </summary>
         private static async UniTask UnloadSessionViewsAsync(SessionBase session)
         {
+            // 手前の Layer から降ろす。奥から降ろすと、手前のビューが頼っている物（DI のスコープの親など）が先に消える
+            // 経緯: session-screen-layer / テスト: Unload_and_restore_follow_layer_order
             for (var i = session.LayerList.Count - 1; i >= 0; i--)
             {
                 var screen = session.LayerList[i].CurrentScreen;
@@ -322,9 +334,11 @@ namespace Lilja.ScreenManagement
             SessionBase session
         )
         {
-            foreach (var layer in session.LayerList)
+            // 奥の Layer から作り直す。手前から作り直すと、手前のビューが、まだ無い奥のビューに頼ることになる
+            // 経緯: session-screen-layer / テスト: Unload_and_restore_follow_layer_order
+            for (var i = 0; i < session.LayerList.Count; i++)
             {
-                var screen = layer.CurrentScreen;
+                var screen = session.LayerList[i].CurrentScreen;
                 if (screen == null || screen.ViewState != ScreenViewState.TemporarilyUnloaded)
                 {
                     continue;
@@ -374,7 +388,8 @@ namespace Lilja.ScreenManagement
                 }
                 foreach (var root in roots)
                 {
-                    // 元から非アクティブだった物には触らない
+                    // 元から非アクティブだった物には触らない。全部を止めて全部を戻すと、利用者が隠していた物まで出てくる
+                    // 経緯: session-screen-layer / テスト: Deactivation_keeps_initially_inactive_objects_inactive
                     if (root != null && root.activeSelf)
                     {
                         root.SetActive(false);

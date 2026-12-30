@@ -107,6 +107,40 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
+        public IEnumerator Too_many_canvases_fails_show_without_view_hooks() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                // 1つのビューに置ける数を超える Canvas を持つビュー
+                var crowded = new ProbeScreen("Crowded", log, new CanvasViewHandle(51));
+                Exception caught = null;
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var layer = session.NewLayer();
+                        try
+                        {
+                            await layer.ShowAsync(crowded, "c");
+                        }
+                        catch (Exception exception)
+                        {
+                            caught = exception;
+                        }
+                        Assert.IsNull(layer.Current);
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+
+                Assert.IsInstanceOf<ScreenOperationException>(caught, "描画の順を付けられないビューは、出せない");
+                Assert.IsTrue(crowded.IsDisposedProbe);
+                Assert.IsFalse(log.Contains("Crowded:ViewLoaded"), "読み込んだ直後の通知は、届いていない");
+                Assert.IsFalse(log.Contains("Crowded:ViewUnload"), "届いていない通知の、対になる通知は届かない");
+            });
+
+        [UnityTest]
         public IEnumerator Failure_in_batch_discards_all_screens_of_the_batch() =>
             UniTask.ToCoroutine(async () =>
             {
@@ -213,6 +247,69 @@ namespace Lilja.ScreenManagement.Tests
                 release.TrySetResult();
                 Assert.AreEqual("end", await TestAsync.Result(task, "結果"), "下の Session は、最後まで動ける");
                 Assert.IsTrue(a.IsDisposedProbe);
+            });
+
+        [UnityTest]
+        public IEnumerator Load_failure_of_screen_called_alone_restores_lower_views() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                // 下を降ろす Screen が、自分のビューを読み込めない
+                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                upper.Handle.LoadException = new InvalidOperationException("load failed");
+                var release = new UniTaskCompletionSource();
+                var task = Run(
+                    context,
+                    async (session, cancellationToken) =>
+                    {
+                        await session.NewLayer().ShowAsync(a, "a");
+                        await release.Task.AttachExternalCancellation(cancellationToken);
+                    }
+                );
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+
+                var exception = await TestAsync.Settle(upper.CallAsync(a, "u"), "上の呼び出し");
+
+                Assert.AreEqual("load failed", exception?.Message, "原因が、そのまま届く");
+                Assert.AreEqual(1, context.Sessions.Count, "開けなかった Session は、積まれたままにならない");
+                Assert.AreEqual(1, a.Handle.UnloadCount, "下のビューは、いったん降ろされた");
+                Assert.IsTrue(a.IsViewLoaded, "下のビューは復元される");
+                Assert.IsTrue(log.Contains("A:Enter(Resumed,reloaded)"), "呼んだ側は再開する");
+
+                release.TrySetResult();
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Screen_closed_while_unloaded_gets_view_unload_only_once() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var a = new ProbeScreen("A", log);
+                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                using var cancellation = new CancellationTokenSource();
+                var session = new ScriptSession(
+                    async (s, _, cancellationToken) =>
+                    {
+                        await s.NewLayer().ShowAsync(a, "a");
+                        return await upper.CallAsync(s, "u", cancellationToken);
+                    }
+                );
+                var task = session.CallAsync(context, "l", cancellation.Token);
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+                Assert.AreEqual(1, log.CountOf("A:ViewUnload"), "下のビューは降ろされている");
+
+                // 下のビューが降ろされたまま、まとめて閉じる
+                cancellation.Cancel();
+                await TestAsync.Settle(task, "終了");
+
+                Assert.AreEqual(0, context.Sessions.Count);
+                Assert.IsTrue(a.IsDisposedProbe);
+                Assert.AreEqual(1, log.CountOf("A:ViewUnload"), "降ろす直前の通知は、重ねて届かない");
+                Assert.AreEqual(log.CountOf("A:ViewLoaded"), log.CountOf("A:ViewUnload"), "読み込んだ直後と、降ろす直前の通知は、対で届く");
             });
 
         [UnityTest]

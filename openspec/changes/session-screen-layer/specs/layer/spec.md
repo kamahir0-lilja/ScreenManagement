@@ -72,6 +72,12 @@ Screen は結果を返せ、Screen を出した側は、その結果を待てな
 - **THEN** 結果が Session に届く。Screen は閉じて破棄され、Layer は空く
 - **検証**: 自動 Layer_call_returns_screen_result_and_disposes_screen
 
+#### Scenario: Screen が、フックの中で結果を返す
+
+- **WHEN** 結果を待たれている Screen が、上の Session が閉じて戻ったときの入場のフックの中で、結果を返す
+- **THEN** 待っていた側の続きは、その操作が終わってから走る。続きの中で、すぐ次の Screen を出せる
+- **検証**: 自動 Result_set_inside_hook_resumes_waiter_after_operation
+
 #### Scenario: Screen が失敗として終わる
 
 - **WHEN** 結果を待たれている Screen が、失敗として終わる
@@ -123,6 +129,12 @@ Screen を出す途中（ビューの読み込み、入場）で失敗したら�
 - **WHEN** ビューを読み込めない Screen を出す
 - **THEN** 原因がそのまま届き、Screen は破棄され、Layer には残らない。読み込んだ直後の通知が届いていないので、降ろす直前の通知も届かない。その Layer には、続けて別の Screen を出せる
 - **検証**: 自動 View_load_failure_fails_show_and_disposes_screen
+
+#### Scenario: 描画の順を付けられないビュー
+
+- **WHEN** 1つのビューに置ける数（50）を超える Canvas を持つビューの Screen を出す
+- **THEN** 例外になり、Screen は破棄される。読み込んだ直後の通知が届いていないので、降ろす直前の通知も届かない
+- **検証**: 自動 Too_many_canvases_fails_show_without_view_hooks
 
 #### Scenario: 入場が失敗する
 

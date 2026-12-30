@@ -75,6 +75,7 @@ namespace Lilja.ScreenManagement
                     context.Stack.Remove(session);
                     session.State = SessionState.Closed;
                     session.CancelLifetime();
+                    session.DetachLifetime();
                     await RunSafelyAsync(() => ReconcileAsync(context), "下のビューの復元");
                     if (lower != null && context.Top == lower)
                     {
@@ -90,7 +91,8 @@ namespace Lilja.ScreenManagement
             ExceptionDispatchInfo error = null;
             try
             {
-                // 利用者のコードがトークンを見ていなくても、閉じられたら待つのをやめる
+                // 利用者のコードがトークンを見ていなくても、閉じられたら待つのをやめる。外すと、キャンセルしても閉じない
+                // 経緯: session-screen-layer / テスト: Cancel_closes_session_even_if_its_code_ignores_the_token
                 result = await session
                     .InvokeRunAsync(args, session.LifetimeToken)
                     .AttachExternalCancellation(session.LifetimeToken);
@@ -133,7 +135,9 @@ namespace Lilja.ScreenManagement
         {
             session.State = SessionState.Closing;
 
-            // 上に Session が残っている間は、閉じない。別の操作の途中も待つ
+            // 上に Session が残っている間は、閉じない。別の操作の途中も待つ。
+            // 先に閉じると、上の Session が、破棄された Screen の結果を待ち続けることになる
+            // 経緯: session-screen-layer / テスト: Covered_session_finishes_after_upper_closes
             while (context.Top != session || context.IsOperating)
             {
                 await UniTask.Yield();
@@ -143,7 +147,9 @@ namespace Lilja.ScreenManagement
             {
                 session.CancelLifetime();
 
-                // 中の Screen に、手前の Layer から退場を届ける。それから覆い、覆っている間に破棄する
+                // 中の Screen に、手前の Layer から退場を届ける。それから覆い、覆っている間に破棄する。
+                // 退場を破棄の手続きに任せると、覆った後に届くので、退場の演出が見えなくなる
+                // 経緯: session-screen-layer / テスト: Cover_is_lifted_after_show_batch
                 for (var i = session.LayerList.Count - 1; i >= 0; i--)
                 {
                     await ExitScreenAsync(session.LayerList[i].CurrentScreen);
@@ -167,6 +173,7 @@ namespace Lilja.ScreenManagement
 
                 context.Stack.Remove(session);
                 session.State = SessionState.Closed;
+                session.DetachLifetime();
 
                 await RunSafelyAsync(() => ReconcileAsync(context), "下のビューの復元");
 
@@ -175,18 +182,20 @@ namespace Lilja.ScreenManagement
                 {
                     await UncoverSafelyAsync(context);
                 }
+                // 下の Session も閉じている途中なら、再開させない。再開させると、すぐ閉じる Screen に入場が届く
+                // 経緯: session-screen-layer / テスト: Canceling_lower_session_closes_upper_sessions_first
                 else if (top.State == SessionState.Running)
                 {
                     await ResumeAsync(top);
 
                     // 次に見せる物があるときだけ、覆いを外す。
-                    // ビューを出していない Session が先頭の間は、覆ったままにする
+                    // ビューを出していない Session が先頭の間は、覆ったままにする。外すと、次を呼ぶまでの間、何も無い画面が見える
+                    // 経緯: session-screen-layer / テスト: Cover_stays_while_top_session_shows_nothing
                     if (HasVisibleView(top))
                     {
                         await UncoverSafelyAsync(context);
                     }
                 }
-                // 下の Session も閉じている途中なら、再開させず、覆ったままにする
             }
         }
 
@@ -211,6 +220,8 @@ namespace Lilja.ScreenManagement
                     );
             }
 
+            // 覆われている間は、顔ぶれを変えさせない。緩めると、上の Session を呼んで待っている Screen が、待っている間に破棄されうる
+            // 経緯: session-screen-layer / テスト: Covered_session_rejects_operations
             if (!session.IsTop)
             {
                 throw new ScreenOperationException(
@@ -274,7 +285,9 @@ namespace Lilja.ScreenManagement
                 var opened = new List<ScreenBase>(assignments.Length);
                 try
                 {
-                    // 渡された順に、初期化して、ビューを読み込む
+                    // 渡された順に、初期化して、ビューを読み込む。入場は、ここではまだ届けない。
+                    // 読み込みと入場を1つのループにまとめると、ほかの Layer のビューが無いうちに入場が届く
+                    // 経緯: session-screen-layer / テスト: Cover_is_lifted_after_show_batch
                     foreach (var assignment in assignments)
                     {
                         var screen = assignment.Screen;

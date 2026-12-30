@@ -81,14 +81,14 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         /// <summary>
-        /// 同じ名前のシーンが既にロードされていても、画面は自分がロードしたシーンを掴み、
+        /// 同じ名前のシーンが既にロードされていても、Screen は自分がロードしたシーンを掴み、
         /// 閉じるときも自分のシーンだけをアンロードする。
         /// </summary>
         [UnityTest]
         public IEnumerator Scene_screen_owns_the_scene_it_loaded_even_if_same_name_is_loaded() =>
             UniTask.ToCoroutine(async () =>
             {
-                var context = GameScreenContext.CreateRoot(ITransition.None);
+                var context = SessionContext.Create();
 
                 // 先に、同じシーンを別途ロードしておく
                 await SceneManager.LoadSceneAsync(SceneName, LoadSceneMode.Additive);
@@ -121,7 +121,7 @@ namespace Lilja.ScreenManagement.Tests
         public IEnumerator Canceling_during_scene_load_does_not_leave_the_scene_loaded() =>
             UniTask.ToCoroutine(async () =>
             {
-                var context = GameScreenContext.CreateRoot(ITransition.None);
+                var context = SessionContext.Create();
                 using var cancellation = new CancellationTokenSource();
 
                 var screen = new SceneScreen();
@@ -136,7 +136,7 @@ namespace Lilja.ScreenManagement.Tests
                 await UniTask.Delay(TimeSpan.FromSeconds(0.5), DelayType.Realtime);
 
                 Assert.AreEqual(0, CountLoadedTestScenes(), "キャンセルしたロードのシーンが残っている");
-                Assert.AreEqual(0, context.ActiveScreens.Count);
+                Assert.AreEqual(0, context.Sessions.Count);
                 Assert.IsFalse(screen.Entered);
             });
 
@@ -155,9 +155,9 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary>
-        /// SceneViewHandle を使う画面。
+        /// SceneViewHandle を使う Screen。
         /// </summary>
-        private sealed class SceneScreen : AwaitableGameScreen<string, string>
+        private sealed class SceneScreen : Screen<string, string>
         {
             public bool Entered { get; private set; }
 
@@ -168,11 +168,10 @@ namespace Lilja.ScreenManagement.Tests
                 Complete(result);
             }
 
-            protected override IViewHandle ViewHandle =>
-                new SceneViewHandle(SceneName, unloadsAncestors: false);
+            protected override IViewHandle ViewHandle => new SceneViewHandle(SceneName);
 
             protected override UniTask EnterAsync(
-                EnterContext context,
+                ScreenEnterContext context,
                 CancellationToken cancellationToken
             )
             {

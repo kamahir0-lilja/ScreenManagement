@@ -9,12 +9,12 @@ using UnityEngine.TestTools;
 namespace Lilja.ScreenManagement.Tests
 {
     /// <summary>
-    /// 同梱のビューハンドル（Prefab）を通した動作のテスト。
+    /// 同梱のビューハンドル（プレハブ）を通した動作のテスト。
     /// </summary>
     public sealed class ViewHandleTests : ScreenManagementTestBase
     {
         /// <summary>
-        /// 先読みしてから開いた画面でも、プレハブのロードと解放の回数が1回ずつで釣り合う。
+        /// Screen を出すと、先読みしてから読み込む。それでも、プレハブのロードと解放の回数が1回ずつで釣り合う。
         /// </summary>
         [UnityTest]
         public IEnumerator PrefabViewHandle_loads_and_unloads_prefab_once_per_screen() =>
@@ -25,11 +25,8 @@ namespace Lilja.ScreenManagement.Tests
                 try
                 {
                     var provider = new CountingPrefabProvider(template);
-                    var context = GameScreenContext.CreateRoot(ITransition.None, provider);
+                    var context = SessionContext.Create(null, provider);
                     var screen = new PrefabScreen();
-
-                    await TestAsync.Done(screen.PreloadViewAsync(context), "先読み");
-                    Assert.AreEqual(1, provider.LoadCount);
 
                     var task = screen.CallAsync(context, "x");
                     await TestAsync.Until(() => screen.Entered, "入場");
@@ -38,7 +35,7 @@ namespace Lilja.ScreenManagement.Tests
                     screen.Finish("result");
                     await TestAsync.Result(task, "結果");
 
-                    Assert.AreEqual(1, provider.LoadCount, "同じ画面がプレハブを2回ロードした");
+                    Assert.AreEqual(1, provider.LoadCount, "同じ Screen がプレハブを2回ロードした");
                     Assert.AreEqual(
                         provider.LoadCount,
                         provider.UnloadCount,
@@ -52,9 +49,9 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         /// <summary>
-        /// PrefabViewHandle を使う画面。
+        /// PrefabViewHandle を使う Screen。
         /// </summary>
-        private sealed class PrefabScreen : AwaitableGameScreen<string, string>
+        private sealed class PrefabScreen : Screen<string, string>
         {
             public bool Entered { get; private set; }
 
@@ -68,7 +65,7 @@ namespace Lilja.ScreenManagement.Tests
             protected override IViewHandle ViewHandle => new PrefabViewHandle("Tests/PrefabScreen");
 
             protected override UniTask EnterAsync(
-                EnterContext context,
+                ScreenEnterContext context,
                 CancellationToken cancellationToken
             )
             {

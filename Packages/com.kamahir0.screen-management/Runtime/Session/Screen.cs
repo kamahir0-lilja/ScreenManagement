@@ -179,6 +179,8 @@ namespace Lilja.ScreenManagement
 
         internal void InvokeOnViewUnload()
         {
+            // 読み込んだ直後の通知を届けていなければ、降ろす直前の通知も届けない。2つは必ず対で届ける
+            // 経緯: session-screen-layer / テスト: Too_many_canvases_fails_show_without_view_hooks
             if (!IsViewLoadedNotified)
             {
                 return;
@@ -229,7 +231,9 @@ namespace Lilja.ScreenManagement
                 SessionProcedures.Log($"{GetType().Name} の破棄", exception);
             }
 
-            // 破棄した後に寿命のトークンを取られても、キャンセル済みを返せるように、元は捨てずに残す
+            // 破棄した後に寿命のトークンを取られても、キャンセル済みを返せるように、元は捨てずに残す。
+            // 元まで破棄すると、破棄した後にトークンを取ったときに例外になる
+            // 経緯: session-screen-layer / テスト: View_token_is_canceled_when_view_is_unloaded
             _lifetime ??= new CancellationTokenSource();
             _lifetime.Cancel();
         }
@@ -308,7 +312,16 @@ namespace Lilja.ScreenManagement
                 cancellationToken,
                 LifetimeToken
             );
-            return await _completion.Task.AttachExternalCancellation(linked.Token);
+            var result = await _completion.Task.AttachExternalCancellation(linked.Token);
+
+            // 結果が、操作の途中（フックの中など）で出たときは、操作が終わるまで待ってから続きを走らせる。
+            // 待たないと、待っていた側の続きが操作の途中に走り、次の操作が「別の操作の途中」として拒まれる
+            // 経緯: session-screen-layer / テスト: Result_set_inside_hook_resumes_waiter_after_operation
+            while (Context != null && Context.IsOperating)
+            {
+                await UniTask.Yield();
+            }
+            return result;
         }
 
         /// <summary>

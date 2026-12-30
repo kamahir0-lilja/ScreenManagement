@@ -72,6 +72,12 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 - **THEN** 下のビューは止まるが、破棄はされない。閉じると、同じビューが動き出す
 - **検証**: 自動 Below_is_deactivated_by_default
 
+#### Scenario: 元から止めてあった物があるビューを、止めて戻す
+
+- **WHEN** 利用者が最初から止めてある物を含むビューが、上に Session を呼ばれて止まり、戻る
+- **THEN** 基盤が止めた物だけが動き出す。元から止めてあった物は、止まったまま
+- **検証**: 自動 Deactivation_keeps_initially_inactive_objects_inactive
+
 #### Scenario: そのまま動かす、を選ぶ
 
 - **WHEN** 下をそのまま動かす、と選んだ Session を呼ぶ
@@ -86,13 +92,19 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 
 ### Requirement: 降ろす順と、作り直す順が決まっている
 
-下のビューを降ろすときは、手前の Layer の Screen から順に降ろさなければならない（MUST）。作り直すときは、奥の Layer の Screen から順に作り直し、全部のビューが揃ってから再開を届けなければならない（MUST）。（要件: C5）
+下のビューを降ろすときは、上の Session から、その中では手前の Layer の Screen から順に降ろさなければならない（MUST）。作り直すときは、下の Session から、その中では奥の Layer の Screen から順に作り直し、全部のビューが揃ってから再開を届けなければならない（MUST）。（要件: C5）
 
 #### Scenario: 2つの Layer に Screen を出した Session の上に、下を降ろす Session を呼ぶ
 
 - **WHEN** 2つの Layer に Screen を出した Session の上に、下を降ろす Session を呼び、それが閉じる
 - **THEN** 降ろすのは手前の Layer から、作り直すのは奥の Layer から行われる。再開は、2つとも作り直した後に届く
 - **検証**: 自動 Unload_and_restore_follow_layer_order
+
+#### Scenario: ビューが残っている2つの Session の上に、下を降ろす Session を呼ぶ
+
+- **WHEN** 下をそのまま動かす Session を重ねて2つの Session のビューが残っている状態で、その上に下を降ろす Session を呼び、それが閉じる
+- **THEN** 降ろすのは上の Session から、作り直すのは下の Session から行われる
+- **検証**: 自動 Sessions_are_unloaded_from_top_and_restored_from_bottom
 
 ### Requirement: 覆われている Session は操作できない
 
@@ -119,6 +131,18 @@ Session を呼ぶときに渡したトークンをキャンセルすると、そ
 - **WHEN** Screen を出して上に Session を呼んでいる Session の、トークンをキャンセルする
 - **THEN** 上の Session が先に閉じ、次に下の Session が閉じる。待っていた側には、キャンセルが届く
 - **検証**: 自動 Canceling_lower_session_closes_upper_sessions_first
+
+#### Scenario: 中身がトークンを見ていない Session をキャンセルする
+
+- **WHEN** 渡されたトークンを見ずに待ち続けている Session の、トークンをキャンセルする
+- **THEN** Session は閉じ、Screen は破棄され、待っていた側にキャンセルが届く
+- **検証**: 自動 Cancel_closes_session_even_if_its_code_ignores_the_token
+
+#### Scenario: 下のビューが降ろされたまま、まとめて閉じる
+
+- **WHEN** 上に下を降ろす Session を呼んでいる Session の、トークンをキャンセルする
+- **THEN** 下のビューは、作り直されずに閉じる。降ろす直前の通知は重ねて届かず、読み込んだ直後の通知と同じ回数になる
+- **検証**: 自動 Screen_closed_while_unloaded_gets_view_unload_only_once
 
 #### Scenario: キャンセル済みのトークンで呼ぶ
 
@@ -151,6 +175,12 @@ Session の中身が例外で終わったら、その Session を閉じ、降ろ
 - **WHEN** 下を降ろす Session が、Screen を出した後に例外を投げる
 - **THEN** その Session の Screen は破棄され、下のビューは作り直され、呼んだ側は再開する。例外は、呼んだ側で受け取れる
 - **検証**: 自動 Exception_in_run_closes_session_and_restores_below
+
+#### Scenario: 下を降ろす Screen が、自分のビューを読み込めない
+
+- **WHEN** 下を降ろす Screen を単独で呼び、そのビューを読み込めない
+- **THEN** 原因がそのまま届く。開けなかった Session は積まれたままにならず、いったん降ろした下のビューは作り直され、呼んだ側は再開する
+- **検証**: 自動 Load_failure_of_screen_called_alone_restores_lower_views
 
 ### Requirement: 閉じる途中の例外は、記録して続ける
 

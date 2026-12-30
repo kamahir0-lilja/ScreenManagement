@@ -20,15 +20,12 @@ namespace Lilja.ScreenManagement
         /// 新しい <see cref="SceneViewHandle"/> インスタンスを初期化します。
         /// </summary>
         /// <param name="sceneName">ロード対象のシーンアセット名</param>
-        /// <param name="unloadsAncestors">このビューロード時に先祖画面のアンロードを要求するか</param>
-        public SceneViewHandle(string sceneName, bool unloadsAncestors = true)
+        public SceneViewHandle(string sceneName)
         {
             _specifiedSceneName = sceneName;
-            _unloadsAncestors = unloadsAncestors;
         }
 
         private readonly string _specifiedSceneName;
-        private readonly bool _unloadsAncestors;
         private string _resolvedSceneName;
         private Scene _loadedScene;
         private ISceneLoader _cachedLoader;
@@ -59,12 +56,6 @@ namespace Lilja.ScreenManagement
 
         /// <inheritdoc />
         public bool IsLoaded => _loadedScene.IsValid() && _loadedScene.isLoaded;
-
-        /// <inheritdoc />
-        public bool IsUnloadedTemporarily { get; set; }
-
-        /// <inheritdoc />
-        public bool UnloadsAncestors => _unloadsAncestors;
 
         /// <inheritdoc />
         public void Initialize(Type ownerType)

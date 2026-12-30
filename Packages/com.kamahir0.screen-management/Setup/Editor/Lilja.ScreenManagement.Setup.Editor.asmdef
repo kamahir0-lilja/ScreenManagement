@@ -16,16 +16,6 @@
       "name": "com.cysharp.unitask",
       "expression": "",
       "define": "LILJA_DEPENDENCY_UNITASK_PRESENT"
-    },
-    {
-      "name": "com.cysharp.r3",
-      "expression": "",
-      "define": "LILJA_DEPENDENCY_R3_PRESENT"
-    },
-    {
-      "name": "org.nuget.r3",
-      "expression": "",
-      "define": "LILJA_DEPENDENCY_R3_PRESENT"
     }
   ],
   "noEngineReferences": false

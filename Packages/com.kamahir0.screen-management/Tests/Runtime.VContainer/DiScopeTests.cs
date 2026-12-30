@@ -56,10 +56,6 @@ namespace Lilja.ScreenManagement.Tests
 
             public bool IsLoaded => _root != null;
 
-            public bool IsUnloadedTemporarily { get; set; }
-
-            public bool UnloadsAncestors => false;
-
             public void Initialize(Type ownerType) { }
 
             public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)

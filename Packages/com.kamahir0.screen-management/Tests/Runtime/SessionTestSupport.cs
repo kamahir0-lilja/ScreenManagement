@@ -245,10 +245,6 @@ namespace Lilja.ScreenManagement.Tests
 
         public bool IsLoaded => _root != null;
 
-        public bool IsUnloadedTemporarily { get; set; }
-
-        public bool UnloadsAncestors => false;
-
         public void Initialize(Type ownerType) { }
 
         public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
@@ -304,6 +300,52 @@ namespace Lilja.ScreenManagement.Tests
         private readonly int _canvasCount;
         private readonly List<Canvas> _canvases = new();
         private GameObject _root;
+        private GameObject[] _rootObjects = Array.Empty<GameObject>();
+    }
+
+    /// <summary>
+    /// ルートを2つ持つビューを作るハンドル。片方は、最初から非アクティブにしてある。
+    /// </summary>
+    public sealed class TwoRootViewHandle : IViewHandle
+    {
+        public GameObject Main { get; private set; }
+
+        public GameObject Hidden { get; private set; }
+
+        public GameObject[] RootObjects => _rootObjects;
+
+        public bool IsLoaded => Main != null;
+
+        public void Initialize(Type ownerType) { }
+
+        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
+        {
+            return UniTask.CompletedTask;
+        }
+
+        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
+        {
+            Main = new GameObject("Main");
+            Main.AddComponent<TestView>();
+            Hidden = new GameObject("Hidden");
+            Hidden.SetActive(false);
+            _rootObjects = new[] { Main, Hidden };
+            return UniTask.CompletedTask;
+        }
+
+        public UniTask UnloadAsync(CancellationToken cancellationToken)
+        {
+            if (Main != null)
+            {
+                UnityEngine.Object.Destroy(Main);
+                UnityEngine.Object.Destroy(Hidden);
+                Main = null;
+                Hidden = null;
+            }
+            _rootObjects = Array.Empty<GameObject>();
+            return UniTask.CompletedTask;
+        }
+
         private GameObject[] _rootObjects = Array.Empty<GameObject>();
     }
 
