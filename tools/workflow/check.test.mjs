@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { breakStamp, checkCommit, checkCommits, checkTree, fingerprint, listedTests, testBody, toReport } from "./check.mjs";
+import { breakStamp, checkCommit, checkCommits, checkTree, fingerprint, formerBreakStamp, listedTests, testBody, toReport } from "./check.mjs";
 
 const CONFIG = {
   requirements: "REQUIREMENTS.md",
@@ -393,6 +393,18 @@ test("壊して落ちるのを見たテストだけを、守られていると�
   assert.match(pending(), /まだ見ていない/);
 });
 
+test("整形し直しただけなら、壊して確かめた印はそのまま使える", () => {
+  const entry = { file: "src/a.rs", from: "send(a, b)", to: "send(a)", test: "fires_once" };
+  write("openspec/changes/x/proposal.md", PROPOSAL);
+  write("src/a.rs", "// 経緯: x / テスト: fires_once\n");
+  write("openspec/changes/x/breaks.json", JSON.stringify([{ ...entry, confirmed: breakStamp(entry, "fn fires_once() { press(1, 2); }") }]));
+  write("tests/a.rs", "fn fires_once() {\n    press(\n        1,\n        2);\n}\n");
+  assert.deepEqual(checkTree(root), CLEAN);
+  // 空白のほかが変われば、見直しになる。
+  write("tests/a.rs", "fn fires_once() { press(1, 3); }\n");
+  assert.match(checkTree(root).pending.join("\n"), /まだ見ていない/);
+});
+
 test("前提を確かめる前に、作り始めない", () => {
   write("openspec/changes/x/proposal.md", unconfirmed);
   commitBase();
@@ -465,8 +477,8 @@ test("壊して確かめた印は、ほかのファイルの中身では変わ�
   write("tests/b.rs", "use y;\nfn other() {}\n");
   write("src/send.rs", withTests("holds", "more"));
   assert.deepEqual(checkTree(root), CLEAN);
-  // 前の版の印は、次のファイルの先頭までを含めていた。当時のままなら認める。
-  confirm("fn fires_once() {}\n\nuse y;");
+  // 前の版の印は、空白も数えていた。しまった変更記録は書き換えないので、当時のままなら認める。
+  write(`${old}/breaks.json`, JSON.stringify([{ ...entry, confirmed: formerBreakStamp(entry, "fn fires_once() {}") }]));
   assert.deepEqual(checkTree(root), CLEAN);
   write("tests/a.rs", "fn fires_once() { return; }\n");
   onlyProblem(/fires_once が落ちるのをまだ見ていない/);

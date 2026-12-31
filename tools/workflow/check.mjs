@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, extname, join, relative, sep } from "node:path";
+import { delimiter, extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const REQUIRED_SECTIONS = ["お願いの原文", "解釈", "判断", "仮決め", "壊してはいけないこと"];
@@ -213,19 +213,25 @@ export function listedTests(text, exists) {
   return names.filter(Boolean);
 }
 
-/** 壊し方かテストの中身が、後から変わったら合わなくなる印。 */
+/** 空白、字下げ、改行を除いた形。整形し直しただけの違いを、違いとみなさないために使う。 */
+export const withoutSpaces = (text) => text?.replace(/\s+/g, "");
+
+const stamp = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 12);
+
+/** 壊し方かテストの中身が、後から変わったら合わなくなる印。整形し直しただけでは変わらない。 */
 export const breakStamp = ({ file, from, to, test }, body) =>
-  createHash("sha256").update(JSON.stringify([file, from, to, test, body])).digest("hex").slice(0, 12);
+  stamp(file, withoutSpaces(from), withoutSpaces(to), test, withoutSpaces(body));
+
+/** 前の版の印。空白の違いも、違いとみなしていた。 */
+export const formerBreakStamp = ({ file, from, to, test }, body) => stamp(file, from, to, test, body);
 
 /**
  * 壊して落ちるのを確かめた印として認めるもの。1つ目が今の印で、テストの中身を、そのテストがあるファイルの中だけで切り出す。
- * 2つ目は前の版の印。テストの置き場所の全ファイルをつないでから切り出していたので、ファイルの最後のテストには、
- * 次のファイルの先頭までが入っていた。しまった変更記録は書き換えないので、当時のままなら今も認める。
+ * 2つ目は前の版の印。しまった変更記録は書き換えないので、中身が当時のままなら今も認める。
  */
 export function breakStamper(config, tests) {
-  const former = joinTests(tests.filter(([path]) => isTestPath(config, path)));
   const inOwnFile = (name) => tests.map(([, source]) => testBody(config, source, name)).find((body) => body !== undefined);
-  return (entry) => [breakStamp(entry, inOwnFile(entry.test)), breakStamp(entry, testBody(config, former, entry.test))];
+  return (entry) => [breakStamp, formerBreakStamp].map((compute) => compute(entry, inOwnFile(entry.test)));
 }
 
 export const readBreaks = (root, dir) => readJson(root, `${dir}/breaks.json`, "[]");
@@ -241,6 +247,13 @@ export function fingerprint(root, config) {
   }
   return hash.digest("hex");
 }
+
+/** npm run verify が全部通ったときの fingerprint を覚えておく場所。git のフォルダの中に置く。git の外では例外になる。 */
+export const verifiedPath = (root) =>
+  resolve(
+    root,
+    execFileSync("git", ["rev-parse", "--git-path", "workflow-verified"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(),
+  );
 
 /** この決まりができる前にしまった変更記録には、後から足した節がない。新しくしまうときは checkCommit が求める。 */
 const isOldRecord = (dir, proposal) => !isWorking(dir) && section(proposal, ASSUMPTIONS) === undefined;

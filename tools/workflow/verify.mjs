@@ -3,7 +3,7 @@
 // --staged を付けると、前に全部通ったときからテストの結果を左右するファイルが変わっていなければ、テストを省く。
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { fingerprint, loadConfig, toolEnv } from "./check.mjs";
+import { fingerprint, loadConfig, toolEnv, verifiedPath } from "./check.mjs";
 
 /** 始められないときは、読む人が直せるように1行で知らせて終わる。 */
 function need(get, message) {
@@ -17,9 +17,8 @@ function need(get, message) {
 
 const root = process.cwd();
 const config = need(() => loadConfig(root));
-// 前に全部通ったことは、git のフォルダの中に覚える。
 const passedPath = need(
-  () => execFileSync("git", ["rev-parse", "--git-path", "workflow-verified"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(),
+  () => verifiedPath(root),
   "git リポジトリの中で動かす。git の外では、workflow.config.json の verify にあるコマンドを直接動かす",
 );
 const before = fingerprint(root, config);

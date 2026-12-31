@@ -7,7 +7,21 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, sep } from "node:path";
-import { breakStamper, changeRecords, isWorking, loadConfig, main, readBreaks, readTests, testBody, toolEnv, walk } from "./check.mjs";
+import {
+  breakStamper,
+  changeRecords,
+  fingerprint,
+  isWorking,
+  loadConfig,
+  main,
+  readBreaks,
+  readTests,
+  testBody,
+  toolEnv,
+  verifiedPath,
+  walk,
+  withoutSpaces,
+} from "./check.mjs";
 
 /** 写しの場所。前回のビルド結果が使えるように、いつも同じにする。 */
 export const copyPath = (root) =>
@@ -70,8 +84,19 @@ function link(root, copy, name) {
   }
 }
 
+/** 今のコードのまま npm run verify が全部通っているか。通っていれば、壊す前のテストは、もう一度動かさなくてよい。 */
+function isVerified(root, config) {
+  try {
+    return readFileSync(verifiedPath(root), "utf8") === fingerprint(root, config);
+  } catch {
+    return false; // git の外か、まだ一度も通っていない
+  }
+}
+
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /** 試した結果。落ちるのを見られなかった理由を返し、見られたら undefined。 */
-function tryBreak(copy, config, tests, { file, from, to, test }) {
+function tryBreak(copy, config, tests, verified, { file, from, to, test }) {
   // 引用符の中に書くか外に書くかで意味が変わる記号は、どう書かれていても安全な入れ方がない。
   if (/['"\\$`]/.test(test)) return "テストの名前に、「'」「\"」「`」「$」「\\」のどれかがある。動かし方の中で別の意味になるので、名前から外す";
   const at = tests.find(([, source]) => testBody(config, source, test) !== undefined)?.[0];
@@ -82,19 +107,21 @@ function tryBreak(copy, config, tests, { file, from, to, test }) {
   const path = join(copy, file);
   if (!existsSync(path) || !isInside(realpathSync(copy), realpathSync(path))) return `${file} が写しの中にない`;
   const original = readFileSync(path, "utf8");
-  const count = original.split(from).length - 1;
+  // 整形で空白や改行の入り方が変わっても、同じ場所が見つかるようにする。
+  const place = new RegExp([...withoutSpaces(from)].map(escaped).join("\\s*"), "g");
+  const count = [...original.matchAll(place)].length;
   if (count !== 1) return `「from」が ${file} に ${count} か所ある。1か所に決まるように書く`;
 
   // 動かし方も落ちたときの表示も、名前を正規表現として読む。「.」や「(」が、その文字そのものに合うようにする。
-  const literal = test.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const literal = escaped(test);
   const fill = (text) => text.replaceAll("{test}", () => literal);
   const run = () => {
     const { status, stdout, stderr } = spawnSync(fill(runner.run), { cwd: copy, env: toolEnv(copy), shell: true, encoding: "utf8" });
     return { status, output: `${stdout}${stderr}` };
   };
-  const intact = run();
-  if (intact.status !== 0) return `壊す前から通らない\n${intact.output}`;
-  writeFileSync(path, original.replace(from, () => to));
+  const intact = verified ? undefined : run();
+  if (intact && intact.status !== 0) return `壊す前から通らない\n${intact.output}`;
+  writeFileSync(path, original.replace(place, () => to));
   const broken = run();
   writeFileSync(path, original);
   if (broken.status === 0) return "壊してもテストが通った。テストが動作を守れていないか、そのテストが動いていない";
@@ -132,9 +159,10 @@ export function proveBreaks(root, only, log = console.log) {
   try {
     mkdirSync(copyPath(root), { recursive: true });
     const copy = copyTree(root, config);
+    const verified = isVerified(root, config);
     let failures = 0;
     for (const { dir, entry } of rest) {
-      const reason = tryBreak(copy, config, tests, entry);
+      const reason = tryBreak(copy, config, tests, verified, entry);
       if (reason) {
         failures += 1;
         log(`✗ ${entry.test}（${entry.file}）: ${reason}`);
