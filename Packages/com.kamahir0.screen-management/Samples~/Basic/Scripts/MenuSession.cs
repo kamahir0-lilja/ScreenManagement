@@ -5,7 +5,7 @@ using Lilja.ScreenManagement;
 
 namespace BasicSample
 {
-    // Layer を3枚重ねる画面。「タイトルへ」に「はい」と答えると閉じる
+    // Layer を3枚重ねる画面。「Return to Title」に「Yes」と答えると閉じる
     public sealed class MenuSession : Session<ValueTuple>
     {
         protected override async UniTask RunAsync(
@@ -21,7 +21,7 @@ namespace BasicSample
             // 2つの Layer に、まとめて出す
             var top = new MenuTopScreen();
             var headerScreen = new MenuHeaderScreen();
-            await ShowAsync(content.With(top), header.With(headerScreen, "メニュー"));
+            await ShowAsync(content.With(top), header.With(headerScreen, "Menu"));
 
             while (true)
             {
@@ -31,7 +31,7 @@ namespace BasicSample
                         // content だけを入れ替える。ヘッダーは出たまま
                         var character = new CharacterScreen();
                         await ShowAsync(content, character);
-                        headerScreen.SetTitle("キャラクター");
+                        headerScreen.SetTitle("Character");
                         await character.WaitForResultAsync(cancellationToken);
                         break;
 
@@ -40,7 +40,7 @@ namespace BasicSample
                         var quits = await ShowAndWaitAsync(
                             popup,
                             new ConfirmScreen(),
-                            "タイトルへ戻りますか？",
+                            "Return to the title screen?",
                             cancellationToken
                         );
                         if (quits)
@@ -52,7 +52,7 @@ namespace BasicSample
 
                 top = new MenuTopScreen();
                 await ShowAsync(content, top);
-                headerScreen.SetTitle("メニュー");
+                headerScreen.SetTitle("Menu");
             }
         }
     }

@@ -4,7 +4,7 @@ using Lilja.ScreenManagement;
 
 namespace BasicSample
 {
-    // 「はい」か「いいえ」を答えるポップアップ。奥の Layer への入力は、プレハブに置いた全画面の Image が遮る
+    // 「Yes」か「No」を答えるポップアップ。奥の Layer への入力は、プレハブに置いた全画面の Image が遮る
     public sealed class ConfirmScreen : Screen<string, bool>
     {
         protected override string GetPrefabKey(string question) => "BasicSample/Confirm";

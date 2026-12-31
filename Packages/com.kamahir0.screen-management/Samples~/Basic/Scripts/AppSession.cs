@@ -13,7 +13,7 @@ namespace BasicSample
             CancellationToken cancellationToken
         )
         {
-            await CallAsync(new TitleScreen(), "はじめる", cancellationToken);
+            await CallAsync(new TitleScreen(), "Start", cancellationToken);
             await CallAsync(new MenuSession(), default, cancellationToken);
         }
     }
