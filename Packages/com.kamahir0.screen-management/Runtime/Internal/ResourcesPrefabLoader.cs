@@ -5,8 +5,8 @@ using UnityEngine;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary> Resources から読み込む、既定の読み込み方。個別には解放できない </summary>
-    internal sealed class ResourcesPrefabProvider : IPrefabProvider
+    /// <summary> Resources から読み込む、既定のプレハブのローダー。個別には解放できない </summary>
+    internal sealed class ResourcesPrefabLoader : IPrefabLoader
     {
         public async UniTask<LoadedPrefab> LoadAsync(
             string key,

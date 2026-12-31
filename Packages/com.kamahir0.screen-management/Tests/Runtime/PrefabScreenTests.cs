@@ -263,7 +263,7 @@ namespace Lilja.ScreenManagement.Tests
                     Assert.AreEqual(
                         0,
                         context.Prefabs().UnloadCountOf(key),
-                        "読み込みの途中で手放しても、読み込み口には、まだ解放を頼まない"
+                        "読み込みの途中で手放しても、ローダーには、まだ解放を頼まない"
                     );
 
                     gate.TrySetResult();
@@ -519,12 +519,12 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Provider_without_release_works() =>
+        public IEnumerator Loader_without_release_works() =>
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                // 解放する物を返さない読み込み口（Resources の読み込み口と同じ形）
+                // 解放する物を返さないローダー（Resources のローダーと同じ形）
                 context.Prefabs().ReturnsRelease = false;
                 var key = TestPrefabs.Custom("NoRelease");
                 var first = new ProbeScreen("First", log, key);

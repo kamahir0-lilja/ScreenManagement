@@ -51,9 +51,9 @@ namespace Lilja.ScreenManagement.Tests
                     // 差し替える
                     "ITransition",
                     "ISceneLoader",
-                    "IPrefabProvider",
+                    "IPrefabLoader",
                     "LoadedPrefab",
-                    "AddressablePrefabProvider",
+                    "AddressablePrefabLoader",
                 },
                 names
             );
@@ -94,7 +94,7 @@ namespace Lilja.ScreenManagement.Tests
                 if (
                     type == typeof(SessionRoot)
                     || type.IsInterface
-                    || typeof(IPrefabProvider).IsAssignableFrom(type)
+                    || typeof(IPrefabLoader).IsAssignableFrom(type)
                 )
                 {
                     continue;

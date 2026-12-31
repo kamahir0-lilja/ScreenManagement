@@ -59,6 +59,7 @@ Unity 7（7000.0）以降と、[UniTask](https://github.com/Cysharp/UniTask) 2.5
 | アンロード | シーンとインスタンスを破棄する。最前面に戻るときに再生成する |
 | 再生成 | アンロードした物を新しく作る。前の状態は戻らない |
 | 画面を隠す | フェードなどの演出で、画面の切り替わりを見えなくする |
+| ローダー | プレハブやシーンのアセットを読み込む物。`SessionOptions` で選べる |
 
 Session と Screen は、MonoBehaviour ではなく、普通の C# のクラスとして書きます。
 
@@ -395,7 +396,7 @@ await SessionRoot.RunAsync(new AppSession(), options: options, cancellationToken
 - Layer の Screen の入れ替えでは、演出は使われません。使うときは `ShowAsync(transition, layer.With(...))` と書きます。
 - 演出を使わないと、画面が切り替わる間に、何も無い画面が見えることがあります。
 
-`SessionOptions` では、プレハブとシーンの読み込み方も選べます。Addressables なら `PrefabProvider = new AddressablePrefabProvider()` です。独自の読み込み方は、`IPrefabProvider` と `ISceneLoader` を実装して渡します。
+`SessionOptions` では、プレハブとシーンのローダーも選べます。Addressables なら `PrefabLoader = new AddressablePrefabLoader()` です。独自のローダーは、`IPrefabLoader` と `ISceneLoader` を実装して渡します。
 
 ## DI と一緒に使う
 

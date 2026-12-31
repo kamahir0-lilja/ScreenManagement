@@ -6,10 +6,10 @@ namespace Lilja.ScreenManagement
         /// <summary> 呼ぶときと閉じるときに画面を隠す、既定の演出。null なら隠さない </summary>
         public ITransition Transition { get; set; }
 
-        /// <summary> プレハブの読み込み方。null なら Resources </summary>
-        public IPrefabProvider PrefabProvider { get; set; }
+        /// <summary> プレハブのローダー。null なら Resources </summary>
+        public IPrefabLoader PrefabLoader { get; set; }
 
-        /// <summary> シーンの読み込み方。null なら SceneManager </summary>
+        /// <summary> シーンのローダー。null なら SceneManager </summary>
         public ISceneLoader SceneLoader { get; set; }
     }
 }

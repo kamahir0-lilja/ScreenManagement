@@ -16,11 +16,11 @@ using UnityEditor.AddressableAssets;
 namespace Lilja.ScreenManagement.Tests
 {
     /// <summary>
-    /// Addressables の読み込み口を、本物の Addressables で動かす。
+    /// Addressables のローダーを、本物の Addressables で動かす。
     /// テストの間だけ、プレハブのアセットを作って、Addressables に登録する。
     /// ハンドルが持たれている数は、同じキーを自分でも読み込んでおいて、そのハンドルの参照の数で見る。
     /// </summary>
-    public sealed class AddressablePrefabProviderTests
+    public sealed class AddressablePrefabLoaderTests
         : ScreenManagementTestBase,
             IPrebuildSetup,
             IPostBuildCleanup
@@ -148,9 +148,9 @@ namespace Lilja.ScreenManagement.Tests
                 try
                 {
                     var before = await Count(probe);
-                    var provider = new AddressablePrefabProvider();
+                    var loader = new AddressablePrefabLoader();
 
-                    var load = await provider.LoadAsync(Key, CancellationToken.None);
+                    var load = await loader.LoadAsync(Key, CancellationToken.None);
                     Assert.IsTrue(load.Prefab != null);
                     Assert.IsNotNull(load.Prefab.GetComponent<TestView>());
                     Assert.IsNotNull(load.Release, "解放する物を返す");
@@ -184,14 +184,14 @@ namespace Lilja.ScreenManagement.Tests
                 try
                 {
                     var before = await Count(probe);
-                    var provider = new AddressablePrefabProvider();
+                    var loader = new AddressablePrefabLoader();
 
-                    var first = await provider.LoadAsync(Key, CancellationToken.None);
-                    var second = await provider.LoadAsync(Key, CancellationToken.None);
+                    var first = await loader.LoadAsync(Key, CancellationToken.None);
+                    var second = await loader.LoadAsync(Key, CancellationToken.None);
                     Assert.AreEqual(
                         before + 2,
                         await Count(probe),
-                        "読み込み口は、まとめない。数えるのは Addressables"
+                        "ローダーは、まとめない。数えるのは Addressables"
                     );
 
                     first.Release.Dispose();
@@ -210,11 +210,11 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 await Ready();
-                var provider = new AddressablePrefabProvider();
+                var loader = new AddressablePrefabLoader();
                 using var cancellation = new CancellationTokenSource();
 
                 // まだ誰も読み込んでいない状態で読み込みを始め、終わる前に、待つのをやめる
-                var task = provider.LoadAsync(Key, cancellation.Token);
+                var task = loader.LoadAsync(Key, cancellation.Token);
                 cancellation.Cancel();
                 var caught = await TestAsync.Settle(task, "読み込み");
                 Assert.IsInstanceOf<OperationCanceledException>(caught);
@@ -244,9 +244,9 @@ namespace Lilja.ScreenManagement.Tests
                 LogAssert.ignoreFailingMessages = true;
                 try
                 {
-                    var provider = new AddressablePrefabProvider();
+                    var loader = new AddressablePrefabLoader();
                     var caught = await TestAsync.Settle(
-                        provider.LoadAsync(
+                        loader.LoadAsync(
                             "LiljaScreenManagementTests/NoSuchKey",
                             CancellationToken.None
                         ),
@@ -272,7 +272,7 @@ namespace Lilja.ScreenManagement.Tests
                     var log = new EventLog();
                     var options = new SessionOptions
                     {
-                        PrefabProvider = new AddressablePrefabProvider(),
+                        PrefabLoader = new AddressablePrefabLoader(),
                     };
                     var first = new ProbeScreen("First", log, Key);
                     var second = new ProbeScreen("Second", log, Key);
@@ -305,7 +305,7 @@ namespace Lilja.ScreenManagement.Tests
                     Assert.AreEqual(
                         before + 1,
                         whileShown,
-                        "基盤は、1つのキーにつき、読み込み口のハンドルを1つだけ持つ"
+                        "基盤は、1つのキーにつき、ローダーのハンドルを1つだけ持つ"
                     );
                     Assert.AreEqual(before, afterClose, "最後の1つが閉じたら、解放する");
                 }

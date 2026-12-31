@@ -8,8 +8,8 @@ using UnityEngine.ResourceManagement.AsyncOperations;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary> Addressables からの読み込み方 </summary>
-    public sealed class AddressablePrefabProvider : IPrefabProvider
+    /// <summary> Addressables から読み込む、プレハブのローダー </summary>
+    public sealed class AddressablePrefabLoader : IPrefabLoader
     {
         public async UniTask<LoadedPrefab> LoadAsync(
             string key,

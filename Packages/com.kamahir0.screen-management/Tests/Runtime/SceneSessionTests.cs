@@ -15,7 +15,7 @@ using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 namespace Lilja.ScreenManagement.Tests
 {
     /// <summary>
-    /// シーンのアセットを持つ Session と、既定のシーンの読み込み口を通した動作のテスト。
+    /// シーンのアセットを持つ Session と、既定のシーンのローダーを通した動作のテスト。
     /// テスト用のシーンは、このパッケージの Tests フォルダに同梱している。
     /// 名前でロードできるよう、テストの間だけ Build Settings に登録する。
     /// </summary>

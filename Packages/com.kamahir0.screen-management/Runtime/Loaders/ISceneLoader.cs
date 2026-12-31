@@ -4,7 +4,7 @@ using UnityEngine.SceneManagement;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary> シーンのアセットの読み込み方 </summary>
+    /// <summary> シーンのアセットを読み込み、アンロードするローダー </summary>
     public interface ISceneLoader
     {
         /// <summary> シーンを追加で読み込む。キャンセルされたら、読み込んだシーンを残さない </summary>

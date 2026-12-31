@@ -2,6 +2,10 @@
 
 パッケージ（`Packages/com.kamahir0.screen-management`）の C# の書き方。書式と、縛れる規則は、CSharpier と `.editorconfig` が調べる。ここには、道具で縛れない物を書く。
 
+## フォルダ
+
+`Runtime/` は、公開の型を `Session/`、`Screen/`、`Loaders/` に分け、internal の型を全部 `Internal/` に置く。Session の操作で使う型（`ScreenAssignment`、`ITransition` など）は `Session/` に置く。名前空間は、どれも `Lilja.ScreenManagement`。
+
 ## メンバーの並び
 
 迷ったら、次の2つの意図に、この順で合わせる。
@@ -25,7 +29,7 @@
 
 ## 型
 
-- 利用者が継承するベースクラスを、内部のコードはそのまま使う。同じ物を読むためだけのインターフェースは作らない。インターフェースにするのは、実装が2つ以上ありうる物（`ITransition`、`ISceneLoader`、`IPrefabProvider`）だけ。
+- 利用者が継承するベースクラスを、内部のコードはそのまま使う。同じ物を読むためだけのインターフェースは作らない。インターフェースにするのは、実装が2つ以上ありうる物（`ITransition`、`ISceneLoader`、`IPrefabLoader`）だけ。
 - 基盤の内部の状態は、利用者が継承する型に置かず、内部の sealed クラス（`SessionCore`、`ScreenCore`）に置く。
 
 ## 説明とコメント

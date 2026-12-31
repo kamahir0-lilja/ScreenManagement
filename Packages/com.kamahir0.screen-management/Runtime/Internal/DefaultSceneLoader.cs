@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary> SceneManager で読み込む、既定の読み込み方 </summary>
+    /// <summary> SceneManager で読み込む、既定のシーンのローダー </summary>
     internal sealed class DefaultSceneLoader : ISceneLoader
     {
         public async UniTask<Scene> LoadSceneAsync(

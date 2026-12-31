@@ -272,9 +272,9 @@ namespace Lilja.ScreenManagement.Tests
     }
 
     /// <summary>
-    /// <see cref="TestPrefabs"/> の雛形を返す、プレハブの読み込み口。読み込みと解放の回数を、キーごとに数える。
+    /// <see cref="TestPrefabs"/> の雛形を返す、プレハブのローダー。読み込みと解放の回数を、キーごとに数える。
     /// </summary>
-    public sealed class TestPrefabProvider : IPrefabProvider
+    public sealed class TestPrefabLoader : IPrefabLoader
     {
         public int LoadCount { get; private set; }
 
@@ -290,7 +290,7 @@ namespace Lilja.ScreenManagement.Tests
             return _unloadCounts.TryGetValue(key, out var count) ? count : 0;
         }
 
-        #region IPrefabProvider
+        #region IPrefabLoader
 
         public async UniTask<LoadedPrefab> LoadAsync(
             string key,
@@ -314,7 +314,7 @@ namespace Lilja.ScreenManagement.Tests
 
         #endregion
 
-        /// <summary> false にすると、解放する物を返さない（Resources の読み込み口と同じ形） </summary>
+        /// <summary> false にすると、解放する物を返さない（Resources のローダーと同じ形） </summary>
         public bool ReturnsRelease { get; set; } = true;
 
         /// <summary>
@@ -322,7 +322,7 @@ namespace Lilja.ScreenManagement.Tests
         /// </summary>
         private sealed class Release : IDisposable
         {
-            public Release(TestPrefabProvider owner, string key)
+            public Release(TestPrefabLoader owner, string key)
             {
                 _owner = owner;
                 _key = key;
@@ -334,7 +334,7 @@ namespace Lilja.ScreenManagement.Tests
                 _owner._unloadCounts[_key] = _owner.UnloadCountOf(_key) + 1;
             }
 
-            private readonly TestPrefabProvider _owner;
+            private readonly TestPrefabLoader _owner;
             private readonly string _key;
         }
 
@@ -343,7 +343,7 @@ namespace Lilja.ScreenManagement.Tests
     }
 
     /// <summary>
-    /// 実行時にシーンを作って返す、シーンの読み込み口。本物のシーンなので、アンロードすると中の物が破棄される。
+    /// 実行時にシーンを作って返す、シーンのローダー。本物のシーンなので、アンロードすると中の物が破棄される。
     /// </summary>
     public sealed class TestSceneLoader : ISceneLoader
     {
@@ -367,7 +367,7 @@ namespace Lilja.ScreenManagement.Tests
 
         /// <summary>
         /// true にすると、アンロードを待たずに返る（アンロード自体は、行う）。
-        /// アンロードの終わりを待たない読み込み口を使った場合の動作を、確かめるために使う。
+        /// アンロードの終わりを待たないローダーを使った場合の動作を、確かめるために使う。
         /// </summary>
         public bool InstantUnload { get; set; }
 
@@ -388,7 +388,7 @@ namespace Lilja.ScreenManagement.Tests
         {
             // 呼ばれた回数は、キャンセルで投げる場合も数える。数えないと、「読み込もうとしなかった」ことを確かめられない
             _loadCounts[sceneName] = LoadCountOf(sceneName) + 1;
-            // 既定の読み込み口と同じく、読み込む前にも、キャンセルを見る
+            // 既定のローダーと同じく、読み込む前にも、キャンセルを見る
             cancellationToken.ThrowIfCancellationRequested();
             if (Gates.TryGetValue(sceneName, out var gate))
             {
@@ -407,7 +407,7 @@ namespace Lilja.ScreenManagement.Tests
                 build(scene);
             }
 
-            // 既定の読み込み口と同じく、読み込みは途中で止めず、キャンセルされていたら、読み込んだシーンをアンロードしてから投げる
+            // 既定のローダーと同じく、読み込みは途中で止めず、キャンセルされていたら、読み込んだシーンをアンロードしてから投げる
             if (cancellationToken.IsCancellationRequested)
             {
                 await SceneManager.UnloadSceneAsync(scene);
@@ -508,7 +508,7 @@ namespace Lilja.ScreenManagement.Tests
                 new SessionOptions
                 {
                     Transition = transition,
-                    PrefabProvider = new TestPrefabProvider(),
+                    PrefabLoader = new TestPrefabLoader(),
                     SceneLoader = new TestSceneLoader(),
                 }
             );
@@ -585,9 +585,9 @@ namespace Lilja.ScreenManagement.Tests
                 cancellationToken
             );
 
-        public static TestPrefabProvider Prefabs(this SessionContext context)
+        public static TestPrefabLoader Prefabs(this SessionContext context)
         {
-            return (TestPrefabProvider)context.PrefabProvider;
+            return (TestPrefabLoader)context.PrefabLoader;
         }
 
         public static TestSceneLoader Scenes(this SessionContext context)

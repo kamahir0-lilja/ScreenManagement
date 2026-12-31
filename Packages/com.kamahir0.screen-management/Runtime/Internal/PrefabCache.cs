@@ -10,15 +10,15 @@ namespace Lilja.ScreenManagement
     /// <summary> プレハブのアセットの、キーごとのキャッシュ。最後の参照が手放されたら解放する </summary>
     internal sealed class PrefabCache
     {
-        private readonly IPrefabProvider _provider;
+        private readonly IPrefabLoader _loader;
         private readonly Dictionary<string, Entry> _entries = new();
 
         /// <summary> 参照されているキーの数。テストで使う </summary>
         public int ReferencedKeyCount => _entries.Count;
 
-        public PrefabCache(IPrefabProvider provider)
+        public PrefabCache(IPrefabLoader loader)
         {
-            _provider = provider;
+            _loader = loader;
         }
 
         /// <summary> 参照を1つ取る。最初の参照なら読み込みを始める。終わりは待たない </summary>
@@ -84,7 +84,7 @@ namespace Lilja.ScreenManagement
         {
             try
             {
-                var loaded = await _provider.LoadAsync(entry.Key, CancellationToken.None);
+                var loaded = await _loader.LoadAsync(entry.Key, CancellationToken.None);
                 await UniTask.SwitchToMainThread();
                 entry.Unloader = loaded.Release;
                 entry.Prefab = loaded.Prefab;

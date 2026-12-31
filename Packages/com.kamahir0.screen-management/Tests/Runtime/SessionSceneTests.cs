@@ -190,7 +190,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(
                     1,
                     context.Scenes().LoadCountOf("World"),
-                    "宣言したシーンを、読み込み口から読み込む"
+                    "宣言したシーンを、ローダーから読み込む"
                 );
                 Assert.IsFalse(session.SceneToken.IsCancellationRequested);
                 var sceneToken = session.SceneToken;

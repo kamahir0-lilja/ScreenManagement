@@ -14,10 +14,10 @@ namespace Lilja.ScreenManagement
         /// <summary> 画面を隠す、既定の演出。null なら隠さない </summary>
         public ITransition Transition { get; }
 
-        /// <summary> プレハブの読み込み方 </summary>
-        public IPrefabProvider PrefabProvider { get; }
+        /// <summary> プレハブのローダー </summary>
+        public IPrefabLoader PrefabLoader { get; }
 
-        /// <summary> シーンの読み込み方 </summary>
+        /// <summary> シーンのローダー </summary>
         public ISceneLoader SceneLoader { get; }
 
         /// <summary> スタックにある Session。奥から手前の順 </summary>
@@ -34,9 +34,9 @@ namespace Lilja.ScreenManagement
         internal SessionContext(SessionOptions options)
         {
             Transition = options?.Transition;
-            PrefabProvider = options?.PrefabProvider ?? new ResourcesPrefabProvider();
+            PrefabLoader = options?.PrefabLoader ?? new ResourcesPrefabLoader();
             SceneLoader = options?.SceneLoader ?? new DefaultSceneLoader();
-            PrefabCache = new PrefabCache(PrefabProvider);
+            PrefabCache = new PrefabCache(PrefabLoader);
             // 書き込める型に戻せないように、包んで見せる
             Sessions = new ReadOnlyCollection<SessionBase>(_sessions);
         }

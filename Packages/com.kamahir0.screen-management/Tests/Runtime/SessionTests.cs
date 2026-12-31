@@ -38,7 +38,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary>
-        /// 背後をアンロードする Session を呼び、Screen「U」を出す。上の Session のシーンは、アンロードの終わりを待たない読み込み口でアンロードする。
+        /// 背後をアンロードする Session を呼び、Screen「U」を出す。上の Session のシーンは、アンロードの終わりを待たないローダーでアンロードする。
         /// アンロードの終わりを待つと、その間に、キャンセルされた背後の Session が閉じ始める。
         /// 閉じ始めた後では、「これから閉じるか」をトークンで見る守りが無くても、再開されないので、守りを確かめられない。
         /// </summary>
@@ -1544,11 +1544,11 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var prefabs = new TestPrefabProvider();
+                var prefabs = new TestPrefabLoader();
                 var options = new SessionOptions
                 {
                     Transition = new RecordingTransition(log),
-                    PrefabProvider = prefabs,
+                    PrefabLoader = prefabs,
                     SceneLoader = new TestSceneLoader(),
                 };
                 var a = new ProbeScreen("A", log);
@@ -1566,7 +1566,7 @@ namespace Lilja.ScreenManagement.Tests
                                 // 設定は、呼んだ時点で写し取られている。後から書き換えても、届かない
                                 options.Transition = null;
                                 Assert.IsNotNull(s.Context.Transition);
-                                Assert.AreSame(prefabs, s.Context.PrefabProvider);
+                                Assert.AreSame(prefabs, s.Context.PrefabLoader);
                                 Assert.AreEqual(1, s.Context.Sessions.Count);
                                 return "end:" + args;
                             }
@@ -1605,7 +1605,7 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var options = new SessionOptions
                 {
-                    PrefabProvider = new TestPrefabProvider(),
+                    PrefabLoader = new TestPrefabLoader(),
                     SceneLoader = new TestSceneLoader(),
                 };
                 var screen = new ProbeScreen("S", log);
@@ -1649,7 +1649,7 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var options = new SessionOptions
                 {
-                    PrefabProvider = new TestPrefabProvider(),
+                    PrefabLoader = new TestPrefabLoader(),
                     SceneLoader = new TestSceneLoader(),
                 };
 
@@ -1694,7 +1694,7 @@ namespace Lilja.ScreenManagement.Tests
             }
             Assert.AreEqual(3, entries, "Session（結果のある・無し）と Screen の、3つの入口がある");
 
-            foreach (var name in new[] { "Transition", "PrefabProvider", "SceneLoader" })
+            foreach (var name in new[] { "Transition", "PrefabLoader", "SceneLoader" })
             {
                 var property = typeof(SessionOptions).GetProperty(name);
                 Assert.IsNotNull(property, name);
