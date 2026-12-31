@@ -394,7 +394,7 @@ Session のシーンに元からある Canvas は、その Session のどの Lay
 
 #### Scenario: シーンに、置ける数を超える Canvas がある
 
-- **WHEN** Canvas を41個置いたシーンを宣言した Session を呼ぶ
+- **WHEN** Canvas を101個置いたシーンを宣言した Session を呼ぶ
 - **THEN** 例外になり、Session は積まれず、読み込んだシーンは降ろされる
 - **検証**: 自動 Too_many_canvases_in_scene_fails_the_call
 
