@@ -61,4 +61,4 @@ apply:
   instruction: |
     上から順に進め、終わったものに印を付ける。
     先に確かめることに `[ ]` が残っていれば、それを片付けてから作り始める。
-    止まって聞くのは docs/workflow.md の3場面だけ。それ以外は仮決めして proposal.md に残す。
+    止まって聞くのは docs/workflow.md の「AI が止まって聞く場面」だけ。それ以外は仮決めして proposal.md に残す。

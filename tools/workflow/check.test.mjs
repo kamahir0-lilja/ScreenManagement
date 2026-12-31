@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { breakStamp, checkCommit, checkCommits, checkTree, fingerprint, formerBreakStamp, listedTests, testBody, toReport } from "./check.mjs";
+import { breakStamp, checkCommit, checkCommits, checkTree, fingerprint, listedTests, testBody, toReport } from "./check.mjs";
 
 const CONFIG = {
   requirements: "REQUIREMENTS.md",
@@ -477,11 +477,27 @@ test("壊して確かめた印は、ほかのファイルの中身では変わ�
   write("tests/b.rs", "use y;\nfn other() {}\n");
   write("src/send.rs", withTests("holds", "more"));
   assert.deepEqual(checkTree(root), CLEAN);
-  // 前の版の印は、空白も数えていた。しまった変更記録は書き換えないので、当時のままなら認める。
-  write(`${old}/breaks.json`, JSON.stringify([{ ...entry, confirmed: formerBreakStamp(entry, "fn fires_once() {}") }]));
-  assert.deepEqual(checkTree(root), CLEAN);
   write("tests/a.rs", "fn fires_once() { return; }\n");
   onlyProblem(/fires_once が落ちるのをまだ見ていない/);
+});
+
+test("前の版の印も、中身が当時のままなら認める", () => {
+  // 印は、それぞれの版の道具が実際に付けるものを写した。計算を変えても、この値は変えない。
+  const entry = { file: "src/a.rs", from: "send( a )", to: "", test: "fires_once" };
+  const old = "openspec/changes/archive/2026-01-02-add-pad";
+  const source = "fn fires_once() { press( 1 ); }\n";
+  write(`${old}/proposal.md`, PROPOSAL);
+  write("tests/b.rs", "use y;\nfn other() {}\n");
+  for (const [version, confirmed] of [
+    ["空白も数えていた版", "4ae07bd53176"],
+    ["全ファイルをつないでいた版", "5453703fcb38"],
+  ]) {
+    write("tests/a.rs", source);
+    write(`${old}/breaks.json`, JSON.stringify([{ ...entry, confirmed }]));
+    assert.deepEqual(checkTree(root), CLEAN, version);
+    write("tests/a.rs", source.replace("1", "2"));
+    onlyProblem(/fires_once が落ちるのをまだ見ていない/);
+  }
 });
 
 test("同じテストを名指しする箇所が2つあれば、壊し方も2つ要る", () => {

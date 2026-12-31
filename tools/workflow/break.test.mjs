@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { copyPath, proveBreaks } from "./break.mjs";
-import { fingerprint, loadConfig } from "./check.mjs";
 
 const BREAKS = "openspec/changes/x/breaks.json";
 const SOURCE = "export const limit = 3;\n";
@@ -26,8 +24,6 @@ const prove = (entry) => {
 beforeEach(() => {
   // 外側のテストの中で node --test を動かすと、結果が外側に混ざる。
   delete process.env.NODE_TEST_CONTEXT;
-  // git フックの中で走っても、本物の repo ではなく一時フォルダを見るようにする。
-  for (const key of Object.keys(process.env)) if (key.startsWith("GIT_")) delete process.env[key];
   root = realpathSync(mkdtempSync(join(tmpdir(), "break-")));
   write(
     "workflow.config.json",
@@ -79,31 +75,16 @@ test("組み立てられない壊し方は認めない", () => {
 test("壊す場所は、整形で空白や改行の入り方が変わっていても見つける", () => {
   write("src/a.mjs", "export const limit =\n    3;\n");
   assert.equal(prove({}), 0, logs?.join("\n"));
-});
-
-test("verify が通ったままのコードなら、壊す前のテストを省く", () => {
-  execFileSync("git", ["init", "-q"], { cwd: root });
-  // 動いた回数を数えられるように、動くたびに1行書き足す。
-  const count = join(tmpdir(), `${basename(root)}.count`);
-  const config = JSON.parse(read("workflow.config.json"));
-  config.breakTests[0].run = `echo x >> ${count}; ${config.breakTests[0].run}`;
-  write("workflow.config.json", JSON.stringify(config));
-  try {
-    writeFileSync(join(root, ".git/workflow-verified"), "前のコード");
-    assert.equal(prove({}), 0, logs?.join("\n"));
-    assert.equal(readFileSync(count, "utf8"), "x\nx\n");
-    // 壊し方のファイルは openspec/ にあるので、書き換えても、通ったままのコードとみなす。
-    writeFileSync(join(root, ".git/workflow-verified"), fingerprint(root, loadConfig(root)));
-    assert.equal(prove({}), 0, logs?.join("\n"));
-    assert.equal(readFileSync(count, "utf8"), "x\nx\nx\n");
-  } finally {
-    rmSync(count, { force: true });
-  }
+  // 書いてあるとおりの場所が1つなら、空白の入り方だけが違う場所がほかにあっても、そこに決まる。
+  write("src/a.mjs", `${SOURCE}// limit=3\n`);
+  assert.equal(prove({}), 0, logs?.join("\n"));
 });
 
 test("壊す場所が1つに決まらなければ試さない", () => {
   assert.equal(prove({ from: "gone" }), 1);
   assert.match(logs[0], /0 か所ある/);
+  assert.equal(prove({ from: undefined }), 1);
+  assert.match(logs[0], /「from」がない/);
 });
 
 test("名前に記号があるテストも、壊して確かめられる", () => {
