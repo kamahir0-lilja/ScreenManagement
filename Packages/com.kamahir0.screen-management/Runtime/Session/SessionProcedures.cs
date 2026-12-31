@@ -30,14 +30,8 @@ namespace Lilja.ScreenManagement
             if (caller is not ISessionCallerInternal callerInternal)
             {
                 throw new ArgumentException(
-                    "[Lilja.ScreenManagement] 呼ぶ側には、SessionContext、Session、Screen のどれかを渡してください。",
+                    "[Lilja.ScreenManagement] 呼ぶ側には、Session か Screen を渡してください。一番下の Session は、SessionRoot.RunAsync で呼びます。",
                     nameof(caller)
-                );
-            }
-            if (session.State != SessionState.Created)
-            {
-                throw new ScreenOperationException(
-                    "Session は使い捨てです。同じ実体を2回呼ぶことはできません。"
                 );
             }
 
@@ -47,6 +41,50 @@ namespace Lilja.ScreenManagement
                     "呼ぶ側が、まだどのコンテキストにも属していません。Layer に出ていない Screen からは呼べません。"
                 );
             RequireCallable(context, callerInternal);
+            return await OpenAndRunAsync(session, context, args, cancellationToken);
+        }
+
+        /// <summary>
+        /// 一番下の Session（ルート）を呼ぶ。コンテキストに、何も積まれていないときだけ呼べる。
+        /// </summary>
+        public static async UniTask<TResult> RunRootAsync<TArgs, TResult>(
+            SessionBase<TArgs, TResult> session,
+            SessionContext context,
+            TArgs args,
+            CancellationToken cancellationToken
+        )
+        {
+            if (session == null)
+            {
+                throw new ArgumentNullException(nameof(session));
+            }
+
+            // 積まれている Session の上に、外から割り込ませない。上に呼べるのは、先頭の Session と、その Screen だけ
+            // 経緯: session-root / テスト: Root_cannot_be_run_on_context_with_sessions
+            if (context.Top != null)
+            {
+                throw new ScreenOperationException(
+                    "このコンテキストには、すでに Session が積まれています。上に呼ぶときは、先頭の Session か Screen から呼んでください。"
+                );
+            }
+
+            return await OpenAndRunAsync(session, context, args, cancellationToken);
+        }
+
+        private static async UniTask<TResult> OpenAndRunAsync<TArgs, TResult>(
+            SessionBase<TArgs, TResult> session,
+            SessionContext context,
+            TArgs args,
+            CancellationToken cancellationToken
+        )
+        {
+            if (session.State != SessionState.Created)
+            {
+                throw new ScreenOperationException(
+                    "Session は使い捨てです。同じ実体を2回呼ぶことはできません。"
+                );
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
 
             // Layer の通し番号の、この Session の最初の番号。下の Session が使っている番号の続きから始める。
@@ -154,8 +192,9 @@ namespace Lilja.ScreenManagement
             var callerSession = caller.CallerSession;
             if (callerSession == null)
             {
-                // コンテキストから直接呼ぶ。今の先頭の上に載る
-                return;
+                throw new ScreenOperationException(
+                    "呼ぶ側が、まだどの Session にも属していません。Layer に出ていない Screen からは呼べません。"
+                );
             }
 
             if (callerSession.State != SessionState.Running)

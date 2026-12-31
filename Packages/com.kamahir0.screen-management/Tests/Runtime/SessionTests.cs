@@ -1340,7 +1340,7 @@ namespace Lilja.ScreenManagement.Tests
                     "操作の途中に、別の Screen は出せない"
                 );
                 Assert.IsInstanceOf<ScreenOperationException>(
-                    await TestAsync.Settle(new ProbeScreen("V", log).CallAsync(context, "v"), "呼ぶ"),
+                    await TestAsync.Settle(new ProbeScreen("V", log).CallAsync(session, "v"), "呼ぶ"),
                     "操作の途中に、Session は呼べない"
                 );
 
@@ -1486,5 +1486,131 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual("12", await TestAsync.Result(task, "結果"));
                 Assert.IsFalse(transition.IsCovering, "全部閉じたら、覆いは外れる");
             });
+
+        [UnityTest]
+        public IEnumerator Root_session_runs_with_its_own_context() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var prefabs = new TestPrefabProvider();
+                var options = new SessionOptions
+                {
+                    Transition = new RecordingTransition(log),
+                    PrefabProvider = prefabs,
+                    SceneLoader = new TestSceneLoader(),
+                };
+                var a = new ProbeScreen("A", log);
+                SessionContext first = null;
+                SessionContext second = null;
+
+                // 利用者が使う入口。コンテキストは、中で作られる
+                var result = await TestAsync.Result(
+                    SessionRoot.RunAsync(
+                        new ScriptSession(
+                            async (s, args, _) =>
+                            {
+                                first = s.Context;
+                                await s.NewLayer().ShowAsync(a, args);
+                                // 設定は、呼んだ時点で写し取られている。後から書き換えても、届かない
+                                options.Transition = null;
+                                Assert.IsNotNull(s.Context.Transition);
+                                Assert.AreSame(prefabs, s.Context.PrefabProvider);
+                                Assert.AreEqual(1, s.Context.Sessions.Count);
+                                return "end:" + args;
+                            }
+                        ),
+                        "x",
+                        options
+                    ),
+                    "1回目"
+                );
+                Assert.AreEqual("end:x", result);
+                Assert.IsTrue(log.Contains("A:Initialize(x)"));
+                Assert.AreEqual(0, first.Sessions.Count, "ルートが閉じると、何も積まれていない");
+
+                // もう一度呼ぶと、新しいコンテキストになる（再起動）
+                await TestAsync.Result(
+                    SessionRoot.RunAsync(
+                        new ScriptSession(
+                            (s, _, _) =>
+                            {
+                                second = s.Context;
+                                return UniTask.FromResult("end");
+                            }
+                        ),
+                        "y",
+                        options
+                    ),
+                    "2回目"
+                );
+                Assert.AreNotSame(first, second, "呼ぶたびに、新しいコンテキストを作る");
+            });
+
+        [UnityTest]
+        public IEnumerator Root_screen_runs_alone() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var options = new SessionOptions
+                {
+                    PrefabProvider = new TestPrefabProvider(),
+                    SceneLoader = new TestSceneLoader(),
+                };
+                var screen = new ProbeScreen("S", log);
+
+                var task = SessionRoot.RunAsync(screen, "a", options);
+                await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "表示");
+                screen.Finish("done");
+
+                Assert.AreEqual("done", await TestAsync.Result(task, "結果"));
+            });
+
+        [UnityTest]
+        public IEnumerator Root_cannot_be_run_on_context_with_sessions() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                var a = new ProbeScreen("A", log);
+                var task = a.CallAsync(context, "a");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "表示");
+
+                // 積まれている Session の上に、外から割り込めない
+                var caught = await TestAsync.Settle(new ProbeScreen("B", log).CallAsync(context, "b"), "割り込み");
+
+                Assert.IsInstanceOf<ScreenOperationException>(caught);
+                Assert.AreEqual(1, context.Sessions.Count);
+                Assert.IsFalse(log.Contains("A:Exit(Paused)"), "下には、何も届いていない");
+                Assert.IsFalse(log.Contains("B:Initialize(b)"));
+
+                a.Finish("x");
+                await TestAsync.Result(task, "結果");
+            });
+
+        [Test]
+        public void Context_is_not_a_caller_and_cannot_be_created_from_outside()
+        {
+            Assert.IsFalse(
+                typeof(ISessionCaller).IsAssignableFrom(typeof(SessionContext)),
+                "コンテキストは、Session を呼ぶ側になれない"
+            );
+            Assert.AreEqual(
+                0,
+                typeof(SessionContext).GetConstructors().Length,
+                "コンテキストは、外から作れない"
+            );
+            foreach (var method in typeof(SessionContext).GetMethods())
+            {
+                Assert.IsFalse(
+                    method.IsStatic && method.ReturnType == typeof(SessionContext),
+                    $"コンテキストを作る公開のメソッドは無い: {method.Name}"
+                );
+            }
+            foreach (var property in typeof(SessionContext).GetProperties())
+            {
+                var setter = property.SetMethod;
+                Assert.IsTrue(setter == null || !setter.IsPublic, $"設定は、外から書き換えられない: {property.Name}");
+            }
+        }
     }
 }

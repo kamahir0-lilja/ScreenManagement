@@ -64,7 +64,8 @@ using Lilja.ScreenManagement;
 
 | 部品 | 役割 |
 | --- | --- |
-| `SessionContext` | Session を積む場所と、共通の設定（既定の演出、アセットの読み込み方） |
+| `SessionRoot` | 一番下の Session（ルート）を呼ぶ入口。アプリの起動の所から呼ぶ |
+| `SessionOptions` | ルートを呼ぶときに渡す設定（既定の演出、アセットの読み込み方） |
 | `Session<TArgs, TResult>` | 呼んで結果を待つ単位。中で Layer を足し、Screen を出し、結果を決める |
 | `ISceneSession<TSelf>` | Session に付けると、シーンのアセットを持つ Session になる |
 | `Screen<TArgs, TResult>` | Layer に出す画面。単独で呼ぶこともできる |
@@ -72,16 +73,29 @@ using Lilja.ScreenManagement;
 | `SessionLayer` | Session の中の Screen の置き場を指す値。1つの Layer に載る Screen は1つ |
 | `ITransition` | 画面を覆う演出（フェードなど） |
 
-### 1. コンテキストを作る
+### 1. ルートを呼ぶ
+
+アプリの起動の所から、一番下の Session（ルート）を呼びます。
 
 ```csharp
-var context = SessionContext.Create(transition: new MyFade());
+var options = new SessionOptions { Transition = new MyFade() };
+
+while (!token.IsCancellationRequested)
+{
+    // アプリ全体を表す Session。例外は、ここまで届く
+    await SessionRoot.RunAsync(new AppSession(), default, options, token);
+    // 終わったら、もう一度呼ぶ（再起動）。呼ぶたびに、まっさらな状態から始まる
+}
 ```
 
-- `transition` は、Session を呼ぶとき・閉じるときに画面を覆う演出です。省くと覆いません。
-- プレハブは、既定では `Resources` から読みます。Addressables を使う場合は `prefabProvider: new AddressablePrefabProvider()` を渡します。
+- **ルートより上の Session は、Session か Screen の中から呼びます**（`CallAsync(this, ...)`）。外から、積まれている Session の上に割り込む口は、ありません。
+- ルートは、タイトル、探索、ゲームオーバーなどの Session を、1つずつ呼んで出し分ける役にすると、書きやすくなります。次にどこへ行くかは、呼んだ Session の結果で決めます。
+- 設定（`SessionOptions`）は、呼んだ時点で写し取られます。動いている間は、変えられません。
+- 同時に走らせるルートは、1つにしてください。2つ走らせると、描画の順とアクティブなシーンが重なります。
+- `Transition` は、Session を呼ぶとき・閉じるときに画面を覆う演出です。省くと覆いません。
+- プレハブは、既定では `Resources` から読みます。Addressables を使う場合は `PrefabProvider = new AddressablePrefabProvider()` を渡します。
 - 自前の読み込み口は、`IPrefabProvider` を実装します。`LoadAsync` で、読み込んだプレハブと、それを解放する握り（`IDisposable`）を、`PrefabLoad` にして返します。参照を数える必要はありません。基盤が、キーごとに1回だけ読み込み、最後の利用者が手放したときに、握りを1回だけ破棄します。
-- シーンは、既定では名前で追加の読み込みをします（Build Settings に登録したシーン）。読み込み方を変える場合は `sceneLoader` を渡します。
+- シーンは、既定では名前で追加の読み込みをします（Build Settings に登録したシーン）。読み込み方を変える場合は `SceneLoader` を渡します。
 
 ### 2. Screen を書いて、呼ぶ
 
@@ -125,8 +139,11 @@ public sealed class NameInputScreen : Screen<string, string>, IPrefabScreen<Name
 ```
 
 ```csharp
-// 最初の呼び出しは、コンテキストを「呼ぶ側」として渡す
-var name = await new NameInputScreen().CallAsync(context, "ななし");
+// Session か Screen の中から呼ぶ。呼ぶ側として、自分を渡す
+var name = await new NameInputScreen().CallAsync(this, "ななし");
+
+// Screen 1つだけのアプリなら、ルートとして呼ぶこともできる
+var name2 = await SessionRoot.RunAsync(new NameInputScreen(), "ななし");
 ```
 
 - `IPrefabScreen<TSelf>` を付けない Screen は、プレハブを持ちません（ロジックだけの Screen）。
@@ -258,7 +275,7 @@ protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
 - 降ろすのは、呼んだ時点です。画面を覆う演出を使わないと、上を読み込み終えるまで、何も無い画面が見えます。
 - 基盤が作った空のシーンも、降ろされます。そのシーンに自分で置いた物は、一緒に破棄されます。
 
-開発中は `context.AlwaysUnloadBelow = true` にすると、どの Session を呼んだときも下を降ろします。作り直せない作りを、早く見つけられます。
+開発中は `SessionOptions.AlwaysUnloadBelow = true` にすると、どの Session を呼んだときも下を降ろします。作り直せない作りを、早く見つけられます。
 
 ### 5. 先に読んでおく
 
@@ -382,6 +399,8 @@ protected override IDisposable OnPrefabLoading() => LifetimeScope.EnqueueParent(
 ---
 
 ## ⚠️ 既知の制限
+
+- **Session をまたいで出し続ける物は、基盤では保証しません。** 下の Session の物は、上に呼ばれた Session が「下をそのまま」を選んだときだけ見え、その場合も、上の Session より奥で、触れません。共通のヘッダーや背景を共有したい画面どうしは、同じ Session の Screen にしてください。それでも Session をまたいで出したい物（デバッグ表示、通信中の表示など）は、基盤の外に置きます（`DontDestroyOnLoad` の Canvas。`sortingOrder` を 32700 以上にすると、基盤が付ける順より手前になります）。寿命と入力の整理は、利用する側で行います。
 
 - **Unity 7（7000.0）以降が必要です。** C# 14 の機能（型に宣言する static のメンバーなど）を使っています。C# 9 のままのビルド先では、コンパイルできません。
 - **Screen が持てるのは、プレハブだけです。** シーンを持てるのは Session です。シーンを使う画面は、Session として書きます。1つの Session の中で、シーンを入れ替えることはできません。

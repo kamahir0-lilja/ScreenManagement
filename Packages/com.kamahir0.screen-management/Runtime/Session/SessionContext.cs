@@ -5,8 +5,10 @@ namespace Lilja.ScreenManagement
 {
     /// <summary>
     /// Session を積む場所と、共通の設定（既定の演出、アセットの読み込み方）をまとめたもの。
+    /// ルートの Session を呼ぶたび（<see cref="SessionRoot"/>）に、基盤が1つ作る。外からは作れず、ここから Session を呼ぶこともできない。
+    /// Session と Screen の <c>Context</c> から、今の状態を読める。
     /// </summary>
-    public sealed class SessionContext : ISessionCallerInternal
+    public sealed class SessionContext
     {
         private SessionContext()
         {
@@ -14,42 +16,36 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary>
-        /// 新しいコンテキストを作る。
+        /// 新しいコンテキストを作る。設定は、ここで写し取る。後から設定を書き換えても、動いているコンテキストには届かない。
         /// </summary>
-        /// <param name="transition">Session を呼ぶとき・閉じるときに画面を覆う、既定の演出。null なら覆わない</param>
-        /// <param name="prefabProvider">プレハブの読み込み方。null なら Resources から読む</param>
-        /// <param name="sceneLoader">シーンの読み込み方。null なら既定の読み込み方</param>
-        public static SessionContext Create(
-            ITransition transition = null,
-            IPrefabProvider prefabProvider = null,
-            ISceneLoader sceneLoader = null
-        )
+        internal static SessionContext Create(SessionOptions options)
         {
             return new SessionContext
             {
-                Transition = transition,
-                _prefabProvider = prefabProvider ?? new ResourcesPrefabProvider(),
-                _sceneLoader = sceneLoader ?? new DefaultSceneLoader(),
+                Transition = options?.Transition,
+                _prefabProvider = options?.PrefabProvider ?? new ResourcesPrefabProvider(),
+                _sceneLoader = options?.SceneLoader ?? new DefaultSceneLoader(),
+                AlwaysUnloadBelow = options?.AlwaysUnloadBelow ?? false,
             };
         }
 
         /// <summary>
         /// Session を呼ぶとき・閉じるときに画面を覆う、既定の演出。null なら覆わない。
         /// </summary>
-        public ITransition Transition { get; set; }
+        public ITransition Transition { get; internal set; }
 
-        /// <inheritdoc />
+        /// <summary> プレハブの読み込み口 </summary>
         public IPrefabProvider PrefabProvider
         {
             get => _prefabProvider;
-            set => _prefabProvider = value ?? throw new ArgumentNullException(nameof(value));
+            internal set => _prefabProvider = value ?? throw new ArgumentNullException(nameof(value));
         }
 
-        /// <inheritdoc />
+        /// <summary> シーンの読み込み口 </summary>
         public ISceneLoader SceneLoader
         {
             get => _sceneLoader;
-            set => _sceneLoader = value ?? throw new ArgumentNullException(nameof(value));
+            internal set => _sceneLoader = value ?? throw new ArgumentNullException(nameof(value));
         }
 
         /// <summary>
@@ -67,7 +63,7 @@ namespace Lilja.ScreenManagement
         /// 開発用。true にすると、どの Session を呼んだときも、下のビューを降ろす。
         /// 作り直せないビューを、どの呼び出しでも見つけるために使う。
         /// </summary>
-        public bool AlwaysUnloadBelow { get; set; }
+        public bool AlwaysUnloadBelow { get; internal set; }
 
         internal List<SessionBase> Stack => _stack;
 
@@ -141,16 +137,6 @@ namespace Lilja.ScreenManagement
 
             private readonly SessionContext _context;
         }
-
-        #region ISessionCallerInternal
-
-        SessionContext ISessionCallerInternal.CallerContext => this;
-
-        SessionBase ISessionCallerInternal.CallerSession => null;
-
-        ScreenBase ISessionCallerInternal.CallerScreen => null;
-
-        #endregion
 
         private readonly List<SessionBase> _stack = new();
         private string _operation;

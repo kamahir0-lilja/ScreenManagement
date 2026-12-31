@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 // README に載せているコード例のうち、Screen と Session の書き方（2章、3章、5章）を置いたもの。コンパイルできることを確かめる。
 // README では別々に載せている MenuSession の2つの例は、1つのクラスにまとめてある。
-// コンテキストの作り方（1章）、下の扱いの選び方（4章）、DI の例は、置いていない。
+// ルートの呼び方（1章）は、最後に置いてある。下の扱いの選び方（4章）、DI の例は、置いていない。
 // README を直したら、ここも同じに直す。動かすテストではない
 namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 {
@@ -198,6 +198,49 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
             var battle = await new BattleSession().CallAsync(this, default, cancellationToken);
             preload.Dispose();
             Debug.Log($"{name} {menu} {battle}");
+        }
+    }
+
+    #endregion
+
+    #region 1. ルートを呼ぶ
+
+    public sealed class MyFade : ITransition
+    {
+        public UniTask OutAsync(CancellationToken cancellationToken) => UniTask.CompletedTask;
+
+        public UniTask InAsync(CancellationToken cancellationToken) => UniTask.CompletedTask;
+    }
+
+    public sealed class AppSession : Session<ValueTuple>
+    {
+        protected override async UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
+        {
+            // Session か Screen の中から呼ぶ。呼ぶ側として、自分を渡す
+            var name = await new NameInputScreen().CallAsync(this, "ななし", cancellationToken);
+            Debug.Log(name);
+        }
+    }
+
+    public static class Bootstrap
+    {
+        public static async UniTask RunAsync(CancellationToken token)
+        {
+            var options = new SessionOptions { Transition = new MyFade() };
+
+            while (!token.IsCancellationRequested)
+            {
+                // アプリ全体を表す Session。例外は、ここまで届く
+                await SessionRoot.RunAsync(new AppSession(), default, options, token);
+                // 終わったら、もう一度呼ぶ（再起動）。呼ぶたびに、まっさらな状態から始まる
+            }
+        }
+
+        public static async UniTask RunSingleScreenAsync()
+        {
+            // Screen 1つだけのアプリなら、ルートとして呼ぶこともできる
+            var name2 = await SessionRoot.RunAsync(new NameInputScreen(), "ななし");
+            Debug.Log(name2);
         }
     }
 

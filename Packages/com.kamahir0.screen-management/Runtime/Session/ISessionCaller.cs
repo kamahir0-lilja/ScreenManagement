@@ -1,7 +1,7 @@
 namespace Lilja.ScreenManagement
 {
     /// <summary>
-    /// Session を呼べるもの。<see cref="SessionContext"/>、Session、Screen が当たる。
+    /// Session を呼べるもの。Session と Screen が当たる。一番下の Session は、<see cref="SessionRoot"/> で呼ぶ。
     /// 誰が呼んだかを基盤が知るために、呼ぶときに自分自身を渡す。
     /// </summary>
     public interface ISessionCaller { }
@@ -14,7 +14,7 @@ namespace Lilja.ScreenManagement
         /// <summary> 属しているコンテキスト。まだ属していなければ null </summary>
         SessionContext CallerContext { get; }
 
-        /// <summary> 呼び出し元の Session。コンテキストから直接呼ぶときは null </summary>
+        /// <summary> 呼び出し元の Session。まだ属していなければ null </summary>
         SessionBase CallerSession { get; }
 
         /// <summary> 呼び出し元が Screen のとき、その Screen </summary>

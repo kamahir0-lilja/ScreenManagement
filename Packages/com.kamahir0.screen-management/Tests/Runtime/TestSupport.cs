@@ -489,7 +489,52 @@ namespace Lilja.ScreenManagement.Tests
     {
         public static SessionContext Create(ITransition transition = null)
         {
-            return SessionContext.Create(transition, new TestPrefabProvider(), new TestSceneLoader());
+            return SessionContext.Create(
+                new SessionOptions
+                {
+                    Transition = transition,
+                    PrefabProvider = new TestPrefabProvider(),
+                    SceneLoader = new TestSceneLoader(),
+                }
+            );
+        }
+
+        // テストは、コンテキストの状態（積まれている Session、操作の途中か）を外から読みたいので、
+        // コンテキストを先に作って、そこでルートを呼ぶ。利用者が使う入口（SessionRoot.RunAsync）は、中でコンテキストを作る
+
+        /// <summary> 用意したコンテキストで、Session をルートとして呼ぶ </summary>
+        public static UniTask<TResult> CallAsync<TArgs, TResult>(
+            this SessionBase<TArgs, TResult> session,
+            SessionContext context,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return SessionRoot.RunAsync(context, session, args, cancellationToken);
+        }
+
+        /// <summary> 用意したコンテキストで、結果を持たない Session をルートとして呼ぶ </summary>
+        public static UniTask CallAsync<TArgs>(
+            this Session<TArgs> session,
+            SessionContext context,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return SessionRoot
+                .RunAsync(context, (SessionBase<TArgs, ValueTuple>)session, args, cancellationToken)
+                .AsUniTask();
+        }
+
+        /// <summary> 用意したコンテキストで、Screen を単独で、ルートとして呼ぶ </summary>
+        public static UniTask<TResult> CallAsync<TArgs, TResult>(
+            this Screen<TArgs, TResult> screen,
+            SessionContext context,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return SessionRoot.RunAsync(context, screen, args, cancellationToken);
         }
 
         public static TestPrefabProvider Prefabs(this SessionContext context)

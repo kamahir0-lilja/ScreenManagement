@@ -32,6 +32,7 @@
 - **降ろす順と作り直す順を決めました。** 降ろすのは、上の Session から。その中では、手前の Layer の Screen の物を先に破棄し、最後にシーンを降ろします。作り直すのは、下の Session から。その中では、シーンを先に用意し、奥の Layer の Screen から生成し直します。
 - **寿命を、キャンセル用のトークンで受け取れます（`LifetimeToken`、`PrefabToken`、`SceneToken`）。** R3 があるときだけ使えた `Lifetime` と `ViewLifetime` は無くなりました。
 - **シーンのロード中のキャンセルは、ロードの完了を待ってから返ります。** ロードは途中で止められないため、完了を待ち、ロードされたシーンをアンロードしてから `OperationCanceledException` を投げます。
+- **一番下の Session は、`SessionRoot.RunAsync` で呼びます。** 設定は `SessionOptions` で渡します。コンテキスト（`SessionContext`）は、基盤が中で作るようになり、外からは作れず、呼ぶ側として渡すこともできなくなりました。積まれている Session の上に呼べるのは、先頭の Session と、その Screen だけです。設定は、呼んだ時点で写し取られ、途中では変えられません。
 - **`IPrefabProvider` の形を変えました。** `LoadAsync` は、読み込んだプレハブと、それを解放する握りの組（`PrefabLoad`）を返します。`Unload(key)` は無くなりました。読み込み口は、参照を数えなくてよくなりました。基盤が、キーごとの握りの数を1か所で数え、同じキーの同時の読み込みを1回にまとめ、最後の利用者が手放したときに、握りを1回だけ破棄します。
 - **`AddressablePrefabProvider` は、キャッシュと参照カウンタを持たなくなりました。** 読み込み1回につき、Addressables のハンドルを1つ持ちます。
 - **描画の順は、Layer の通し番号で付けます。** Session のシーンと Layer に、下の Session から順に通し番号を付け、Canvas の `sortingOrder` を「通し番号 × 100 + その中での順」にします。1つの Session の Layer の数（19）と、重ねる Session の数（32）の上限は無くなり、全体で327までになりました。

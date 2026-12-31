@@ -1,0 +1,16 @@
+[
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "            if (context.Top != null)\n            {\n                throw new ScreenOperationException(\n                    \"このコンテキストには、すでに Session が積まれています。",
+    "to": "            if (false)\n            {\n                throw new ScreenOperationException(\n                    \"このコンテキストには、すでに Session が積まれています。",
+    "test": "Root_cannot_be_run_on_context_with_sessions",
+    "confirmed": "cab91509ea12"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionContext.cs",
+    "from": "if (_operation != null)",
+    "to": "if (false)",
+    "test": "Operation_during_operation_is_rejected",
+    "confirmed": "7f7df8765a91"
+  }
+]

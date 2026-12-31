@@ -88,7 +88,7 @@ namespace Lilja.ScreenManagement.Tests
         public IEnumerator Scene_session_owns_the_scene_it_loaded_even_if_same_name_is_loaded() =>
             UniTask.ToCoroutine(async () =>
             {
-                var context = SessionContext.Create();
+                var context = SessionContext.Create(null);
 
                 // 先に、同じシーンを別途ロードしておく
                 await SceneManager.LoadSceneAsync(SceneName, LoadSceneMode.Additive);
@@ -128,7 +128,7 @@ namespace Lilja.ScreenManagement.Tests
         public IEnumerator Canceling_during_scene_load_does_not_leave_the_scene_loaded() =>
             UniTask.ToCoroutine(async () =>
             {
-                var context = SessionContext.Create();
+                var context = SessionContext.Create(null);
                 using var cancellation = new CancellationTokenSource();
                 var session = new SceneSession();
 

@@ -236,7 +236,7 @@ public void Setup()
                 {
                     var before = await Count(probe);
                     var log = new EventLog();
-                    var context = SessionContext.Create(prefabProvider: new AddressablePrefabProvider());
+                    var options = new SessionOptions { PrefabProvider = new AddressablePrefabProvider() };
                     var first = new ProbeScreen("First", log, Key);
                     var second = new ProbeScreen("Second", log, Key);
                     var whileShown = -1;
@@ -259,7 +259,7 @@ public void Setup()
                             return "end";
                         }
                     );
-                    await TestAsync.Result(session.CallAsync(context, "args"), "結果");
+                    await TestAsync.Result(SessionRoot.RunAsync(session, "args", options), "結果");
 
                     Assert.AreEqual(before + 1, whileShown, "基盤は、1つのキーにつき、読み込み口の握りを1つだけ持つ");
                     Assert.AreEqual(before, afterClose, "最後の1つが閉じたら、解放する");

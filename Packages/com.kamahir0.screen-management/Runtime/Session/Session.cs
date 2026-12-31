@@ -570,7 +570,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// この Session を呼び、結果を待つ。同じ実体を2回呼ぶことはできない。
         /// </summary>
-        /// <param name="caller">呼ぶ側。コンテキスト、Session、Screen のどれか。Session と Screen の中からは <c>this</c> を渡す</param>
+        /// <param name="caller">呼ぶ側。Session か Screen。その中からは <c>this</c> を渡す。一番下の Session は、<see cref="SessionRoot"/> で呼ぶ</param>
         /// <param name="args">引数</param>
         /// <param name="cancellationToken">キャンセルすると、この Session と、その上に呼ばれた Session が閉じる</param>
         public UniTask<TResult> CallAsync(
@@ -626,7 +626,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// この Session を呼び、閉じるのを待つ。同じ実体を2回呼ぶことはできない。
         /// </summary>
-        /// <param name="caller">呼ぶ側。コンテキスト、Session、Screen のどれか。Session と Screen の中からは <c>this</c> を渡す</param>
+        /// <param name="caller">呼ぶ側。Session か Screen。その中からは <c>this</c> を渡す。一番下の Session は、<see cref="SessionRoot"/> で呼ぶ</param>
         /// <param name="args">引数</param>
         /// <param name="cancellationToken">キャンセルすると、この Session と、その上に呼ばれた Session が閉じる</param>
         public new UniTask CallAsync(

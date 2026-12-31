@@ -104,13 +104,13 @@ namespace Lilja.ScreenManagement
         /// この Screen を単独で呼んだとき（<see cref="Screen{TArgs, TResult}.CallAsync"/>）の、下にある Session の扱い。
         /// Layer に出したときは使われない。
         /// </summary>
-        protected internal virtual BelowMode BelowModeWhenCalledAlone => BelowMode.Deactivate;
+        protected virtual BelowMode BelowModeWhenCalledAlone => BelowMode.Deactivate;
 
         /// <summary>
         /// この Screen を単独で呼んだときに画面を覆う演出。null なら、コンテキストの演出を使う。
         /// Layer に出したときは使われない。
         /// </summary>
-        protected internal virtual ITransition TransitionWhenCalledAlone => null;
+        protected virtual ITransition TransitionWhenCalledAlone => null;
 
         /// <summary>
         /// プレハブから生成する直前に呼ばれる。返した物は、生成が終わると破棄される。
@@ -443,7 +443,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// この Screen を単独で呼び、結果を待つ。Screen を1つだけ出す Session に包んで呼ぶ。
         /// </summary>
-        /// <param name="caller">呼ぶ側。コンテキスト、Session、Screen のどれか。Session と Screen の中からは <c>this</c> を渡す</param>
+        /// <param name="caller">呼ぶ側。Session か Screen。その中からは <c>this</c> を渡す。一番下の Session は、<see cref="SessionRoot"/> で呼ぶ</param>
         /// <param name="args">引数</param>
         /// <param name="cancellationToken">キャンセルすると、閉じる</param>
         public UniTask<TResult> CallAsync(
