@@ -1,22 +1,22 @@
 namespace Lilja.ScreenManagement
 {
     /// <summary>
-    /// Session を呼んだときの、下にある Session のビューの扱い。呼ばれる側が選ぶ。
+    /// Session を呼んだときの、下にある Session（そのシーンと、中の Screen のプレハブから生成した物）の扱い。呼ばれる側が選ぶ。
     /// </summary>
     public enum BelowMode
     {
         /// <summary>
-        /// 下のビューを止める（非アクティブにする）。閉じたときに元に戻す。既定。
+        /// 下を止める（シーンのルートを非アクティブにする）。閉じたときに元に戻す。既定。
         /// </summary>
         Deactivate,
 
         /// <summary>
-        /// 下のビューを降ろす（破棄する）。閉じたときに作り直す。メモリを空けたいときに選ぶ。
+        /// 下を降ろす（シーンごと破棄する）。閉じたときに作り直す。メモリを空けたいときに選ぶ。
         /// </summary>
         Unload,
 
         /// <summary>
-        /// 下のビューをそのまま動かし続ける。
+        /// 下をそのまま動かし続ける。
         /// </summary>
         KeepActive,
     }
@@ -58,10 +58,10 @@ namespace Lilja.ScreenManagement
     /// </summary>
     public readonly struct ScreenEnterContext
     {
-        internal ScreenEnterContext(ScreenEnterReason reason, bool isViewReloaded)
+        internal ScreenEnterContext(ScreenEnterReason reason, bool isReloaded)
         {
             Reason = reason;
-            IsViewReloaded = isViewReloaded;
+            IsReloaded = isReloaded;
         }
 
         /// <summary>
@@ -70,9 +70,9 @@ namespace Lilja.ScreenManagement
         public ScreenEnterReason Reason { get; }
 
         /// <summary>
-        /// 覆われている間にビューが降ろされ、作り直されたかどうか。<see cref="ScreenEnterReason.Resumed"/> のときだけ true になりうる。
+        /// 覆われている間に降ろされ、作り直されたかどうか。<see cref="ScreenEnterReason.Resumed"/> のときだけ true になりうる。
         /// </summary>
-        public bool IsViewReloaded { get; }
+        public bool IsReloaded { get; }
     }
 
     /// <summary>

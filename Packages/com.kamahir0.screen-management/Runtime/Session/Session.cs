@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 
 namespace Lilja.ScreenManagement
 {
@@ -15,12 +18,17 @@ namespace Lilja.ScreenManagement
     }
 
     /// <summary>
-    /// 上に載っている Session の都合で決まる、ビューの状態。
+    /// 上に載っている Session の都合で決まる、Session のシーンの状態。
     /// </summary>
-    internal enum SessionViewState
+    internal enum SessionSceneState
     {
+        /// <summary> 動いている（呼ばれた直後で、まだシーンができていない間も、ここ） </summary>
         Active,
+
+        /// <summary> 止めてある（シーンのルートを非アクティブにしてある） </summary>
         Inactive,
+
+        /// <summary> 降ろしてある（シーンごと破棄してある） </summary>
         Unloaded,
     }
 
@@ -32,7 +40,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// 1つの Session に足せる Layer の数。描画の順の数値の幅で決まる。
         /// </summary>
-        public const int MaxLayerCount = 20;
+        public const int MaxLayerCount = 19;
 
         // 外のアセンブリから、この型を直接継承させない
         private protected SessionBase() { }
@@ -54,8 +62,17 @@ namespace Lilja.ScreenManagement
         /// </summary>
         public CancellationToken LifetimeToken => _lifetime?.Token ?? CancellationToken.None;
 
+        /// <inheritdoc />
+        public Scene Scene => _scene;
+
         /// <summary>
-        /// この Session を呼んだときの、下にある Session のビューの扱い。既定は、止める。
+        /// 今のシーンが降ろされるとキャンセルされるトークン。シーンが作り直されると、新しいトークンになる。
+        /// シーンが無い間は、キャンセル済みのトークンを返す。
+        /// </summary>
+        public CancellationToken SceneToken => _sceneLifetime?.Token ?? new CancellationToken(true);
+
+        /// <summary>
+        /// この Session を呼んだときの、下にある Session の扱い。既定は、止める。
         /// </summary>
         protected virtual BelowMode BelowMode => BelowMode.Deactivate;
 
@@ -63,6 +80,160 @@ namespace Lilja.ScreenManagement
         /// この Session を呼ぶとき・閉じるときに画面を覆う演出。null なら、コンテキストの演出を使う。
         /// </summary>
         protected virtual ITransition Transition => null;
+
+        /// <summary>
+        /// シーンの名前を決める。既定では、<see cref="ISceneSession{TSelf}"/> で型に宣言した名前を返す。
+        /// 宣言が無ければ null で、基盤が空のシーンを作る。
+        /// 実行時に決めたいとき（コンストラクタで受け取った値で変えるなど）は、上書きする。シーンを用意するたびに呼ばれる。
+        /// </summary>
+        protected virtual string ResolveSceneName()
+        {
+            return (this as ISceneNameSource)?.DeclaredSceneName;
+        }
+
+        /// <summary>
+        /// シーンができる直前に呼ばれる。返した物は、シーンができると破棄される。
+        /// 読み込みの間だけ有効にしたい設定（DI のスコープの親の指定など）に使う。
+        /// </summary>
+        protected virtual IDisposable OnSceneLoading() => null;
+
+        /// <summary>
+        /// シーンができた直後に呼ばれる。上の Session の都合で降ろされた後、作り直されるたびに呼ばれる。
+        /// </summary>
+        protected virtual void OnSceneLoaded() { }
+
+        /// <summary>
+        /// シーンができた直後に呼ばれる。待つ処理が要るときは、こちらを上書きする。
+        /// 既定の実装は <see cref="OnSceneLoaded"/> を呼ぶ。
+        /// </summary>
+        /// <param name="cancellationToken">この Session が閉じ始めるとキャンセルされるトークン</param>
+        protected virtual UniTask OnSceneLoadedAsync(CancellationToken cancellationToken)
+        {
+            OnSceneLoaded();
+            return UniTask.CompletedTask;
+        }
+
+        /// <summary>
+        /// シーンが降ろされる直前に呼ばれる。<see cref="OnSceneLoaded"/> と対になる。
+        /// </summary>
+        protected virtual void OnSceneUnload() { }
+
+        /// <summary>
+        /// 上に Session が呼ばれて、覆われるときに呼ばれる。中の Screen に一時停止が届いた後に呼ばれる。
+        /// </summary>
+        protected virtual UniTask OnCoveredAsync()
+        {
+            return UniTask.CompletedTask;
+        }
+
+        /// <summary>
+        /// 上に呼ばれていた Session が閉じて、先頭に戻ったときに呼ばれる。中の Screen に再開が届く前に呼ばれる。
+        /// </summary>
+        /// <param name="isSceneReloaded">覆われている間に、シーンが降ろされて、作り直されたかどうか</param>
+        /// <param name="cancellationToken">この Session が閉じ始めるとキャンセルされるトークン</param>
+        protected virtual UniTask OnUncoveredAsync(bool isSceneReloaded, CancellationToken cancellationToken)
+        {
+            return UniTask.CompletedTask;
+        }
+
+        /// <summary>
+        /// シーンの中から、部品を型で受け取る。子も探す。非アクティブな物も探す。
+        /// Screen のプレハブから生成した物は、探さない。
+        /// シーンが無いとき、見つからないときは、例外を投げる。
+        /// </summary>
+        /// <typeparam name="T">受け取る部品の型。コンポーネントか、コンポーネントが実装するインターフェース</typeparam>
+        protected T Require<T>()
+            where T : class
+        {
+            if (!HasScene)
+            {
+                throw new ScreenOperationException(
+                    $"{GetType().Name} のシーンが、ありません。シーンができた後（OnSceneLoaded 以降）で、降ろされる前に、受け取ってください。"
+                );
+            }
+
+            T part = null;
+            _scene.GetRootGameObjects(_requireRoots);
+            try
+            {
+                foreach (var root in _requireRoots)
+                {
+                    // Screen のプレハブから生成した物は、同じシーンにいるが、持ち主が違う
+                    if (IsPrefabInstanceOfScreen(root))
+                    {
+                        continue;
+                    }
+
+                    part = root.GetComponentInChildren(typeof(T), true) as T;
+                    if (part != null)
+                    {
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                _requireRoots.Clear();
+            }
+
+            // 見つからないまま進むと、後で、原因から離れた場所で null の例外になる。ここで止める
+            // 経緯: session-scene / テスト: Session_require_throws_when_part_is_missing
+            if (part == null)
+            {
+                throw new ScreenOperationException(
+                    $"{GetType().Name} のシーンの中に、{typeof(T).Name} が見つかりません。"
+                );
+            }
+
+            return part;
+        }
+
+        /// <summary>
+        /// Screen のプレハブのアセットを、先に読んでおく。出すときに、読み込みを待たずに済む。
+        /// 握りは、返した物を破棄するか、この Session が閉じると、手放される。
+        /// 読み込みに失敗しても、例外は投げない（ログに出す）。出すときに、もう一度読み込む。
+        /// </summary>
+        /// <typeparam name="TScreen">プレハブのキーを型に宣言した Screen</typeparam>
+        protected IDisposable Preload<TScreen>()
+            where TScreen : IPrefabScreen<TScreen>
+        {
+            return Preload(TScreen.PrefabKey);
+        }
+
+        /// <summary>
+        /// キーを指定して、プレハブのアセットを先に読んでおく。
+        /// </summary>
+        /// <param name="prefabKey">プレハブのキー</param>
+        protected IDisposable Preload(string prefabKey)
+        {
+            if (string.IsNullOrEmpty(prefabKey))
+            {
+                throw new ArgumentException("[Lilja.ScreenManagement] プレハブのキーが空です。", nameof(prefabKey));
+            }
+
+            SessionProcedures.RequireRunning(this, "先読み");
+            var preload = new PrefabPreload(prefabKey);
+            _preloads.Add(preload);
+            preload.RunAsync(Context.Assets).Forget();
+            return preload;
+        }
+
+        /// <summary>
+        /// ほかの Session が使うプレハブを、まとめて先に読んでおく。何を読むかは、その Session が宣言する。
+        /// </summary>
+        /// <typeparam name="TSession">使うプレハブを型に宣言した Session</typeparam>
+        protected IDisposable PreloadSession<TSession>()
+            where TSession : IPreloadableSession<TSession>
+        {
+            var list = new PreloadList().Session<TSession>();
+            var group = new PreloadGroup();
+            foreach (var key in list.Keys)
+            {
+                group.Add(Preload(key));
+            }
+
+            return group;
+        }
 
         /// <summary>
         /// Layer を足す。足した順が、奥から手前の順になる。
@@ -137,12 +308,14 @@ namespace Lilja.ScreenManagement
         /// <param name="dispose">閉じた Screen を破棄するか。false なら、閉じるだけで残し、後でもう一度出せる</param>
         protected async UniTask CloseAsync(SessionLayer layer, bool dispose = true)
         {
-            // 渡された Layer が使えないときの例外も、ほかの操作と同じく、待ったときに届くようにする
+            // 渡された Layer が使えないときの例外も、「出して待つ」と同じく、待ったときに届くようにする
             await SessionProcedures.CloseLayerAsync(RequireOwnLayer(layer), dispose);
         }
 
-        // 自分が足した Layer だけを動かせる。ここで拒まなくても、持ち主の Session は先頭にいないので、後の検査で拒まれる。
-        // ここで拒むのは、理由（別の Session の Layer だから）を、そのまま伝えるため
+        // 自分が足した Layer だけを動かせる。「閉じる」は、この検査だけが守っている。
+        // 後の検査は、Layer の持ち主が先頭かどうかを見る。外すと、覆われている下の Session が、
+        // 上に呼んだ Session の Layer を渡して、上の Session の Screen を閉じられる
+        // 経緯: session-operations / テスト: Covered_session_cannot_close_layer_of_upper_session
         private ScreenLayer RequireOwnLayer(SessionLayer layer)
         {
             var slot = layer.Slot;
@@ -156,8 +329,119 @@ namespace Lilja.ScreenManagement
 
         internal SessionState State { get; set; }
 
-        /// <summary> 今のビューの状態（上の Session の都合で決まる） </summary>
-        internal SessionViewState ViewState { get; set; }
+        /// <summary> 今のシーンの状態（上の Session の都合で決まる） </summary>
+        internal SessionSceneState SceneState { get; set; }
+
+        /// <summary> シーンがあるか（読み込んだか、作ったシーンが、今ある） </summary>
+        internal bool HasScene => _scene.IsValid() && _scene.isLoaded;
+
+        /// <summary> 今のシーンが、アセットから読み込んだ物か。作った空のシーンなら false </summary>
+        internal bool IsSceneAsset { get; private set; }
+
+        /// <summary> 覆われている間に、シーンが降ろされて、作り直された </summary>
+        internal bool IsSceneReloaded { get; set; }
+
+        /// <summary> シーンができた後のフックを呼んだ（対になるフックを呼ぶ必要がある） </summary>
+        internal bool IsSceneLoadedNotified { get; private set; }
+
+        /// <summary> 止めるときに、基盤が非アクティブにしたルート。戻すときは、これだけを戻す </summary>
+        internal List<GameObject> DeactivatedRoots { get; } = new();
+
+        /// <summary> 覆われている間、基盤が切った当たり判定の部品。先頭に戻ったら、これだけを戻す </summary>
+        internal List<BaseRaycaster> DisabledRaycasters { get; } = new();
+
+        /// <summary> 作るシーンの名前の元。既定は、型の名前 </summary>
+        internal virtual string SceneLabel => GetType().Name;
+
+        internal string GetSceneName() => ResolveSceneName();
+
+        internal void SetScene(Scene scene, bool isAsset)
+        {
+            _scene = scene;
+            IsSceneAsset = isAsset;
+        }
+
+        internal void ClearScene()
+        {
+            _scene = default;
+            IsSceneAsset = false;
+            DeactivatedRoots.Clear();
+            DisabledRaycasters.Clear();
+        }
+
+        internal IDisposable InvokeOnSceneLoading() => OnSceneLoading();
+
+        internal UniTask InvokeOnSceneLoadedAsync(CancellationToken cancellationToken)
+        {
+            _sceneLifetime = new CancellationTokenSource();
+            IsSceneLoadedNotified = true;
+            return OnSceneLoadedAsync(cancellationToken);
+        }
+
+        internal void InvokeOnSceneUnload()
+        {
+            // シーンができた直後の通知を届けていなければ、降ろす直前の通知も届けない。2つは必ず対で届ける
+            if (!IsSceneLoadedNotified)
+            {
+                return;
+            }
+
+            IsSceneLoadedNotified = false;
+            try
+            {
+                OnSceneUnload();
+            }
+            finally
+            {
+                var lifetime = _sceneLifetime;
+                _sceneLifetime = null;
+                try
+                {
+                    lifetime?.Cancel();
+                }
+                catch (Exception exception)
+                {
+                    SessionProcedures.Log($"{GetType().Name} の、シーンの寿命の通知", exception);
+                }
+
+                lifetime?.Dispose();
+            }
+        }
+
+        internal UniTask InvokeOnCoveredAsync() => OnCoveredAsync();
+
+        internal UniTask InvokeOnUncoveredAsync(bool isSceneReloaded, CancellationToken cancellationToken)
+        {
+            return OnUncoveredAsync(isSceneReloaded, cancellationToken);
+        }
+
+        /// <summary> 覆われた通知を届けていて、戻った通知をまだ届けていない </summary>
+        internal bool IsCoveredNotified { get; set; }
+
+        /// <summary> 先読みの握りを、全部手放す。Session が閉じるときに呼ぶ </summary>
+        internal void ReleasePreloads()
+        {
+            foreach (var preload in _preloads)
+            {
+                preload.Dispose();
+            }
+
+            _preloads.Clear();
+        }
+
+        /// <summary> この Session の Screen が、プレハブから生成した物か </summary>
+        internal bool IsPrefabInstanceOfScreen(GameObject root)
+        {
+            foreach (var layer in _layers)
+            {
+                if (layer.CurrentScreen != null && layer.CurrentScreen.PrefabRoot == root)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         /// <summary>
         /// 下を覆う効力が出ているか。この Session か、その上に呼ばれた Session が、見せる物を出した（または、覆っている間に出し始めた）ときに true になる。
@@ -239,6 +523,10 @@ namespace Lilja.ScreenManagement
 
         private readonly List<ScreenLayer> _layers = new();
         private readonly List<SessionLayer> _layerValues = new();
+        private readonly List<PrefabPreload> _preloads = new();
+        private readonly List<GameObject> _requireRoots = new();
+        private Scene _scene;
+        private CancellationTokenSource _sceneLifetime;
         private CancellationTokenSource _lifetime;
         private CancellationTokenRegistration _callerRegistration;
         private CancellationTokenRegistration _lowerRegistration;
@@ -351,6 +639,8 @@ namespace Lilja.ScreenManagement
         protected override BelowMode BelowMode => _screen.GetBelowModeWhenCalledAlone();
 
         protected override ITransition Transition => _screen.GetTransitionWhenCalledAlone();
+
+        internal override string SceneLabel => _screen.GetType().Name;
 
         protected override async UniTask<TResult> RunAsync(
             TArgs args,

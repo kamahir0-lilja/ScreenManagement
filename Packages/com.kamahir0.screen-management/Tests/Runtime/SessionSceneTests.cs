@@ -1,0 +1,598 @@
+using System;
+using System.Collections;
+using System.Text.RegularExpressions;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace Lilja.ScreenManagement.Tests
+{
+    /// <summary>
+    /// Awake の時点で、自分がいたシーンの名前を覚える部品。
+    /// </summary>
+    public sealed class AwakeSceneProbe : MonoBehaviour
+    {
+        public string SceneAtAwake { get; private set; }
+
+        private void Awake()
+        {
+            SceneAtAwake = gameObject.scene.name;
+        }
+    }
+
+    /// <summary>
+    /// Session のシーンと、その中に生成される Screen のプレハブの動作のテスト。
+    /// </summary>
+    public sealed class SessionSceneTests : ScreenManagementTestBase
+    {
+        /// <summary>
+        /// 中身が合図（release）を待つだけの Session を作る。始まるときに、渡した関数を呼ぶ。
+        /// </summary>
+        private static ScriptSession Waiting(
+            UniTaskCompletionSource<string> release,
+            Func<ScriptSession, UniTask> onStart = null,
+            BelowMode below = BelowMode.Deactivate,
+            string scene = null,
+            EventLog log = null,
+            string name = "Session",
+            ITransition transition = null
+        )
+        {
+            return new ScriptSession(
+                async (session, _, cancellationToken) =>
+                {
+                    if (onStart != null)
+                    {
+                        await onStart(session);
+                    }
+                    return await release.Task.AttachExternalCancellation(cancellationToken);
+                },
+                below,
+                transition,
+                scene,
+                log,
+                name
+            );
+        }
+
+        private static bool IsLoaded(Scene scene)
+        {
+            return scene.IsValid() && scene.isLoaded;
+        }
+
+        [UnityTest]
+        public IEnumerator Session_without_scene_declaration_gets_an_empty_scene() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var context = TestContext.Create();
+                var release = new UniTaskCompletionSource<string>();
+                var session = Waiting(release);
+                Assert.IsFalse(IsLoaded(session.Scene), "呼ぶ前は、シーンは無い");
+
+                var task = session.CallAsync(context, "a");
+                await TestAsync.Until(() => context.Sessions.Count == 1 && !context.IsOperating, "開始");
+
+                var scene = session.Scene;
+                Assert.IsTrue(IsLoaded(scene), "シーンを宣言しない Session にも、シーンがある");
+                Assert.AreEqual(0, scene.rootCount, "基盤が作ったシーンは、空");
+                Assert.AreNotEqual(scene, SceneManager.GetActiveScene());
+
+                release.TrySetResult("end");
+                await TestAsync.Result(task, "結果");
+
+                Assert.IsFalse(IsLoaded(scene), "閉じると、作ったシーンも降ろされる");
+            });
+
+        [UnityTest]
+        public IEnumerator Prefab_is_instantiated_into_session_scene() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                var release = new UniTaskCompletionSource<string>();
+                var screen = new ProbeScreen(
+                    "S",
+                    log,
+                    TestPrefabs.Custom("Awake", root => root.AddComponent<AwakeSceneProbe>())
+                );
+                var session = Waiting(release, s => s.NewLayer().ShowAsync(screen, "a"));
+
+                var task = session.CallAsync(context, "a");
+                await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
+
+                Assert.AreEqual(session.Scene, screen.Root.scene, "プレハブから生成した物は、所属する Session のシーンにいる");
+                Assert.AreEqual(
+                    session.Scene.name,
+                    screen.Part<AwakeSceneProbe>().SceneAtAwake,
+                    "Awake の時点で、もう Session のシーンにいる"
+                );
+                Assert.AreEqual(1, session.Scene.rootCount);
+
+                release.TrySetResult("end");
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Session_scene_is_unloaded_when_session_closes() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot", typeof(TestView)));
+                var release = new UniTaskCompletionSource<string>();
+                var screen = new ProbeScreen("S", log);
+                var session = Waiting(
+                    release,
+                    s => s.NewLayer().ShowAsync(screen, "a"),
+                    scene: "World",
+                    log: log,
+                    name: "W"
+                );
+                var disposed = false;
+                session.SceneLoading = () =>
+                {
+                    log.Add("W:SceneLoading:Begin");
+                    return new Scope(() =>
+                    {
+                        disposed = true;
+                        log.Add("W:SceneLoading:End");
+                    });
+                };
+
+                var task = session.CallAsync(context, "a");
+                await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
+
+                var scene = session.Scene;
+                Assert.IsTrue(IsLoaded(scene));
+                Assert.AreEqual(1, context.Scenes().LoadCountOf("World"), "宣言したシーンを、読み込み口から読み込む");
+                Assert.IsTrue(disposed, "シーンができる直前のフックが返した物は、読み込みの後に破棄される");
+                Assert.IsFalse(session.SceneToken.IsCancellationRequested);
+                var sceneToken = session.SceneToken;
+
+                release.TrySetResult("end");
+                await TestAsync.Result(task, "結果");
+
+                Assert.IsFalse(IsLoaded(scene), "閉じると、シーンも降ろされる");
+                Assert.AreEqual(1, context.Scenes().UnloadCount);
+                Assert.IsTrue(sceneToken.IsCancellationRequested, "シーンが降ろされると、シーンのトークンがキャンセルされる");
+                log.AssertOrder(
+                    "W:SceneLoading",
+                    "W:SceneLoading:End",
+                    "W:SceneLoaded",
+                    "S:PrefabLoaded",
+                    "S:PrefabUnload",
+                    "W:SceneUnload"
+                );
+            });
+
+        [UnityTest]
+        public IEnumerator Session_receives_parts_from_its_scene_but_not_from_screen_prefabs() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                context.Scenes().Register(
+                    "World",
+                    scene =>
+                    {
+                        var root = TestSceneLoader.AddRoot(scene, "WorldRoot");
+                        var child = new GameObject("Child", typeof(TestView));
+                        child.transform.SetParent(root.transform, false);
+                        child.SetActive(false);
+                    }
+                );
+                var release = new UniTaskCompletionSource<string>();
+                var screen = new ProbeScreen("S", log);
+                var session = Waiting(release, s => s.NewLayer().ShowAsync(screen, "a"), scene: "World");
+
+                var task = session.CallAsync(context, "a");
+                await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
+
+                var part = session.Part<TestView>();
+                Assert.AreEqual("Child", part.gameObject.name, "シーンの中の部品を、子からも、非アクティブな物からも、型で受け取れる");
+                Assert.AreNotSame(screen.View, part, "Screen のプレハブから生成した物は、探さない");
+
+                release.TrySetResult("end");
+                await TestAsync.Result(task, "結果");
+                Assert.Throws<ScreenOperationException>(() => session.Part<TestView>(), "シーンが無くなった後は、受け取れない");
+            });
+
+        [UnityTest]
+        public IEnumerator Session_require_throws_when_part_is_missing() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                var release = new UniTaskCompletionSource<string>();
+                // Screen のプレハブには TestView があるが、Session のシーン（空）には無い
+                var screen = new ProbeScreen("S", log);
+                var session = Waiting(release, s => s.NewLayer().ShowAsync(screen, "a"));
+
+                var task = session.CallAsync(context, "a");
+                await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
+
+                var exception = Assert.Throws<ScreenOperationException>(() => session.Part<TestView>());
+                StringAssert.Contains("TestView", exception.Message, "何が見つからなかったかを伝える");
+
+                release.TrySetResult("end");
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Lower_is_stopped_when_upper_scene_is_loaded() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                context.Scenes().Register("Upper", scene => TestSceneLoader.AddRoot(scene, "UpperRoot"));
+                var lowerRelease = new UniTaskCompletionSource<string>();
+                var a = new ProbeScreen("A", log);
+                var lower = Waiting(lowerRelease, s => s.NewLayer().ShowAsync(a, "a"));
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+
+                // 上の Session は、シーンを持つが、Screen は出さない
+                var upperRelease = new UniTaskCompletionSource<string>();
+                var upper = Waiting(upperRelease, scene: "Upper");
+                var upperTask = upper.CallAsync(lower, "u");
+                await TestAsync.Until(() => context.Sessions.Count == 2 && !context.IsOperating, "上の開始");
+
+                Assert.IsFalse(a.Root.activeSelf, "上のシーンが読み込まれたら、Screen を出していなくても、下は止まる");
+
+                upperRelease.TrySetResult("end");
+                await TestAsync.Result(upperTask, "上の結果");
+                Assert.IsTrue(a.Root.activeSelf, "上が閉じたら、下は動き出す");
+
+                lowerRelease.TrySetResult("end");
+                await TestAsync.Result(lowerTask, "下の結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Lower_is_stopped_before_upper_scene_loads_when_covered() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create(new RecordingTransition(log));
+                var lowerRelease = new UniTaskCompletionSource<string>();
+                var a = new ProbeScreen("A", log);
+                var lower = Waiting(lowerRelease, s => s.NewLayer().ShowAsync(a, "a"));
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+
+                // 上のシーンが読み込まれる時点で、下が動いているかを覚える
+                bool? lowerActiveWhileLoading = null;
+                context.Scenes().Register("Upper", _ => lowerActiveWhileLoading = a.Root.activeSelf);
+                var upperRelease = new UniTaskCompletionSource<string>();
+                var upper = Waiting(upperRelease, scene: "Upper");
+                var upperTask = upper.CallAsync(lower, "u");
+                await TestAsync.Until(() => context.Sessions.Count == 2 && !context.IsOperating, "上の開始");
+
+                Assert.AreEqual(false, lowerActiveWhileLoading, "画面を覆っている間は、上のシーンを読み込む前に、下を止める");
+
+                upperRelease.TrySetResult("end");
+                await TestAsync.Result(upperTask, "上の結果");
+                lowerRelease.TrySetResult("end");
+                await TestAsync.Result(lowerTask, "下の結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Scene_is_unloaded_after_prefabs_and_restored_before_them() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                var lowerRelease = new UniTaskCompletionSource<string>();
+                var a = new ProbeScreen("A", log);
+                var lower = Waiting(
+                    lowerRelease,
+                    s => s.NewLayer().ShowAsync(a, "a"),
+                    scene: "World",
+                    log: log,
+                    name: "L"
+                );
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+                var firstScene = lower.Scene;
+
+                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upperTask = upper.CallAsync(lower, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+
+                Assert.IsFalse(IsLoaded(firstScene), "下を降ろすと、下の Session のシーンも降ろされる");
+                Assert.IsFalse(IsLoaded(lower.Scene));
+                Assert.IsNull(a.Root);
+                log.AssertOrder("A:PrefabUnload", "L:SceneUnload");
+
+                upper.Finish("x");
+                await TestAsync.Result(upperTask, "上の結果");
+
+                Assert.IsTrue(IsLoaded(lower.Scene), "戻ると、シーンが作り直される");
+                Assert.AreNotEqual(firstScene, lower.Scene);
+                Assert.AreEqual(2, context.Scenes().LoadCountOf("World"));
+                Assert.AreEqual(lower.Scene, a.Root.scene, "作り直したプレハブの物は、作り直したシーンにいる");
+                log.AssertOrder(
+                    "L:SceneUnload",
+                    "L:SceneLoading",
+                    "L:SceneLoaded",
+                    "A:PrefabLoaded",
+                    "L:Uncovered(reloaded)",
+                    "A:Enter(Resumed,reloaded)"
+                );
+
+                lowerRelease.TrySetResult("end");
+                await TestAsync.Result(lowerTask, "下の結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Empty_scene_is_recreated_after_being_unloaded() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                var lowerRelease = new UniTaskCompletionSource<string>();
+                var a = new ProbeScreen("A", log);
+                var lower = Waiting(lowerRelease, s => s.NewLayer().ShowAsync(a, "a"));
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+                var firstScene = lower.Scene;
+                // 利用者が、Session のシーンに自分で置いた物
+                var extra = TestSceneLoader.AddRoot(firstScene, "Extra");
+
+                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upperTask = upper.CallAsync(lower, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+                await UniTask.Yield();
+
+                Assert.IsFalse(IsLoaded(firstScene), "基盤が作った空のシーンも、降ろされる");
+                Assert.IsTrue(extra == null, "シーンに置いてあった物は、シーンと一緒に破棄される");
+
+                upper.Finish("x");
+                await TestAsync.Result(upperTask, "上の結果");
+
+                Assert.IsTrue(IsLoaded(lower.Scene), "戻ると、空のシーンが作り直される");
+                Assert.AreEqual(lower.Scene, a.Root.scene);
+
+                lowerRelease.TrySetResult("end");
+                await TestAsync.Result(lowerTask, "下の結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Created_scene_is_not_made_active() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                var lowerRelease = new UniTaskCompletionSource<string>();
+                var lower = Waiting(lowerRelease, scene: "World");
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => context.Sessions.Count == 1 && !context.IsOperating, "下の開始");
+                Assert.AreEqual(lower.Scene, SceneManager.GetActiveScene(), "アセットから読み込んだシーンは、アクティブになる");
+
+                // シーンを宣言しないポップアップを重ねる
+                var popup = new ProbeScreen("P", log) { AloneMode = BelowMode.KeepActive };
+                var popupTask = popup.CallAsync(lower, "p");
+                await TestAsync.Until(() => log.Contains("P:Enter(Opened)"), "ポップアップの表示");
+
+                Assert.AreNotEqual(lower.Scene, popup.Root.scene, "ポップアップは、自分の Session の空のシーンにいる");
+                Assert.AreEqual(
+                    lower.Scene,
+                    SceneManager.GetActiveScene(),
+                    "基盤が作った空のシーンは、アクティブにしない（照明の設定が変わるため）"
+                );
+
+                popup.Finish("x");
+                await TestAsync.Result(popupTask, "ポップアップの結果");
+                lowerRelease.TrySetResult("end");
+                await TestAsync.Result(lowerTask, "下の結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Session_is_notified_when_covered_and_uncovered() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                var lowerRelease = new UniTaskCompletionSource<string>();
+                var a = new ProbeScreen("A", log);
+                var lower = Waiting(lowerRelease, s => s.NewLayer().ShowAsync(a, "a"), log: log, name: "L");
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+                Assert.IsFalse(log.Contains("L:Covered"));
+
+                var upper = new ProbeScreen("U", log);
+                var upperTask = upper.CallAsync(lower, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+                log.AssertOrder("A:Exit(Paused)", "L:Covered", "U:Enter(Opened)");
+                Assert.IsFalse(log.Contains("L:Uncovered"));
+
+                upper.Finish("x");
+                await TestAsync.Result(upperTask, "上の結果");
+                log.AssertOrder("L:Covered", "L:Uncovered", "A:Enter(Resumed)");
+                Assert.AreEqual(1, log.CountOf("L:Covered"));
+                Assert.AreEqual(1, log.CountOf("L:Uncovered"));
+
+                lowerRelease.TrySetResult("end");
+                await TestAsync.Result(lowerTask, "下の結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Covering_cuts_input_of_everything_in_lower_session_scene() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var eventSystemObject = new GameObject("EventSystem", typeof(EventSystem));
+                try
+                {
+                    var log = new EventLog();
+                    var context = TestContext.Create();
+                    // Screen のプレハブの外に、カメラの当たり判定と、選択できる物を持つシーン
+                    context.Scenes().Register(
+                        "World",
+                        scene =>
+                        {
+                            TestSceneLoader.AddRoot(scene, "WorldCamera", typeof(Camera), typeof(PhysicsRaycaster));
+                            TestSceneLoader.AddRoot(scene, "WorldButton");
+                        }
+                    );
+                    var lowerRelease = new UniTaskCompletionSource<string>();
+                    var lower = Waiting(lowerRelease, scene: "World");
+                    var lowerTask = lower.CallAsync(context, "l");
+                    await TestAsync.Until(() => context.Sessions.Count == 1 && !context.IsOperating, "下の開始");
+                    var raycaster = lower.Part<PhysicsRaycaster>();
+                    var button = lower.Scene.GetRootGameObjects()[1];
+                    EventSystem.current.SetSelectedGameObject(button);
+                    Assert.IsTrue(raycaster.enabled);
+
+                    // 下をそのまま動かすポップアップを重ねる
+                    var popup = new ProbeScreen("P", log) { AloneMode = BelowMode.KeepActive };
+                    var popupTask = popup.CallAsync(lower, "p");
+                    await TestAsync.Until(() => log.Contains("P:Enter(Opened)"), "ポップアップの表示");
+
+                    Assert.IsTrue(raycaster.gameObject.activeSelf, "下は、動いたまま");
+                    Assert.IsFalse(raycaster.enabled, "Screen のプレハブの外にある当たり判定も、切られる");
+                    Assert.IsNull(
+                        EventSystem.current.currentSelectedGameObject,
+                        "Screen のプレハブの外にある物の選択も、外される"
+                    );
+
+                    popup.Finish("x");
+                    await TestAsync.Result(popupTask, "ポップアップの結果");
+                    Assert.IsTrue(raycaster.enabled, "先頭に戻ると、当たり判定は元に戻る");
+
+                    lowerRelease.TrySetResult("end");
+                    await TestAsync.Result(lowerTask, "下の結果");
+                }
+                finally
+                {
+                    UnityEngine.Object.Destroy(eventSystemObject);
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Scene_canvases_are_drawn_behind_all_layers() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                context.Scenes().Register(
+                    "World",
+                    scene =>
+                    {
+                        var canvas = TestSceneLoader.AddRoot(scene, "Background", typeof(RectTransform), typeof(Canvas));
+                        canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+                        canvas.GetComponent<Canvas>().sortingOrder = 500;
+                    }
+                );
+                var release = new UniTaskCompletionSource<string>();
+                var screen = new ProbeScreen("S", log, TestPrefabs.Canvases(1));
+                var session = Waiting(release, s => s.NewLayer().ShowAsync(screen, "a"), scene: "World");
+
+                var task = session.CallAsync(context, "a");
+                await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
+
+                Assert.Less(
+                    session.Part<Canvas>().sortingOrder,
+                    screen.Canvases[0].sortingOrder,
+                    "Session のシーンに置いた Canvas は、一番奥の Layer の Screen より奥に描かれる"
+                );
+
+                release.TrySetResult("end");
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Scene_load_failure_fails_the_call_and_restores_lower() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                context.Scenes().Failures["Broken"] = new InvalidOperationException("scene failed");
+                var lowerRelease = new UniTaskCompletionSource<string>();
+                var a = new ProbeScreen("A", log);
+                var lower = Waiting(lowerRelease, s => s.NewLayer().ShowAsync(a, "a"));
+                var lowerTask = lower.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
+
+                var upperRelease = new UniTaskCompletionSource<string>();
+                var upper = Waiting(upperRelease, scene: "Broken", log: log, name: "U");
+                var caught = await TestAsync.Settle(upper.CallAsync(lower, "u"), "上の呼び出し");
+
+                Assert.AreEqual("scene failed", caught?.Message, "原因が、そのまま届く");
+                Assert.AreEqual(1, context.Sessions.Count, "開けなかった Session は、積まれない");
+                Assert.IsTrue(a.Root.activeSelf, "下は、動いたまま");
+                Assert.IsFalse(log.Contains("U:SceneLoaded"), "シーンができた後のフックは、呼ばれない");
+                Assert.IsFalse(log.Contains("U:SceneUnload"), "対になるフックも、呼ばれない");
+                log.AssertOrder("A:Exit(Paused)", "A:Enter(Resumed)");
+
+                lowerRelease.TrySetResult("end");
+                await TestAsync.Result(lowerTask, "下の結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Scene_loaded_hook_failure_fails_the_call_and_unloads_the_scene() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                var release = new UniTaskCompletionSource<string>();
+                var session = Waiting(release, scene: "World", log: log, name: "W");
+                session.SceneLoadedException = new InvalidOperationException("hook failed");
+
+                var caught = await TestAsync.Settle(session.CallAsync(context, "a"), "呼び出し");
+
+                Assert.AreEqual("hook failed", caught?.Message, "原因が、そのまま届く");
+                Assert.AreEqual(0, context.Sessions.Count, "開けなかった Session は、積まれない");
+                Assert.AreEqual(1, context.Scenes().UnloadCount, "読み込んだシーンは、降ろされる");
+                Assert.IsFalse(IsLoaded(session.Scene));
+                log.AssertOrder("W:SceneLoaded", "W:SceneUnload");
+            });
+
+        [UnityTest]
+        public IEnumerator Too_many_canvases_in_scene_fails_the_call() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var context = TestContext.Create();
+                context.Scenes().Register(
+                    "Crowded",
+                    scene =>
+                    {
+                        var root = TestSceneLoader.AddRoot(scene, "Root", typeof(RectTransform));
+                        for (var i = 0; i < 41; i++)
+                        {
+                            var child = new GameObject($"Canvas{i}", typeof(RectTransform), typeof(Canvas));
+                            child.transform.SetParent(root.transform, false);
+                        }
+                    }
+                );
+                var release = new UniTaskCompletionSource<string>();
+                var session = Waiting(release, scene: "Crowded");
+
+                var caught = await TestAsync.Settle(session.CallAsync(context, "a"), "呼び出し");
+
+                Assert.IsInstanceOf<ScreenOperationException>(caught, "シーンに置ける Canvas の数を超えたら、呼べない");
+                Assert.AreEqual(0, context.Sessions.Count);
+                Assert.AreEqual(1, context.Scenes().UnloadCount, "読み込んだシーンは、降ろされる");
+            });
+
+        private sealed class Scope : IDisposable
+        {
+            public Scope(Action onDispose)
+            {
+                _onDispose = onDispose;
+            }
+
+            public void Dispose()
+            {
+                _onDispose();
+            }
+
+            private readonly Action _onDispose;
+        }
+    }
+}

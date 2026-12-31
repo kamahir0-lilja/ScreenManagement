@@ -21,9 +21,12 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary>
-        /// Session が足した Layer を指しているかどうか。<c>default</c> は、どの Layer も指さない。
+        /// 今ある Layer を指しているかどうか。<c>default</c> は、どの Layer も指さない。
+        /// 持ち主の Session が閉じた後は、false になる。
         /// </summary>
-        public bool IsValid => _owner != null;
+        // 持ち主が閉じたことを、値から分かるようにする。外すと、値を持ち続けた側が、閉じた Session の Layer を、空いている Layer と見分けられない
+        // 経緯: session-operations / テスト: Layer_value_becomes_invalid_when_session_closes
+        public bool IsValid => _owner != null && _owner.State != SessionState.Closed;
 
         /// <summary>
         /// この Layer を持つ Session。どの Layer も指していなければ null。

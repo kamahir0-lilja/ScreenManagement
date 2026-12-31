@@ -57,18 +57,19 @@ using Lilja.ScreenManagement;
 
 画面を「関数のように呼んで、結果を `await` で受け取る」ためのライブラリです。呼ばれる画面は、どこから呼ばれたかを知らずに、自分のことだけを書けます。
 
-- **Session** は、呼んで結果を待つ単位です。引数と結果を持ちます。呼ぶと、下にある Session を覆います。
-- **Screen** は、Session の中に出す画面です。本体は純粋な C# のクラスで、ビュー（Prefab や Scene）より長く生きます。
+- **Session** は、呼んで結果を待つ単位です。引数と結果を持ちます。**シーンを1つ持ち**、呼ぶと、下にある Session を覆います。
+- **Screen** は、Session の中に出す画面です。本体は純粋な C# のクラスで、**プレハブを1つ持てます**。プレハブから生成した物は、所属する Session のシーンに置かれます。
 - **Layer** は、Session の中の Screen の置き場です。Session が自由に足します。足した順が、奥から手前の順になります。
-- 上に Session を呼んだ側は、破棄されずに結果を待ち続けます。待っている間、ビューだけを降ろしてメモリを空けることもできます。
+- 上に Session を呼んだ側は、破棄されずに結果を待ち続けます。待っている間、シーンごと降ろしてメモリを空けることもできます。
 
 | 部品 | 役割 |
 | --- | --- |
 | `SessionContext` | Session を積む場所と、共通の設定（既定の演出、アセットの読み込み方） |
 | `Session<TArgs, TResult>` | 呼んで結果を待つ単位。中で Layer を足し、Screen を出し、結果を決める |
+| `ISceneSession<TSelf>` | Session に付けると、シーンのアセットを持つ Session になる |
 | `Screen<TArgs, TResult>` | Layer に出す画面。単独で呼ぶこともできる |
+| `IPrefabScreen<TSelf>` | Screen に付けると、プレハブを持つ Screen になる |
 | `SessionLayer` | Session の中の Screen の置き場を指す値。1つの Layer に載る Screen は1つ |
-| `IViewHandle` | ビューの実体。`PrefabViewHandle` と `SceneViewHandle` を同梱 |
 | `ITransition` | 画面を覆う演出（フェードなど） |
 
 ### 1. コンテキストを作る
@@ -79,20 +80,17 @@ var context = SessionContext.Create(transition: new MyFade());
 
 - `transition` は、Session を呼ぶとき・閉じるときに画面を覆う演出です。省くと覆いません。
 - プレハブは、既定では `Resources` から読みます。Addressables を使う場合は `prefabProvider: new AddressablePrefabProvider()` を渡します。
+- シーンは、既定では名前で追加の読み込みをします（Build Settings に登録したシーン）。読み込み方を変える場合は `sceneLoader` を渡します。
 
 ### 2. Screen を書いて、呼ぶ
 
 単純な画面は、Screen を1つ書くだけで呼べます。
 
 ```csharp
-public sealed class NameInputScreen : Screen<string, string>
+public sealed class NameInputScreen : Screen<string, string>, IPrefabScreen<NameInputScreen>
 {
-    // ビューの実体。省くと、ビューを持たない Screen になる
-    protected override IViewHandle ViewHandle => new PrefabViewHandle("Screens/NameInput");
-
-    // ビューのコンポーネントは、型で受け取る。ビューが作り直されるたびに、入れ直される
-    [View]
-    private NameInputView _view;
+    // プレハブのキー。型に宣言するので、インスタンスを作らずに先読みできる
+    public static string PrefabKey => "Screens/NameInput";
 
     protected override UniTask InitializeAsync(string defaultName, CancellationToken cancellationToken)
     {
@@ -100,24 +98,28 @@ public sealed class NameInputScreen : Screen<string, string>
         return UniTask.CompletedTask;
     }
 
-    protected override void OnViewLoaded()
+    protected override void OnPrefabLoaded()
     {
-        _view.SetName(_name);
-        _view.OkButton.onClick.AddListener(OnClickOk);
+        // プレハブから生成した物の中の部品を、型で受け取る。見つからなければ例外になる
+        _input = Require<NameInput>();
+        _input.SetName(_name);
+        _input.OkButton.onClick.AddListener(OnClickOk);
     }
 
-    protected override void OnViewUnload()
+    protected override void OnPrefabUnload()
     {
-        _view.OkButton.onClick.RemoveListener(OnClickOk);
+        _input.OkButton.onClick.RemoveListener(OnClickOk);
+        _input = null;
     }
 
     private void OnClickOk()
     {
-        _name = _view.Name;
+        _name = _input.Name;
         Complete(_name); // 結果を返す。呼んだ側の await が再開する
     }
 
     private string _name;
+    private NameInput _input;
 }
 ```
 
@@ -126,33 +128,35 @@ public sealed class NameInputScreen : Screen<string, string>
 var name = await new NameInputScreen().CallAsync(context, "ななし");
 ```
 
+- `IPrefabScreen<TSelf>` を付けない Screen は、プレハブを持ちません（ロジックだけの Screen）。
+- プレハブのキーを実行時に決めたいときは、`ResolvePrefabKey()` を上書きします。
+- 単独で呼んだ Screen には、基盤が Session を1つ用意します。
+
 Screen や Session の中から別の画面を呼ぶときは、**自分自身を「呼ぶ側」として渡します**。誰が呼んだかを、基盤が知るためです。
 
 ```csharp
-var result = await new BattleScreen(enemies).CallAsync(this, default, cancellationToken);
+var result = await new BattleSession().CallAsync(this, args, cancellationToken);
 ```
 
 ### 3. Session を書く
 
-複数の Screen を組み合わせるとき、共通の背景やヘッダーを出したいとき、結果を自分で組み立てたいときは、Session を書きます。
+複数の Screen を組み合わせるとき、シーンを使うとき、共通の背景やヘッダーを出したいとき、結果を自分で組み立てたいときは、Session を書きます。
 
 ```csharp
-public sealed class MenuSession : Session<MenuArgs, MenuResult>
+public sealed class MenuSession : Session<MenuArgs, MenuResult>, ISceneSession<MenuSession>
 {
+    // シーンのアセットの名前。共通の背景は、このシーンに置いておけばよい
+    public static string SceneName => "Menu";
+
     protected override async UniTask<MenuResult> RunAsync(MenuArgs args, CancellationToken cancellationToken)
     {
-        // Layer を足す。足した順が、奥から手前の順になる
-        var background = AddLayer();
+        // Layer を足す。足した順が、奥から手前の順になる。シーンに置いた Canvas は、どの Layer よりも奥に描かれる
         var content = AddLayer();
         var header = AddLayer();
 
-        // まとめて出す。奥の Layer から読み込み、3つが揃ってから入場が届き、覆いが外れる
+        // まとめて出す。奥の Layer から生成し、全部が揃ってから入場が届き、覆いが外れる
         var top = new MenuTopScreen();
-        await ShowAsync(
-            background.With(new MenuBackgroundScreen()),
-            content.With(top),
-            header.With(new MenuHeaderScreen())
-        );
+        await ShowAsync(content.With(top), header.With(new MenuHeaderScreen()));
 
         while (true)
         {
@@ -160,7 +164,7 @@ public sealed class MenuSession : Session<MenuArgs, MenuResult>
             switch (await top.WaitForResultAsync(cancellationToken))
             {
                 case MenuTopResult.Character:
-                    // 中身の Layer だけを入れ替える。背景とヘッダーは出たまま
+                    // 中身の Layer だけを入れ替える。ヘッダーは出たまま
                     await ShowAndWaitAsync(content, new MenuCharacterScreen(), default, cancellationToken);
                     top = new MenuTopScreen();
                     await ShowAsync(content.With(top));
@@ -182,6 +186,8 @@ var result = await new MenuSession().CallAsync(this, args, cancellationToken);
 ```
 
 - Session の中身は `RunAsync` に書きます。戻り値が、Session の結果になります。
+- **Session は、実行時に必ずシーンを1つ持ちます。** `ISceneSession<TSelf>` を付けた Session は、そのシーンを追加で読み込みます。付けない Session には、基盤が空のシーンを作ります（アセットを読まないので、すぐできます）。Screen のプレハブから生成した物は、このシーンに置かれます。
+- **シーンを動かすコードは、Session に書きます。** シーンの中の部品は `Require<T>()` で受け取ります。シーンができた直後は `OnSceneLoaded`、降ろされる直前は `OnSceneUnload` に届きます。
 - **Screen を動かせるのは、Session の中だけです。** `AddLayer` が返すのは、置き場を指すだけの値（`SessionLayer`）です。外へ渡しても、渡された側は中の Screen を動かせません。
 - `ShowAsync(layer.With(screen))` は、Layer に Screen を出します。別の Screen が載っていれば、入れ替えます。割り当てを複数渡すと、まとめて出します。
 - `ShowAndWaitAsync(layer, screen)` は、出して、結果を待って、閉じて破棄するまでを1つにまとめたものです。
@@ -190,14 +196,34 @@ var result = await new MenuSession().CallAsync(this, args, cancellationToken);
 - 結果の要らない Session と Screen は、`Session<TArgs>`、`Screen<TArgs>` と書けます。引数も要らなければ、`Screen<ValueTuple>` です。
 - Screen を出さず、ほかの Session を順に呼ぶだけの Session も書けます。
 
-### 4. 下のビューの扱いを選ぶ
+シーンを使う Session の例です。
 
-Session を呼ぶと、下にある Session は覆われます。覆われた下のビューをどうするかは、**呼ばれる側**が選びます。
+```csharp
+public sealed class BattleSession : Session<BattleArgs, BattleResult>, ISceneSession<BattleSession>
+{
+    public static string SceneName => "Battle";
 
-| 選び方 | 下のビュー | 向いている場面 |
+    // 下のシーンを降ろして、メモリを空ける。閉じると、下は作り直される
+    protected override BelowMode BelowMode => BelowMode.Unload;
+
+    protected override async UniTask<BattleResult> RunAsync(BattleArgs args, CancellationToken cancellationToken)
+    {
+        // シーンの中の部品を、型で受け取る
+        var battle = Require<BattleDirector>();
+        await ShowAsync(AddLayer().With(new BattleHudScreen()));
+        return await battle.PlayAsync(args, cancellationToken);
+    }
+}
+```
+
+### 4. 下の Session の扱いを選ぶ
+
+Session を呼ぶと、下にある Session は覆われます。覆われた下の Session（そのシーンと、中の Screen のプレハブから生成した物）をどうするかは、**呼ばれる側**が選びます。
+
+| 選び方 | 下の Session | 向いている場面 |
 | --- | --- | --- |
-| `BelowMode.Deactivate`（既定） | 止める（非アクティブにする）。閉じたら元に戻す | ふつうの画面 |
-| `BelowMode.Unload` | 降ろす（破棄する）。閉じたら作り直す | メモリを多く使う画面 |
+| `BelowMode.Deactivate`（既定） | 止める（シーンのルートを非アクティブにする）。閉じたら元に戻す | ふつうの画面 |
+| `BelowMode.Unload` | 降ろす（シーンごと破棄する）。閉じたら作り直す | メモリを多く使う画面 |
 | `BelowMode.KeepActive` | そのまま動かす | 下を見せたまま重ねたいとき |
 
 ```csharp
@@ -208,29 +234,59 @@ protected override BelowMode BelowMode => BelowMode.Unload;
 protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
 ```
 
-降ろされている間も、下の Session と Screen の本体は残り、`await` の続きから再開します。作り直されたビューは、もう一度 `OnViewLoaded` に届きます。
+降ろされている間も、下の Session と Screen の本体は残り、`await` の続きから再開します。作り直されると、Session にはもう一度 `OnSceneLoaded` が、Screen にはもう一度 `OnPrefabLoaded` が届きます。
 
-どれを選んでも、上に Session が積まれた時点から、下の Session のビューには入力が届きません。
+どれを選んでも、上に Session が積まれた時点から、下の Session には入力が届きません。
 
-- 基盤が、下のビューの中にある当たり判定の部品（uGUI の `GraphicRaycaster` など）を切り、戻ったときに元に戻します。
-- 下のビューで選択されていた UI は、選択が外れます。キーやパッドの移動で、選択が下のビューの UI へ移ったときも、元に戻します。
+- 基盤が、下の Session のシーンの中にある当たり判定の部品（uGUI の `GraphicRaycaster`、カメラの `PhysicsRaycaster` など）を切り、戻ったときに元に戻します。
+- 下の Session のシーンで選択されていた UI は、選択が外れます。キーやパッドの移動で、選択が下の UI へ移ったときも、元に戻します。
 - 戻ったときに、選択は戻りません。キーやパッドで操作する UI は、`EnterAsync(Resumed)` で選び直してください。
 
 **「止める」について知っておくこと**
 
-- 止めるのは、上の Session が Screen を出し終えたときです。それまでは、下を見せたままにします。上のビューを読み込んでいる間に、何も無い画面が見えないようにするためです。
-- 画面を覆う演出の間に出すときは、上のビューを読み込む前に止めます。演出を使わないときは、上のビューを読み込んでから出し終えるまで、上と下のビューが両方動きます。カメラや AudioListener が、その間だけ2つになります。
+- 止めるのは、上の Session が見せる物を出したときです。見せる物は、アセットから読み込んだシーンと、Screen のプレハブから生成した物です。それまでは、下を見せたままにします。上を読み込んでいる間に、何も無い画面が見えないようにするためです。
+- 画面を覆う演出の間は、上を読み込む前に止めます。演出を使わないときは、上を読み込んでから出し終えるまで、上と下が両方動きます。カメラや AudioListener が、その間だけ2つになります。
 - Screen を出さない Session も、その上で呼んだ Screen が下を隠したら（止めた、降ろした）、自分が閉じるまで下を止めたままにします。呼んだ Screen が閉じるたびに、下が見えたり作り直されたりしないようにするためです。下を見せたままにしたいときは、その Session の扱いを `KeepActive` にします。
 - Screen を出さない Session が、Screen を順に呼ぶとき、画面を覆う演出を使わないと、1つ目が閉じてから2つ目が出るまで、何も無い画面が見えます。
-- 止めている間、下のビューのコルーチンは止まり、再開しません。Animator は初期状態に戻ります。戻ったときに `EnterAsync(Resumed)` で作り直せるように書いてください。
-- 止めるのは、ビューを読み込んだ時点のルートの GameObject です。シーンのビューで、後から作ったルートは止まりません。
-- Screen のシーンに EventSystem やカメラを置くと、一緒に止まります。共通で使う物は、Screen のビューの外に置いてください。
+- 止めている間、シーンの中のコルーチンは止まり、再開しません。Animator は初期状態に戻ります。戻ったときに作り直せるように書いてください。
+- 止めるのは、止める時点でアクティブだった、シーンのルートの GameObject です。元から非アクティブだった物には、触りません。
+- シーンに EventSystem やカメラを置くと、一緒に止まります。Session をまたいで使う物は、Session のシーンの外に置いてください。
 
 **「降ろす」について知っておくこと**
 
-- 降ろすのは、呼んだ時点です。画面を覆う演出を使わないと、上のビューを読み込み終えるまで、何も無い画面が見えます。
+- 降ろすのは、呼んだ時点です。画面を覆う演出を使わないと、上を読み込み終えるまで、何も無い画面が見えます。
+- 基盤が作った空のシーンも、降ろされます。そのシーンに自分で置いた物は、一緒に破棄されます。
 
-開発中は `context.AlwaysUnloadBelow = true` にすると、どの Session を呼んだときも下を降ろします。作り直せないビューを、早く見つけられます。
+開発中は `context.AlwaysUnloadBelow = true` にすると、どの Session を呼んだときも下を降ろします。作り直せない作りを、早く見つけられます。
+
+### 5. 先に読んでおく
+
+Screen のプレハブのアセットを、出す前に読んでおけます。
+
+```csharp
+// 探索の Session の中。メニューを開く前に、メニューが使うプレハブを読んでおく
+PreloadSession<MenuSession>();
+
+// Screen を1つだけ読んでおく
+var preload = Preload<MenuCharacterScreen>();
+```
+
+```csharp
+// 呼ばれる側が、自分が使うプレハブを宣言する。呼ぶ側は、中身を知らなくてよい
+public sealed class MenuSession : Session<MenuArgs, MenuResult>, IPreloadableSession<MenuSession>
+{
+    public static void DeclarePreload(PreloadList list)
+    {
+        list.Screen<MenuTopScreen>().Screen<MenuHeaderScreen>().Screen<MenuCharacterScreen>();
+    }
+}
+```
+
+- 先読みは、アセットを握るだけで、生成はしません。出す手順は、先読みをしてもしなくても同じです。違うのは、速さだけです。
+- 握りは、先読みした Session が閉じると、手放されます。途中で手放したいときは、返された物を破棄（`Dispose`）します。
+- 先読みに失敗しても、例外にはなりません（ログに出ます）。出すときに、もう一度読み込みます。
+- 下を降ろす Session を上に呼んでも、先読みの握りは手放されません。空けたいときは、呼ぶ前に破棄してください。
+- 先に読めるのは、プレハブだけです。シーンは、先に読めません。
 
 ---
 
@@ -240,29 +296,41 @@ Screen に届く通知は、次の順です。
 
 ```
 InitializeAsync            最初に出されるときに1回
-  ┌ OnViewLoading          ビューを読み込む直前。返した物は、読み込みの後に破棄される
-  │ OnViewLoaded           ビューを読み込んだ直後（待つ処理があれば OnViewLoadedAsync）
+  ┌ OnPrefabLoading        プレハブから生成する直前。返した物は、生成の後に破棄される
+  │ OnPrefabLoaded         生成した直後（待つ処理があれば OnPrefabLoadedAsync）
   │   EnterAsync(Opened)   Layer に出された
   │   ExitAsync(Paused)    上に Session が呼ばれて、覆われた
   │   EnterAsync(Resumed)  上の Session が閉じて、先頭に戻った
   │   ExitAsync(Closed)    Layer から閉じられる
-  └ OnViewUnload           ビューを降ろす直前
+  └ OnPrefabUnload         生成した物を破棄する直前
 DisposeCore                破棄されるときに1回
 ```
 
-- `OnViewLoaded` と `OnViewUnload` は、必ず対で届きます。ビューが作り直されると、もう一度届きます。
-- 配線（ボタンの登録など）は `OnViewLoaded` に、解除は `OnViewUnload` に書きます。
-- 残したい状態は、Screen のフィールドに持ちます。ビューは、いつ作り直されてもよいように書きます。
-- 寿命は、トークンで受け取れます。`LifetimeToken` は Screen が破棄されると、`ViewToken` は今のビューが降ろされるとキャンセルされます。
-- 覆われたまま閉じられる Screen（上から順にまとめて閉じられる場合）には、`ExitAsync(Closed)` は届きません。最後に届いた `ExitAsync(Paused)` の後に、`OnViewUnload` と `DisposeCore` が届きます。
+Session に届く通知は、次の順です。
+
+```
+┌ OnSceneLoading           シーンができる直前。返した物は、シーンができた後に破棄される
+│ OnSceneLoaded            シーンができた直後（待つ処理があれば OnSceneLoadedAsync）
+│   RunAsync               中身。戻り値が結果になる
+│   OnCoveredAsync         上に Session が呼ばれて、覆われた
+│   OnUncoveredAsync       上の Session が閉じて、先頭に戻った
+└ OnSceneUnload            シーンを降ろす直前
+```
+
+- `OnPrefabLoaded` と `OnPrefabUnload`、`OnSceneLoaded` と `OnSceneUnload` は、必ず対で届きます。作り直されると、もう一度届きます。
+- 配線（ボタンの登録など）は `OnPrefabLoaded` に、解除は `OnPrefabUnload` に書きます。
+- 残したい状態は、Session や Screen のフィールドに持ちます。シーンとプレハブの側は、いつ作り直されてもよいように書きます。
+- **`Require<T>()` で受け取った部品は、作り直されると別の物になります。** 降ろされた後に、前の部品を使わないでください。`OnSceneLoaded` や `OnPrefabLoaded` で受け取り直します。
+- 寿命は、トークンで受け取れます。`LifetimeToken` は破棄されると、Screen の `PrefabToken` は生成した物が破棄されると、Session の `SceneToken` はシーンが降ろされると、キャンセルされます。
+- 覆われたまま閉じられる Screen（上から順にまとめて閉じられる場合）には、`ExitAsync(Closed)` は届きません。最後に届いた `ExitAsync(Paused)` の後に、`OnPrefabUnload` と `DisposeCore` が届きます。
 
 ### 順序の保証
 
-- **覆われるとき**：その Session の全部の Screen に、手前の Layer から `ExitAsync(Paused)` が届きます。
-- **戻るとき**：全部の Screen に、奥の Layer から `EnterAsync(Resumed)` が届きます。ビューが作り直されていれば、`context.IsViewReloaded` が true になります。
-- **まとめて出すとき**：渡した順に関係なく、奥の Layer から読み込みます。全部のビューが揃ってから、奥の Layer から入場が届きます。
-- **降ろすとき**：上の Session から、その中では手前の Layer から降ろします。
-- **作り直すとき**：下の Session から、その中では奥の Layer から作り直します。全部のビューが揃ってから、再開が届きます。
+- **覆われるとき**：その Session の全部の Screen に、手前の Layer から `ExitAsync(Paused)` が届き、その後に Session の `OnCoveredAsync` が届きます。
+- **戻るとき**：Session の `OnUncoveredAsync` が届き、その後に全部の Screen に、奥の Layer から `EnterAsync(Resumed)` が届きます。作り直されていれば、それが分かります（`isSceneReloaded`、`context.IsReloaded`）。
+- **まとめて出すとき**：渡した順に関係なく、奥の Layer から生成します。全部が揃ってから、奥の Layer から入場が届きます。
+- **降ろすとき**：上の Session から。その中では、手前の Layer の Screen の物から破棄し、最後にシーンを降ろします。
+- **作り直すとき**：下の Session から。その中では、シーンを先に用意し、奥の Layer の Screen から生成し直します。全部が揃ってから、再開が届きます。
 - **演出**：呼ぶときは、下に退場を届けてから覆い、Screen を出し終えたら覆いを外します。閉じるときは、退場を届けてから覆い、覆っている間に破棄します。
 
 ### 知っておくこと
@@ -277,45 +345,47 @@ DisposeCore                破棄されるときに1回
 
 - 上に Session を呼んでいる間、下の Session に Layer を足す、Screen を出す・閉じる、下の Session から別の Session を呼ぶ、はどれも `ScreenOperationException` になります。
 - 下の Session の `RunAsync` が先に終わった場合は、上の Session が閉じるまで待ってから閉じます。
-- 強制的に戻りたいとき（タイトルへ戻すなど）は、下の Session を呼ぶときに渡したトークンをキャンセルします。上の Session から順に閉じます。これから閉じる Session は、再開されず、降ろしてあったビューは作り直されず、止めてあったビューも動き出しません。
+- 強制的に戻りたいとき（タイトルへ戻すなど）は、下の Session を呼ぶときに渡したトークンをキャンセルします。上の Session から順に閉じます。これから閉じる Session は、再開されず、降ろしてあった物は作り直されず、止めてあった物も動き出しません。
 - 別のスレッドでキャンセルしても、閉じる手続きはメインスレッドで行われます。
 
 **失敗したとき**
 
-- Screen を出す途中（アセットの先読み、初期化、ビューの読み込み、入場）で失敗すると、その操作で初めて出そうとした Screen は全部破棄され、例外が `ShowAsync` の `await` 側に返ります。Session は続けられます。
+- Session を呼ぶ途中（シーンの読み込み、`OnSceneLoaded`）で失敗すると、Session は積まれず、例外が `CallAsync` の `await` 側に返ります。下の Session には、再開が届きます。
+- Screen を出す途中（アセットの読み込み、初期化、生成、入場）で失敗すると、その操作で初めて出そうとした Screen は全部破棄され、例外が `ShowAsync` の `await` 側に返ります。Session は続けられます。
 - `disposePrevious: false` で残してあった Screen は、失敗しても破棄されません。閉じた状態に戻るので、もう一度出せます。
-- 入れ替えの場合、アセットの先読みで失敗したときは、載っていた Screen はそのまま残ります。その後で失敗したときは、載っていた Screen はすでに閉じています。
-- `RunAsync` が例外で終わると、Session は閉じ、降ろしていた下のビューを作り直してから、例外が `CallAsync` の `await` 側に返ります。
-- 閉じる途中のフック（`ExitAsync`、`OnViewUnload`、`DisposeCore`）の例外は、ログに出して、閉じる処理を続けます。
+- 入れ替えの場合、アセットの読み込みで失敗したときは、載っていた Screen はそのまま残ります。その後で失敗したときは、載っていた Screen はすでに閉じています。
+- `RunAsync` が例外で終わると、Session は閉じ、降ろしていた下を作り直してから、例外が `CallAsync` の `await` 側に返ります。
+- 閉じる途中のフック（`ExitAsync`、`OnPrefabUnload`、`OnSceneUnload`、`DisposeCore`）の例外は、ログに出して、閉じる処理を続けます。
 
 **DI ライブラリと使うとき**
 
-- DI のコンテナは、ビューの側（シーンやプレハブに置いたコンポーネント）で組み立てます。Screen の本体が持つのは、コンテナではなく状態です。
-- Session の中で共有したいコンテナは、奥の Layer の Screen のビューに置きます。手前の Screen は、`OnViewLoading` で「次に組み立てるコンテナの親」を指定します。奥から読み込まれ、手前から降ろされるので、親子の順が守られます。
-- 降ろす順が守られるのは、`OnViewUnload` が届く順です。プレハブの GameObject の破棄は、フレームの終わりまで遅れます。コンテナの破棄の順を確実にしたいときは、`OnViewUnload` の中で破棄してください。
-- 呼ばれた Session のコンテナの親に、呼んだ側のコンテナを使わないでください。呼んだ側のビューは、降ろされることがあります。
+- DI のコンテナは、Unity の側（シーンやプレハブに置いたコンポーネント）で組み立てます。Session や Screen の本体が持つのは、コンテナではなく状態です。
+- Session の中で共有したいコンテナは、Session のシーンに置きます。Screen は、`OnPrefabLoading` で「次に組み立てるコンテナの親」を指定します。シーンが先に用意され、Screen の物が先に破棄されるので、親子の順が守られます。
+- Screen どうしで親子にしたいときは、奥の Layer の Screen のプレハブに親を置きます。奥から生成され、手前から破棄されます。
+- 破棄の順が守られるのは、`OnPrefabUnload` が届く順です。プレハブから生成した GameObject の破棄は、フレームの終わりまで遅れます。コンテナの破棄の順を確実にしたいときは、`OnPrefabUnload` の中で破棄してください。
+- 呼ばれた Session のコンテナの親に、呼んだ側のコンテナを使わないでください。呼んだ側のシーンは、降ろされることがあります。
 
 ```csharp
-// VContainer の例。ビューが作り直されるたびに呼ばれるので、そのたびに奥のスコープを取り直す
-protected override IDisposable OnViewLoading() => LifetimeScope.EnqueueParent(_background.Scope);
+// VContainer の例。作り直されるたびに呼ばれるので、そのたびに、Session のシーンのスコープを取り直す
+protected override IDisposable OnPrefabLoading() => LifetimeScope.EnqueueParent(_sessionScope());
 ```
 
 ---
 
 ## ⚠️ 既知の制限
 
+- **Unity 7（7000.0）以降が必要です。** C# 14 の機能（型に宣言する static のメンバーなど）を使っています。C# 9 のままのビルド先では、コンパイルできません。
+- **Screen が持てるのは、プレハブだけです。** シーンを持てるのは Session です。シーンを使う画面は、Session として書きます。1つの Session の中で、シーンを入れ替えることはできません。
 - **一緒に見える入れ子は1段です。** Session と、その Layer に出した Screen までです。それより深い階層は、Session が Session を呼ぶ形（上が覆う）で作ります。
 - **途中から再開する仕組みはありません。** 待っている処理の続きは、メモリの上にしかありません。
-- **1つの Session に足せる Layer は20まで、1つの Screen のビューに置ける Canvas は40まで、重ねられる Session は32段までです。** 描画の順の数値の幅のためです。
-- **描画の順を付けるのは Canvas だけです。** 3D の物やカメラの前後は、利用する側で決めます。
-- **入力を遮るのは、ビューの中にある当たり判定の部品（`BaseRaycaster` を継承した物）と、uGUI の選択だけです。** それ以外の入力（キーやパッドを直接読む処理、`OnMouseDown`、UI Toolkit など）は、`ExitAsync(Paused)` で止めてください。
-  - ビューの外に置いたカメラの `PhysicsRaycaster` は、切りません。下をそのまま動かすと、下の 3D の物は入力を受けます。
-  - 覆われている間に、下のビューが後から作った当たり判定の部品も、切りません。
+- **1つの Session に足せる Layer は19まで、Session のシーンと1つの Screen のプレハブに置ける Canvas は、それぞれ40まで、重ねられる Session は32段までです。** 描画の順の数値の幅のためです。
+- **描画の順を付けるのは Canvas だけです。** 3D の物やカメラの前後は、利用する側で決めます。順を付けるのは、読み込んだ時点にあった Canvas だけです。
+- **入力を遮るのは、Session のシーンの中にある当たり判定の部品（`BaseRaycaster` を継承した物）と、uGUI の選択だけです。** それ以外の入力（キーやパッドを直接読む処理、`OnMouseDown`、UI Toolkit など）は、`ExitAsync(Paused)` や `OnCoveredAsync` で止めてください。
+  - Session のシーンの外に置いた物（シーンをまたいで残す物など）の当たり判定は、切りません。
+  - 覆われている間に、後から作られた当たり判定の部品も、切りません。
 - **フックの中で、そのフックの中で結果が出る Screen を待たないでください。** 待ち始めたのが操作の外だと、止まります。結果は、操作が終わってから届くためです。
-- **自作のビューハンドルの `UnloadAsync` は、何も読み込んでいないときにも呼ばれます。** 先読みや読み込みに失敗したときの片付けのためです。読み込んだ物があるときだけ解放するように書いてください。
 - **操作の途中（遷移の途中）の入力は、基盤では遮りません。** 途中にボタンを押して別の操作を始めると、`ScreenOperationException` になります。
 - **ダイアログは同梱していません。** Session の手前の Layer に Screen として出す形で作れます。
-- `[View]` 属性による注入は、リフレクションを使います。コード生成は行っていません。
 
 ---
 

@@ -14,11 +14,11 @@ using UnityEditor;
 namespace Lilja.ScreenManagement.Tests
 {
     /// <summary>
-    /// SceneViewHandle と既定のシーンローダーを通した動作のテスト。
+    /// シーンのアセットを持つ Session と、既定のシーンの読み込み口を通した動作のテスト。
     /// テスト用のシーンは、このパッケージの Tests フォルダに同梱している。
     /// 名前でロードできるよう、テストの間だけ Build Settings に登録する。
     /// </summary>
-    public sealed class SceneViewHandleTests
+    public sealed class SceneSessionTests
         : ScreenManagementTestBase,
             IPrebuildSetup,
             IPostBuildCleanup
@@ -57,7 +57,7 @@ namespace Lilja.ScreenManagement.Tests
         {
             // パッケージの導入方法（埋め込み、パス、Git URL）によらず、このテストが属するパッケージから解決する
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(
-                typeof(SceneViewHandleTests).Assembly
+                typeof(SceneSessionTests).Assembly
             );
             return $"{package.assetPath}/Tests/Runtime/Scenes/{SceneName}.unity";
         }
@@ -81,11 +81,11 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         /// <summary>
-        /// 同じ名前のシーンが既にロードされていても、Screen は自分がロードしたシーンを掴み、
+        /// 同じ名前のシーンが既にロードされていても、Session は自分がロードしたシーンを掴み、
         /// 閉じるときも自分のシーンだけをアンロードする。
         /// </summary>
         [UnityTest]
-        public IEnumerator Scene_screen_owns_the_scene_it_loaded_even_if_same_name_is_loaded() =>
+        public IEnumerator Scene_session_owns_the_scene_it_loaded_even_if_same_name_is_loaded() =>
             UniTask.ToCoroutine(async () =>
             {
                 var context = SessionContext.Create();
@@ -96,18 +96,25 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.IsTrue(preexisting.isLoaded);
                 Assert.AreEqual(1, CountLoadedTestScenes());
 
-                var screen = new SceneScreen();
-                var task = screen.CallAsync(context, "x");
-                await TestAsync.Until(() => screen.Entered, "入場");
+                var session = new SceneSession();
+                var task = session.CallAsync(context, "x");
+                await TestAsync.Until(() => session.Running, "中身の開始");
+
                 Assert.AreEqual(2, CountLoadedTestScenes());
-                Assert.IsTrue(screen.View != null, "シーンのビューが注入されていない");
+                Assert.IsTrue(session.View != null, "シーンの中の部品を受け取れていない");
                 Assert.AreNotEqual(
                     preexisting,
-                    screen.View.gameObject.scene,
+                    session.View.gameObject.scene,
                     "先にロードしてあった同名のシーンを掴んでいる"
                 );
+                Assert.AreEqual(session.Scene, session.View.gameObject.scene, "Session のシーンは、自分がロードしたシーン");
+                Assert.AreEqual(
+                    session.Scene,
+                    SceneManager.GetActiveScene(),
+                    "アセットから読み込んだシーンは、アクティブになる"
+                );
 
-                screen.Finish("result");
+                session.Finish("result");
                 await TestAsync.Result(task, "結果");
 
                 Assert.IsTrue(preexisting.isLoaded, "先にロードしてあった同名のシーンがアンロードされた");
@@ -123,12 +130,12 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var context = SessionContext.Create();
                 using var cancellation = new CancellationTokenSource();
+                var session = new SceneSession();
 
-                var screen = new SceneScreen();
-                var task = screen.CallAsync(context, "x", cancellation.Token);
-
+                var task = session.CallAsync(context, "x", cancellation.Token);
                 // ロードの途中でキャンセルする
                 cancellation.Cancel();
+
                 var exception = await TestAsync.Settle(task, "キャンセルされた呼び出し");
                 Assert.IsInstanceOf<OperationCanceledException>(exception);
 
@@ -137,7 +144,7 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.AreEqual(0, CountLoadedTestScenes(), "キャンセルしたロードのシーンが残っている");
                 Assert.AreEqual(0, context.Sessions.Count);
-                Assert.IsFalse(screen.Entered);
+                Assert.IsFalse(session.Running, "中身は、始まらない");
             });
 
         private static int CountLoadedTestScenes()
@@ -155,32 +162,33 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary>
-        /// SceneViewHandle を使う Screen。
+        /// シーンのアセットを、型に宣言した Session。
         /// </summary>
-        private sealed class SceneScreen : Screen<string, string>
+        private sealed class SceneSession : Session<string, string>, ISceneSession<SceneSession>
         {
-            public bool Entered { get; private set; }
+            public static string SceneName => SceneSessionTests.SceneName;
 
-            public TestView View => _view;
+            public bool Running { get; private set; }
+
+            public TestView View { get; private set; }
 
             public void Finish(string result)
             {
-                Complete(result);
+                _result.TrySetResult(result);
             }
 
-            protected override IViewHandle ViewHandle => new SceneViewHandle(SceneName);
-
-            protected override UniTask EnterAsync(
-                ScreenEnterContext context,
-                CancellationToken cancellationToken
-            )
+            protected override void OnSceneLoaded()
             {
-                Entered = true;
-                return UniTask.CompletedTask;
+                View = Require<TestView>();
             }
 
-            [View]
-            private TestView _view;
+            protected override async UniTask<string> RunAsync(string args, CancellationToken cancellationToken)
+            {
+                Running = true;
+                return await _result.Task.AttachExternalCancellation(cancellationToken);
+            }
+
+            private readonly UniTaskCompletionSource<string> _result = new();
         }
     }
 }

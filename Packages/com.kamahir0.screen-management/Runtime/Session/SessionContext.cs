@@ -6,9 +6,12 @@ namespace Lilja.ScreenManagement
     /// <summary>
     /// Session を積む場所と、共通の設定（既定の演出、アセットの読み込み方）をまとめたもの。
     /// </summary>
-    public sealed class SessionContext : IViewLoadContext, ISessionCallerInternal
+    public sealed class SessionContext : ISessionCallerInternal
     {
-        private SessionContext() { }
+        private SessionContext()
+        {
+            Assets = new PrefabAssets(() => _prefabProvider);
+        }
 
         /// <summary>
         /// 新しいコンテキストを作る。
@@ -70,6 +73,16 @@ namespace Lilja.ScreenManagement
 
         internal SessionBase Top => _stack.Count > 0 ? _stack[^1] : null;
 
+        /// <summary> プレハブのアセットの握りを数える場所 </summary>
+        internal PrefabAssets Assets { get; }
+
+        /// <summary> 基盤が作るシーンの名前。同じ名前では作れないので、通し番号を付ける </summary>
+        internal string NextSceneName(SessionBase session)
+        {
+            _sceneSerial++;
+            return $"{session.SceneLabel}#{_sceneSerial}";
+        }
+
         /// <summary> 選択の見張りが動いているか </summary>
         internal bool IsGuardingSelection { get; set; }
 
@@ -130,6 +143,7 @@ namespace Lilja.ScreenManagement
 
         private readonly List<SessionBase> _stack = new();
         private string _operation;
+        private int _sceneSerial;
         private IPrefabProvider _prefabProvider;
         private ISceneLoader _sceneLoader;
     }

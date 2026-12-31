@@ -8,31 +8,48 @@ using UnityEngine.UI;
 namespace Lilja.ScreenManagement.Tests
 {
     /// <summary>
-    /// 呼ばれたフックを記録する Screen。引数も結果も文字列。
+    /// 起きたことを記録する Screen。プレハブは、<see cref="TestPrefabs"/> のキーで指定する。
     /// </summary>
     public sealed class ProbeScreen : Screen<string, string>
     {
-        /// <param name="name">ログに出す名前</param>
-        /// <param name="log">フックを記録する先</param>
-        /// <param name="handle">ビュー。省くとテスト用のビューを作る。<see cref="NoView"/> を渡すとビューなし</param>
-        public ProbeScreen(string name, EventLog log, IViewHandle handle = null)
+        /// <param name="name">記録に出す名前</param>
+        /// <param name="log">記録先</param>
+        /// <param name="prefabKey">プレハブのキー。<see cref="NoPrefab"/> を渡すと、プレハブを持たない</param>
+        public ProbeScreen(string name, EventLog log, string prefabKey = TestPrefabs.Probe)
         {
             Name = name;
             _log = log;
-            _handle = ReferenceEquals(handle, NoView) ? null : handle ?? new TestViewHandle();
+            _prefabKey = prefabKey;
         }
 
-        /// <summary> ビューを持たない Screen を作るための印 </summary>
-        public static readonly IViewHandle NoView = new TestViewHandle();
+        /// <summary> プレハブを持たない Screen にするための指定 </summary>
+        public const string NoPrefab = null;
 
         public string Name { get; }
 
         public string Args { get; private set; }
 
-        public TestView View => _view;
+        /// <summary> プレハブから生成した物のルート。無ければ null </summary>
+        public GameObject Root => PrefabInstance;
 
-        /// <summary> テスト用のビューを使っているときの、そのハンドル </summary>
-        public TestViewHandle Handle => _handle as TestViewHandle;
+        /// <summary> 生成した物の中の <see cref="TestView"/>。生成した物が無ければ null </summary>
+        public TestView View => PrefabInstance != null ? Require<TestView>() : null;
+
+        /// <summary> 生成した物の中の、名前で探した子 </summary>
+        public GameObject Child(string childName)
+        {
+            return PrefabInstance.transform.Find(childName).gameObject;
+        }
+
+        /// <summary> 生成した物の中の Canvas。並び順どおり </summary>
+        public Canvas[] Canvases => PrefabInstance.GetComponentsInChildren<Canvas>(true);
+
+        /// <summary> 部品を型で受け取る（テストから呼べるようにしたもの） </summary>
+        public T Part<T>()
+            where T : class
+        {
+            return Require<T>();
+        }
 
         public BelowMode AloneMode { get; set; } = BelowMode.Deactivate;
 
@@ -40,7 +57,10 @@ namespace Lilja.ScreenManagement.Tests
 
         public Exception InitializeException { get; set; }
 
-        public Exception ViewLoadedException { get; set; }
+        /// <summary> プレハブから生成する段階で投げる例外（生成の直前のフックから投げる） </summary>
+        public Exception LoadException { get; set; }
+
+        public Exception PrefabLoadedException { get; set; }
 
         public Exception EnterException { get; set; }
 
@@ -48,22 +68,23 @@ namespace Lilja.ScreenManagement.Tests
 
         public Exception DisposeException { get; set; }
 
-        /// <summary> 設定すると、入場がこれを待つ </summary>
+        /// <summary> これが入っていると、入場は、完了されるまで終わらない </summary>
         public UniTaskCompletionSource EnterGate { get; set; }
 
-        /// <summary> 設定すると、入場の中で呼ばれる </summary>
         public Func<UniTask> OnEnter { get; set; }
 
-        /// <summary> 設定すると、ビューを読み込む直前に呼ばれ、返した物が読み込みの後に破棄される </summary>
-        public Func<IDisposable> ViewLoading { get; set; }
+        /// <summary> プレハブから生成する直前のフックが返す物 </summary>
+        public Func<IDisposable> PrefabLoading { get; set; }
 
         public bool IsDisposedProbe { get; private set; }
 
-        /// <summary> 破棄のフックが呼ばれたスレッド </summary>
         public int DisposeThreadId { get; private set; }
 
-        /// <summary> ビューを降ろす直前のフックが呼ばれたときに、ビューのルートがアクティブだったか </summary>
-        public bool? ViewActiveAtUnload { get; private set; }
+        /// <summary> 破棄する直前のフックの時点で、生成した物がアクティブだったか </summary>
+        public bool? ActiveAtUnload { get; private set; }
+
+        /// <summary> 生成した直後のフックの時点で、生成した物がいたシーンの名前 </summary>
+        public string SceneAtLoaded { get; private set; }
 
         public void Finish(string result)
         {
@@ -75,7 +96,7 @@ namespace Lilja.ScreenManagement.Tests
             Fail(exception);
         }
 
-        protected override IViewHandle ViewHandle => _handle;
+        protected override string ResolvePrefabKey() => _prefabKey;
 
         protected override BelowMode BelowModeWhenCalledAlone => AloneMode;
 
@@ -90,18 +111,23 @@ namespace Lilja.ScreenManagement.Tests
                 : UniTask.CompletedTask;
         }
 
-        protected override IDisposable OnViewLoading()
+        protected override IDisposable OnPrefabLoading()
         {
-            _log.Add($"{Name}:ViewLoading");
-            return ViewLoading?.Invoke();
+            _log.Add($"{Name}:PrefabLoading");
+            if (LoadException != null)
+            {
+                throw LoadException;
+            }
+            return PrefabLoading?.Invoke();
         }
 
-        protected override void OnViewLoaded()
+        protected override void OnPrefabLoaded()
         {
-            _log.Add($"{Name}:ViewLoaded");
-            if (ViewLoadedException != null)
+            SceneAtLoaded = PrefabInstance.scene.name;
+            _log.Add($"{Name}:PrefabLoaded");
+            if (PrefabLoadedException != null)
             {
-                throw ViewLoadedException;
+                throw PrefabLoadedException;
             }
         }
 
@@ -111,7 +137,7 @@ namespace Lilja.ScreenManagement.Tests
         )
         {
             _log.Add(
-                context.IsViewReloaded
+                context.IsReloaded
                     ? $"{Name}:Enter({context.Reason},reloaded)"
                     : $"{Name}:Enter({context.Reason})"
             );
@@ -140,14 +166,13 @@ namespace Lilja.ScreenManagement.Tests
                 : UniTask.CompletedTask;
         }
 
-        protected override void OnViewUnload()
+        protected override void OnPrefabUnload()
         {
-            var roots = _handle?.RootObjects;
-            if (roots != null && roots.Length > 0 && roots[0] != null)
+            if (PrefabInstance != null)
             {
-                ViewActiveAtUnload = roots[0].activeSelf;
+                ActiveAtUnload = PrefabInstance.activeSelf;
             }
-            _log.Add($"{Name}:ViewUnload");
+            _log.Add($"{Name}:PrefabUnload");
         }
 
         protected override void DisposeCore()
@@ -161,33 +186,49 @@ namespace Lilja.ScreenManagement.Tests
             }
         }
 
-        [View]
-        private TestView _view;
-
         private readonly EventLog _log;
-        private readonly IViewHandle _handle;
+        private readonly string _prefabKey;
     }
 
     /// <summary>
-    /// 中身を関数で渡す Session。引数も結果も文字列。
+    /// 中身を、渡した関数で動かす Session。シーンの名前を渡すと、そのシーンを持つ。
     /// </summary>
     public sealed class ScriptSession : Session<string, string>
     {
         public ScriptSession(
             Func<ScriptSession, string, CancellationToken, UniTask<string>> run,
             BelowMode below = BelowMode.Deactivate,
-            ITransition transition = null
+            ITransition transition = null,
+            string scene = null,
+            EventLog log = null,
+            string name = "Session"
         )
         {
             _run = run;
             _below = below;
             _transition = transition;
+            _scene = scene;
+            _log = log;
+            Name = name;
         }
+
+        public string Name { get; }
+
+        /// <summary> シーンができる直前のフックが返す物 </summary>
+        public Func<IDisposable> SceneLoading { get; set; }
+
+        public Exception SceneLoadedException { get; set; }
 
         /// <summary> Layer を足す（テストから呼べるようにしたもの） </summary>
         public SessionLayer NewLayer()
         {
             return AddLayer();
+        }
+
+        /// <summary> まとめて出す（テストから呼べるようにしたもの） </summary>
+        public UniTask ShowAll(params ScreenAssignment[] assignments)
+        {
+            return ShowAsync(assignments);
         }
 
         /// <summary> 演出を渡して出す（テストから呼べるようにしたもの）。演出が null なら、覆わない </summary>
@@ -213,15 +254,70 @@ namespace Lilja.ScreenManagement.Tests
             return CloseAsync(layer, dispose);
         }
 
-        /// <summary> まとめて出す（テストから呼べるようにしたもの） </summary>
-        public UniTask ShowAll(params ScreenAssignment[] assignments)
+        /// <summary> シーンの中の部品を、型で受け取る（テストから呼べるようにしたもの） </summary>
+        public T Part<T>()
+            where T : class
         {
-            return ShowAsync(assignments);
+            return Require<T>();
+        }
+
+        /// <summary> キーを指定して先読みする（テストから呼べるようにしたもの） </summary>
+        public IDisposable PreloadKey(string prefabKey)
+        {
+            return Preload(prefabKey);
+        }
+
+        /// <summary> Screen の型を指定して先読みする（テストから呼べるようにしたもの） </summary>
+        public IDisposable PreloadOf<TScreen>()
+            where TScreen : IPrefabScreen<TScreen>
+        {
+            return Preload<TScreen>();
+        }
+
+        /// <summary> Session の型を指定して先読みする（テストから呼べるようにしたもの） </summary>
+        public IDisposable PreloadSessionOf<TSession>()
+            where TSession : IPreloadableSession<TSession>
+        {
+            return PreloadSession<TSession>();
         }
 
         protected override BelowMode BelowMode => _below;
 
         protected override ITransition Transition => _transition;
+
+        protected override string ResolveSceneName() => _scene;
+
+        protected override IDisposable OnSceneLoading()
+        {
+            _log?.Add($"{Name}:SceneLoading");
+            return SceneLoading?.Invoke();
+        }
+
+        protected override void OnSceneLoaded()
+        {
+            _log?.Add($"{Name}:SceneLoaded");
+            if (SceneLoadedException != null)
+            {
+                throw SceneLoadedException;
+            }
+        }
+
+        protected override void OnSceneUnload()
+        {
+            _log?.Add($"{Name}:SceneUnload");
+        }
+
+        protected override UniTask OnCoveredAsync()
+        {
+            _log?.Add($"{Name}:Covered");
+            return UniTask.CompletedTask;
+        }
+
+        protected override UniTask OnUncoveredAsync(bool isSceneReloaded, CancellationToken cancellationToken)
+        {
+            _log?.Add(isSceneReloaded ? $"{Name}:Uncovered(reloaded)" : $"{Name}:Uncovered");
+            return UniTask.CompletedTask;
+        }
 
         protected override UniTask<string> RunAsync(string args, CancellationToken cancellationToken)
         {
@@ -231,6 +327,8 @@ namespace Lilja.ScreenManagement.Tests
         private readonly Func<ScriptSession, string, CancellationToken, UniTask<string>> _run;
         private readonly BelowMode _below;
         private readonly ITransition _transition;
+        private readonly string _scene;
+        private readonly EventLog _log;
     }
 
     /// <summary>
@@ -301,282 +399,6 @@ namespace Lilja.ScreenManagement.Tests
 
         private readonly EventLog _log;
         private readonly string _name;
-    }
-
-    /// <summary>
-    /// Canvas を持つビューを作るハンドル。描画の順のテストに使う。
-    /// </summary>
-    public sealed class CanvasViewHandle : IViewHandle
-    {
-        public CanvasViewHandle(int canvasCount = 1)
-        {
-            _canvasCount = canvasCount;
-        }
-
-        public IReadOnlyList<Canvas> Canvases => _canvases;
-
-        public GameObject[] RootObjects => _rootObjects;
-
-        public bool IsLoaded => _root != null;
-
-        public void Initialize(Type ownerType) { }
-
-        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-        {
-            return UniTask.CompletedTask;
-        }
-
-        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-        {
-            _root = new GameObject("CanvasView");
-            _root.AddComponent<TestView>();
-            _canvases.Clear();
-            for (var i = 0; i < _canvasCount; i++)
-            {
-                var child = new GameObject($"Canvas{i}", typeof(RectTransform));
-                child.transform.SetParent(_root.transform, false);
-                var canvas = child.AddComponent<Canvas>();
-                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-                canvas.sortingOrder = i;
-                _canvases.Add(canvas);
-            }
-            _rootObjects = new[] { _root };
-            _createdRoots.Add(_root);
-            return UniTask.CompletedTask;
-        }
-
-        public UniTask UnloadAsync(CancellationToken cancellationToken)
-        {
-            if (_root != null)
-            {
-                UnityEngine.Object.Destroy(_root);
-                _root = null;
-            }
-            _canvases.Clear();
-            _rootObjects = Array.Empty<GameObject>();
-            return UniTask.CompletedTask;
-        }
-
-        public static void DestroyLeftovers()
-        {
-            foreach (var root in _createdRoots)
-            {
-                if (root != null)
-                {
-                    UnityEngine.Object.Destroy(root);
-                }
-            }
-            _createdRoots.Clear();
-        }
-
-        private static readonly List<GameObject> _createdRoots = new();
-
-        private readonly int _canvasCount;
-        private readonly List<Canvas> _canvases = new();
-        private GameObject _root;
-        private GameObject[] _rootObjects = Array.Empty<GameObject>();
-    }
-
-    /// <summary>
-    /// 画面いっぱいの、入力の当たり判定を持つビューを作るハンドル。入力がどこに届くかのテストに使う。
-    /// </summary>
-    public sealed class RaycastViewHandle : IViewHandle
-    {
-        /// <param name="name">当たり判定を持つ物の名前</param>
-        /// <param name="raycastTarget">当たり判定を有効にするか</param>
-        /// <param name="camera">渡すと、このカメラに描く Canvas にする。省くと、画面に直接描く Canvas</param>
-        public RaycastViewHandle(string name, bool raycastTarget = true, Camera camera = null)
-        {
-            _name = name;
-            _raycastTarget = raycastTarget;
-            _camera = camera;
-        }
-
-        /// <summary> 当たり判定を持つ物 </summary>
-        public GameObject Target { get; private set; }
-
-        public GameObject[] RootObjects => _rootObjects;
-
-        public bool IsLoaded => _root != null;
-
-        public void Initialize(Type ownerType) { }
-
-        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-        {
-            return UniTask.CompletedTask;
-        }
-
-        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-        {
-            _root = new GameObject(_name + "Canvas", typeof(RectTransform));
-            _root.AddComponent<TestView>();
-            var canvas = _root.AddComponent<Canvas>();
-            if (_camera != null)
-            {
-                canvas.renderMode = RenderMode.ScreenSpaceCamera;
-                canvas.worldCamera = _camera;
-                canvas.planeDistance = 1f;
-            }
-            else
-            {
-                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            }
-            _root.AddComponent<GraphicRaycaster>();
-
-            var target = new GameObject(_name, typeof(RectTransform));
-            Target = target;
-            target.transform.SetParent(_root.transform, false);
-            var rect = (RectTransform)target.transform;
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.sizeDelta = Vector2.zero;
-            var image = target.AddComponent<Image>();
-            image.raycastTarget = _raycastTarget;
-
-            _rootObjects = new[] { _root };
-            _createdRoots.Add(_root);
-            return UniTask.CompletedTask;
-        }
-
-        public UniTask UnloadAsync(CancellationToken cancellationToken)
-        {
-            if (_root != null)
-            {
-                UnityEngine.Object.Destroy(_root);
-                _root = null;
-            }
-            _rootObjects = Array.Empty<GameObject>();
-            return UniTask.CompletedTask;
-        }
-
-        public static void DestroyLeftovers()
-        {
-            foreach (var root in _createdRoots)
-            {
-                if (root != null)
-                {
-                    UnityEngine.Object.Destroy(root);
-                }
-            }
-            _createdRoots.Clear();
-        }
-
-        private static readonly List<GameObject> _createdRoots = new();
-
-        private readonly string _name;
-        private readonly bool _raycastTarget;
-        private readonly Camera _camera;
-        private GameObject _root;
-        private GameObject[] _rootObjects = Array.Empty<GameObject>();
-    }
-
-    /// <summary>
-    /// 読み込んでも、ルートの GameObject を1つも作らないビューのハンドル。
-    /// </summary>
-    public sealed class RootlessViewHandle : IViewHandle
-    {
-        public GameObject[] RootObjects => Array.Empty<GameObject>();
-
-        public bool IsLoaded { get; private set; }
-
-        public void Initialize(Type ownerType) { }
-
-        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-        {
-            return UniTask.CompletedTask;
-        }
-
-        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-        {
-            IsLoaded = true;
-            return UniTask.CompletedTask;
-        }
-
-        public UniTask UnloadAsync(CancellationToken cancellationToken)
-        {
-            IsLoaded = false;
-            return UniTask.CompletedTask;
-        }
-    }
-
-    /// <summary>
-    /// 先読みで失敗するビューのハンドル。
-    /// </summary>
-    public sealed class PreloadFailingViewHandle : IViewHandle
-    {
-        public PreloadFailingViewHandle(Exception exception)
-        {
-            _exception = exception;
-        }
-
-        public GameObject[] RootObjects => Array.Empty<GameObject>();
-
-        public bool IsLoaded => false;
-
-        public void Initialize(Type ownerType) { }
-
-        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-        {
-            return UniTask.FromException(_exception);
-        }
-
-        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-        {
-            return UniTask.FromException(_exception);
-        }
-
-        public UniTask UnloadAsync(CancellationToken cancellationToken)
-        {
-            return UniTask.CompletedTask;
-        }
-
-        private readonly Exception _exception;
-    }
-
-    /// <summary>
-    /// ルートを2つ持つビューを作るハンドル。片方は、最初から非アクティブにしてある。
-    /// </summary>
-    public sealed class TwoRootViewHandle : IViewHandle
-    {
-        public GameObject Main { get; private set; }
-
-        public GameObject Hidden { get; private set; }
-
-        public GameObject[] RootObjects => _rootObjects;
-
-        public bool IsLoaded => Main != null;
-
-        public void Initialize(Type ownerType) { }
-
-        public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-        {
-            return UniTask.CompletedTask;
-        }
-
-        public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-        {
-            Main = new GameObject("Main");
-            Main.AddComponent<TestView>();
-            Hidden = new GameObject("Hidden");
-            Hidden.SetActive(false);
-            _rootObjects = new[] { Main, Hidden };
-            return UniTask.CompletedTask;
-        }
-
-        public UniTask UnloadAsync(CancellationToken cancellationToken)
-        {
-            if (Main != null)
-            {
-                UnityEngine.Object.Destroy(Main);
-                UnityEngine.Object.Destroy(Hidden);
-                Main = null;
-                Hidden = null;
-            }
-            _rootObjects = Array.Empty<GameObject>();
-            return UniTask.CompletedTask;
-        }
-
-        private GameObject[] _rootObjects = Array.Empty<GameObject>();
     }
 
     /// <summary>

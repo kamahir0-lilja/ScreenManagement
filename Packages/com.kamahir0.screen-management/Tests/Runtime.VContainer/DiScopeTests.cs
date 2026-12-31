@@ -47,88 +47,43 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary>
-        /// プレハブの代わりのビュー。非アクティブなひな形を複製し、アクティブにした時点でスコープが組み立てられる。
+        /// スコープを持つ雛形のキーを作る。雛形は非アクティブな親の下に置かれるので、スコープが組み立てられるのは、生成したとき。
         /// </summary>
-        private sealed class ScopeViewHandle<TScope> : IViewHandle
+        private static string ScopePrefab<TScope>()
             where TScope : LifetimeScope
         {
-            public GameObject[] RootObjects => _rootObjects;
-
-            public bool IsLoaded => _root != null;
-
-            public void Initialize(Type ownerType) { }
-
-            public UniTask PreloadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-            {
-                return UniTask.CompletedTask;
-            }
-
-            public UniTask LoadAsync(IViewLoadContext context, CancellationToken cancellationToken)
-            {
-                var template = new GameObject(typeof(TScope).Name + "Template");
-                template.SetActive(false);
-                template.AddComponent<TScope>();
-                try
-                {
-                    _root = UnityEngine.Object.Instantiate(template);
-                    _root.name = typeof(TScope).Name;
-                    _root.SetActive(true);
-                }
-                finally
-                {
-                    UnityEngine.Object.Destroy(template);
-                }
-                _rootObjects = new[] { _root };
-                return UniTask.CompletedTask;
-            }
-
-            public UniTask UnloadAsync(CancellationToken cancellationToken)
-            {
-                if (_root != null)
-                {
-                    UnityEngine.Object.Destroy(_root);
-                    _root = null;
-                }
-                _rootObjects = Array.Empty<GameObject>();
-                return UniTask.CompletedTask;
-            }
-
-            private GameObject _root;
-            private GameObject[] _rootObjects = Array.Empty<GameObject>();
+            return TestPrefabs.Custom(typeof(TScope).Name, root => root.AddComponent<TScope>());
         }
 
-        private sealed class BackScreen : Screen<ValueTuple, ValueTuple>
+        private sealed class BackScreen : Screen<ValueTuple>
         {
-            public BackScope Scope => _scope;
+            public BackScope Scope => PrefabInstance != null ? Require<BackScope>() : null;
 
-            protected override IViewHandle ViewHandle { get; } = new ScopeViewHandle<BackScope>();
+            protected override string ResolvePrefabKey() => _key;
 
-            [View]
-            private BackScope _scope;
+            private readonly string _key = ScopePrefab<BackScope>();
         }
 
-        private sealed class FrontScreen : Screen<ValueTuple, ValueTuple>
+        private sealed class FrontScreen : Screen<ValueTuple>
         {
-            public FrontScreen(BackScreen back)
+            public FrontScreen(Func<LifetimeScope> parent)
             {
-                _back = back;
+                _parent = parent;
             }
 
-            public FrontScope Scope => _scope;
+            public FrontScope Scope => PrefabInstance != null ? Require<FrontScope>() : null;
 
-            protected override IViewHandle ViewHandle { get; } = new ScopeViewHandle<FrontScope>();
+            protected override string ResolvePrefabKey() => _key;
 
-            // 読み込みの間だけ、次に組み立てるスコープの親を指定する。
-            // ビューが作り直されるたびに呼ばれるので、そのたびに、奥の Screen の今のスコープを取り直す
-            protected override IDisposable OnViewLoading()
+            // 生成の間だけ、次に組み立てるスコープの親を指定する。
+            // 作り直されるたびに呼ばれるので、そのたびに、親の今のスコープを取り直す
+            protected override IDisposable OnPrefabLoading()
             {
-                return LifetimeScope.EnqueueParent(_back.Scope);
+                return LifetimeScope.EnqueueParent(_parent());
             }
 
-            [View]
-            private FrontScope _scope;
-
-            private readonly BackScreen _back;
+            private readonly Func<LifetimeScope> _parent;
+            private readonly string _key = ScopePrefab<FrontScope>();
         }
 
         [UnityTest]
@@ -136,9 +91,9 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var back = new BackScreen();
-                var front = new FrontScreen(back);
+                var front = new FrontScreen(() => back.Scope);
                 var release = new UniTaskCompletionSource<string>();
                 var session = new ScriptSession(
                     async (s, _, cancellationToken) =>
@@ -177,6 +132,56 @@ namespace Lilja.ScreenManagement.Tests
                     secondService,
                     front.Scope.Container.Resolve<Consumer>().Service,
                     "作り直した手前が、新しい奥から解決できる"
+                );
+
+                release.TrySetResult("end");
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Scope_in_screen_prefab_becomes_child_of_scope_in_session_scene() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                // Session のシーンに、共有するスコープを置く
+                context.Scenes().Register("Shared", scene => TestSceneLoader.AddRoot(scene, "SharedScope", typeof(BackScope)));
+                ScriptSession session = null;
+                var front = new FrontScreen(() => session.Part<BackScope>());
+                var release = new UniTaskCompletionSource<string>();
+                session = new ScriptSession(
+                    async (s, _, cancellationToken) =>
+                    {
+                        await s.ShowAll(s.NewLayer().With(front));
+                        return await release.Task.AttachExternalCancellation(cancellationToken);
+                    },
+                    scene: "Shared"
+                );
+                var task = session.CallAsync(context, "a");
+                await TestAsync.Until(() => front.Scope != null, "Screen の表示");
+
+                // シーンが先に用意されるので、Screen のスコープは、シーンのスコープの子になれる
+                var firstParent = session.Part<BackScope>();
+                Assert.AreSame(firstParent, front.Scope.Parent, "Screen のスコープの親が、Session のシーンのスコープになる");
+                var firstService = firstParent.Container.Resolve<SharedService>();
+                Assert.AreSame(firstService, front.Scope.Container.Resolve<Consumer>().Service);
+
+                // 上に「下を降ろす」Session を呼んで、戻る
+                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upperTask = upper.CallAsync(session, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+                Assert.IsTrue(front.Scope == null, "下は降ろされている");
+                upper.Finish("x");
+                await TestAsync.Result(upperTask, "上の結果");
+
+                // シーンが先に作り直されるので、作り直した Screen は、新しいシーンのスコープから解決できる
+                var secondParent = session.Part<BackScope>();
+                Assert.AreNotSame(firstParent, secondParent, "シーンのスコープは作り直されている");
+                Assert.AreSame(secondParent, front.Scope.Parent, "作り直した後も、親子になる");
+                Assert.AreSame(
+                    secondParent.Container.Resolve<SharedService>(),
+                    front.Scope.Container.Resolve<Consumer>().Service,
+                    "作り直した Screen が、新しいシーンのスコープから解決できる"
                 );
 
                 release.TrySetResult("end");

@@ -16,24 +16,31 @@
   - Screen を出す、閉じる、出して待つ、の操作は、Session のメソッド（`ShowAsync`、`CloseAsync`、`ShowAndWaitAsync`）です。Session の中からだけ呼べます。
   - 結果の要らない Session と Screen は、`Session<TArgs>`、`Screen<TArgs>` と書けます。
   - `AwaitableGameScreen`、`GameScreen`、`GameScreenGroup`、`GameFlow`、`GameScreenContext` は無くなりました。
+- **Session がシーンを持ち、Screen がプレハブを持つ形にしました。**
+  - Session は、実行時に必ずシーンを1つ持ちます。`ISceneSession<TSelf>` を付けて、シーンの名前を static で宣言すると、そのシーンを追加で読み込みます。付けない Session には、基盤が空のシーンを作ります。
+  - Screen が持てるのは、プレハブだけです。`IPrefabScreen<TSelf>` を付けて、プレハブのキーを static で宣言します。プレハブから生成した物は、所属する Session のシーンに置かれます。
+  - シーンを動かすコードは、Session に書きます。Session に、シーンの前後のフック（`OnSceneLoaded` など）と、覆われた・戻ったの通知（`OnCoveredAsync`、`OnUncoveredAsync`）が届きます。
+  - 公開の名前から「View」を無くしました。Screen のフックは `OnPrefabLoading`、`OnPrefabLoaded`、`OnPrefabUnload`、トークンは `PrefabToken` です。
 - **誰が呼んだかを、呼ぶときに渡します。** `CallAsync` の最初の引数に、コンテキスト、Session、Screen のどれかを渡します。Session と Screen の中からは `this` を渡します。
-- **下のビューの扱いは、呼ばれる側が選びます。** 止める（既定）、降ろす、そのまま、の3つです。以前は、ビューの種類（シーンは降ろす、プレハブは残す）で決まっていました。ビューハンドルの `unloadsAncestors` は無くなりました。
-- **覆われた下のビューは、既定で止まります（非アクティブになります）。** 以前は、動き続けていました。
-- **下の Session のビューには、入力が届きません。** 基盤が、下のビューの中にある当たり判定の部品を切り、戻ったときに元に戻します。以前は、上の画面のビューごとに、入力を遮る板を置いていました。
-- **複数の Layer にまとめて出すときは、奥の Layer から読み込みます。**
+- **下の Session の扱いは、呼ばれる側が選びます。** 止める（既定）、降ろす、そのまま、の3つです。止める・降ろすの単位は、Session のシーンです。以前は、画面のビューの種類（シーンは降ろす、プレハブは残す）で決まっていました。
+- **覆われた下の Session は、既定で止まります（シーンのルートが非アクティブになります）。** 以前は、動き続けていました。
+- **下の Session には、入力が届きません。** 基盤が、下の Session のシーンの中にある当たり判定の部品を切り、戻ったときに元に戻します。以前は、上の画面のビューごとに、入力を遮る板を置いていました。
+- **複数の Layer にまとめて出すときは、奥の Layer から生成します。**
 - **覆われている Session への操作は、例外になります。** 以前は、下のグループを切り替えると、上の画面をまとめて閉じていました。強制的に戻るときは、下の Session に渡したトークンをキャンセルします。上から順に閉じます。
 - **操作の途中に別の操作をすると、例外になります。** ライフサイクルのフックの中から操作した場合も同じです。
 - **ライフサイクルの通知は、Session から中の全部の Screen に届きます。** 覆われるときは手前の Layer から、戻るときは奥の Layer から届きます。
-- **ビューを降ろす順と作り直す順を決めました。** 降ろすのは上の Session の手前の Layer から、作り直すのは下の Session の奥の Layer からです。
-- **寿命を、キャンセル用のトークンで受け取れます。** R3 があるときだけ使えた `Lifetime` と `ViewLifetime` は無くなりました。
+- **降ろす順と作り直す順を決めました。** 降ろすのは、上の Session から。その中では、手前の Layer の Screen の物を先に破棄し、最後にシーンを降ろします。作り直すのは、下の Session から。その中では、シーンを先に用意し、奥の Layer の Screen から生成し直します。
+- **寿命を、キャンセル用のトークンで受け取れます（`LifetimeToken`、`PrefabToken`、`SceneToken`）。** R3 があるときだけ使えた `Lifetime` と `ViewLifetime` は無くなりました。
 - **シーンのロード中のキャンセルは、ロードの完了を待ってから返ります。** ロードは途中で止められないため、完了を待ち、ロードされたシーンをアンロードしてから `OperationCanceledException` を投げます。
-- **`IPrefabProvider.Unload` は、ロードに成功したキーにだけ呼ばれます。** 同梱のビューハンドルは、1回のロードにつき1回だけ `Unload` を呼びます。
+- **`IPrefabProvider.Unload` は、ロードに成功したキーにだけ呼ばれます。** 基盤が、キーごとの握りの数を1か所で数え、1回のロードにつき1回だけ `Unload` を呼びます。同じキーの同時のロードは、1回にまとめます。
 
 ### Added
 
-- ビューの読み込みを囲むフック（`OnViewLoading`）。DI ライブラリのスコープの親を、読み込みの間だけ指定できます。
-- ビューを読み込んだ直後のフックの、待つ処理を書ける版（`OnViewLoadedAsync`）。
-- 開発用の設定 `SessionContext.AlwaysUnloadBelow`。どの Session を呼んだときも、下のビューを降ろします。
+- 読み込みを囲むフック（Screen の `OnPrefabLoading`、Session の `OnSceneLoading`）。DI ライブラリのスコープの親を、読み込みの間だけ指定できます。
+- 読み込んだ直後のフックの、待つ処理を書ける版（`OnPrefabLoadedAsync`、`OnSceneLoadedAsync`）。
+- 開発用の設定 `SessionContext.AlwaysUnloadBelow`。どの Session を呼んだときも、下を降ろします。
+- 部品を型で受け取る `Require<T>()`。Screen はプレハブから生成した物の中から、Session はシーンの中から受け取ります。見つからなければ、例外になります。
+- プレハブのアセットの先読み（`Preload<TScreen>()`、`Preload(key)`、`PreloadSession<TSession>()`）。握りは、先読みした Session が閉じると手放されます。
 - PlayMode テストを `Tests` に追加しました。テスト用のシーンも同梱しています。
 
 ### Removed
@@ -42,6 +49,8 @@
 - R3 との連携を消しました。
 - `CanvasOrderUtility` を消しました。描画の順は、基盤が Layer の順に付けます。
 - `InvisibleGraphic` を消しました。入力を遮る板を、置かなくなったためです。
+- `[View]` 属性による注入を消しました。`Require<T>()` で受け取ります。以前は、見つからなくても警告だけで、フィールドが null のままでした。
+- ビューハンドル（`IViewHandle`、`PrefabViewHandle`、`SceneViewHandle`）を消しました。Screen はプレハブを、Session はシーンを、直接持ちます。
 
 ### Fixed
 

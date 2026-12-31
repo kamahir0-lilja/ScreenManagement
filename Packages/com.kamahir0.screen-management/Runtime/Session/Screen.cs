@@ -3,24 +3,26 @@ using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
-using UnityEngine.EventSystems;
 
 namespace Lilja.ScreenManagement
 {
-    internal enum ScreenViewState
+    /// <summary>
+    /// Screen のプレハブから生成した物の状態。
+    /// </summary>
+    internal enum ScreenPrefabState
     {
-        /// <summary> 読み込んでいない（出していない、または閉じた） </summary>
+        /// <summary> 出ていない </summary>
         NotLoaded,
 
-        /// <summary> 読み込んである </summary>
+        /// <summary> 出ている（プレハブを持たない Screen も、出ている間はここ） </summary>
         Loaded,
 
-        /// <summary> 上の Session の都合で、降ろしてある。戻るときに作り直す </summary>
+        /// <summary> 上の Session の都合で、降ろされている </summary>
         TemporarilyUnloaded,
     }
 
     /// <summary>
-    /// Screen の、引数と結果の型によらない部分。直接は継承せず、<see cref="Screen{TArgs, TResult}"/> を継承する。
+    /// Screen の、引数と結果の型によらない部分。直接は継承せず、<see cref="Screen{TArgs, TResult}"/> か <see cref="Screen{TArgs}"/> を継承する。
     /// </summary>
     public abstract class ScreenBase : IScreen, ISessionCallerInternal
     {
@@ -41,7 +43,7 @@ namespace Lilja.ScreenManagement
         public SessionContext Context => Slot?.Owner.Context;
 
         /// <inheritdoc />
-        public bool IsViewLoaded => ViewState == ScreenViewState.Loaded && _viewHandle != null;
+        public bool IsPrefabLoaded => PrefabState == ScreenPrefabState.Loaded && PrefabRoot != null;
 
         /// <summary>
         /// この Screen が破棄されるとキャンセルされるトークン。
@@ -49,18 +51,57 @@ namespace Lilja.ScreenManagement
         public CancellationToken LifetimeToken => (_lifetime ??= new CancellationTokenSource()).Token;
 
         /// <summary>
-        /// 今のビューの個体が降ろされるとキャンセルされるトークン。ビューが作り直されると、新しいトークンになる。
-        /// ビューが無い間は、キャンセル済みのトークンを返す。
+        /// プレハブから生成した今の物が破棄されるとキャンセルされるトークン。作り直されると、新しいトークンになる。
+        /// 生成した物が無い間は、キャンセル済みのトークンを返す。
         /// </summary>
-        public CancellationToken ViewToken => _view?.Token ?? new CancellationToken(true);
+        public CancellationToken PrefabToken => _prefab?.Token ?? new CancellationToken(true);
 
         /// <summary>
-        /// ビューの実体（シーンかプレハブ）。null なら、ビューを持たない。
+        /// プレハブから生成した物のルート。プレハブを持たないとき、まだ生成していないとき、降ろされている間は null。
         /// </summary>
-        protected virtual IViewHandle ViewHandle => null;
+        protected GameObject PrefabInstance => PrefabRoot;
 
         /// <summary>
-        /// この Screen を単独で呼んだとき（<see cref="Screen{TArgs, TResult}.CallAsync"/>）の、下にある Session のビューの扱い。
+        /// プレハブのキーを決める。既定では、<see cref="IPrefabScreen{TSelf}"/> で型に宣言したキーを返す。
+        /// 宣言が無ければ null で、プレハブを持たない Screen になる。
+        /// 実行時に決めたいとき（コンストラクタで受け取った値で変えるなど）は、上書きする。
+        /// 最初に出すときに、初期化より前に、1回だけ呼ばれる。
+        /// </summary>
+        protected virtual string ResolvePrefabKey()
+        {
+            return (this as IPrefabKeySource)?.DeclaredPrefabKey;
+        }
+
+        /// <summary>
+        /// プレハブから生成した物の中から、部品を型で受け取る。子も探す。非アクティブな物も探す。
+        /// 生成した物が無いとき、見つからないときは、例外を投げる。
+        /// </summary>
+        /// <typeparam name="T">受け取る部品の型。コンポーネントか、コンポーネントが実装するインターフェース</typeparam>
+        protected T Require<T>()
+            where T : class
+        {
+            if (PrefabRoot == null)
+            {
+                throw new ScreenOperationException(
+                    $"{GetType().Name} のプレハブから生成した物が、ありません。読み込みの後（OnPrefabLoaded 以降）で、降ろされる前に、受け取ってください。"
+                );
+            }
+
+            var part = PrefabRoot.GetComponentInChildren(typeof(T), true) as T;
+            // 見つからないまま進むと、後で、原因から離れた場所で null の例外になる。ここで止める
+            // 経緯: session-scene / テスト: Require_throws_when_part_is_missing
+            if (part == null)
+            {
+                throw new ScreenOperationException(
+                    $"{GetType().Name} のプレハブの中に、{typeof(T).Name} が見つかりません。"
+                );
+            }
+
+            return part;
+        }
+
+        /// <summary>
+        /// この Screen を単独で呼んだとき（<see cref="Screen{TArgs, TResult}.CallAsync"/>）の、下にある Session の扱い。
         /// Layer に出したときは使われない。
         /// </summary>
         protected internal virtual BelowMode BelowModeWhenCalledAlone => BelowMode.Deactivate;
@@ -72,24 +113,24 @@ namespace Lilja.ScreenManagement
         protected internal virtual ITransition TransitionWhenCalledAlone => null;
 
         /// <summary>
-        /// ビューを読み込む直前に呼ばれる。返した物は、読み込みが終わると破棄される。
-        /// 読み込みの間だけ有効にしたい設定（DI のスコープの親の指定など）に使う。
+        /// プレハブから生成する直前に呼ばれる。返した物は、生成が終わると破棄される。
+        /// 生成の間だけ有効にしたい設定（DI のスコープの親の指定など）に使う。
         /// </summary>
-        protected virtual IDisposable OnViewLoading() => null;
+        protected virtual IDisposable OnPrefabLoading() => null;
 
         /// <summary>
-        /// ビューが読み込まれた直後に呼ばれる。ビューが作り直されるたびに呼ばれる。
+        /// プレハブから生成した直後に呼ばれる。作り直されるたびに呼ばれる。
         /// </summary>
-        protected virtual void OnViewLoaded() { }
+        protected virtual void OnPrefabLoaded() { }
 
         /// <summary>
-        /// ビューが読み込まれた直後に呼ばれる。待つ処理が要るときは、こちらを上書きする。
-        /// 既定の実装は <see cref="OnViewLoaded"/> を呼ぶ。
+        /// プレハブから生成した直後に呼ばれる。待つ処理が要るときは、こちらを上書きする。
+        /// 既定の実装は <see cref="OnPrefabLoaded"/> を呼ぶ。
         /// </summary>
         /// <param name="cancellationToken">載っている Session が閉じ始めるとキャンセルされるトークン</param>
-        protected virtual UniTask OnViewLoadedAsync(CancellationToken cancellationToken)
+        protected virtual UniTask OnPrefabLoadedAsync(CancellationToken cancellationToken)
         {
-            OnViewLoaded();
+            OnPrefabLoaded();
             return UniTask.CompletedTask;
         }
 
@@ -116,9 +157,9 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary>
-        /// ビューが降ろされる直前に呼ばれる。<see cref="OnViewLoaded"/> と対になる。
+        /// プレハブから生成した物が破棄される直前に呼ばれる。<see cref="OnPrefabLoaded"/> と対になる。
         /// </summary>
-        protected virtual void OnViewUnload() { }
+        protected virtual void OnPrefabUnload() { }
 
         /// <summary>
         /// 破棄されるときに呼ばれる。この Screen が握っている物を手放す。
@@ -132,22 +173,40 @@ namespace Lilja.ScreenManagement
         /// <summary> 入場が届いていて、退場がまだ届いていない </summary>
         internal bool IsEntered { get; set; }
 
-        internal ScreenViewState ViewState { get; set; }
+        internal ScreenPrefabState PrefabState { get; set; }
 
-        /// <summary> 覆われている間に、ビューが作り直された </summary>
-        internal bool IsViewReloaded { get; set; }
+        /// <summary> 覆われている間に、降ろされて、作り直された </summary>
+        internal bool IsReloaded { get; set; }
 
-        /// <summary> ビューの読み込みの後のフックを呼んだ（対になるフックを呼ぶ必要がある） </summary>
-        internal bool IsViewLoadedNotified { get; set; }
+        /// <summary> 生成の後のフックを呼んだ（対になるフックを呼ぶ必要がある） </summary>
+        internal bool IsLoadedNotified { get; set; }
 
-        internal IViewHandle GetViewHandle()
+        /// <summary> プレハブから生成した物のルート。無ければ null </summary>
+        internal GameObject PrefabRoot { get; set; }
+
+        /// <summary>
+        /// プレハブのアセットの握り。生成している間と、出す操作の途中で先に読んだ間、持つ。
+        /// 手放すときは、<see cref="ReleaseHold"/> を使う。何度呼んでも、手放すのは1回
+        /// </summary>
+        internal PrefabHold Hold { get; set; }
+
+        internal void ReleaseHold()
         {
-            if (!_viewHandleResolved)
+            var hold = Hold;
+            Hold = null;
+            hold?.Dispose();
+        }
+
+        /// <summary> プレハブのキー。最初に聞かれたときに決めて、覚える。持たなければ null </summary>
+        internal string GetPrefabKey()
+        {
+            if (!_prefabKeyResolved)
             {
-                _viewHandle = ViewHandle;
-                _viewHandleResolved = true;
+                _prefabKey = ResolvePrefabKey();
+                _prefabKeyResolved = true;
             }
-            return _viewHandle;
+
+            return _prefabKey;
         }
 
         internal BelowMode GetBelowModeWhenCalledAlone() => BelowModeWhenCalledAlone;
@@ -175,14 +234,6 @@ namespace Lilja.ScreenManagement
             LastContext = context;
         }
 
-        /// <summary> ビューハンドルが、先読みしたアセットを握っているかもしれないか。ハンドルの解放を呼んだら false に戻す </summary>
-        internal bool MayHoldPreloadedAssets { get; set; }
-
-        /// <summary>
-        /// 基盤が切った当たり判定。元から切ってあった物を、戻すときに入れないために覚えておく。
-        /// </summary>
-        internal List<BaseRaycaster> DisabledRaycasters { get; } = new();
-
         internal void Detach()
         {
             if (Slot != null && Slot.CurrentScreen == this)
@@ -192,41 +243,43 @@ namespace Lilja.ScreenManagement
             Slot = null;
         }
 
-        internal IDisposable InvokeOnViewLoading() => OnViewLoading();
+        internal IDisposable InvokeOnPrefabLoading() => OnPrefabLoading();
 
-        internal UniTask InvokeOnViewLoadedAsync(CancellationToken cancellationToken)
+        internal UniTask InvokeOnPrefabLoadedAsync(CancellationToken cancellationToken)
         {
-            _view = new CancellationTokenSource();
-            IsViewLoadedNotified = true;
-            return OnViewLoadedAsync(cancellationToken);
+            _prefab = new CancellationTokenSource();
+            IsLoadedNotified = true;
+            return OnPrefabLoadedAsync(cancellationToken);
         }
 
-        internal void InvokeOnViewUnload()
+        internal void InvokeOnPrefabUnload()
         {
-            // 読み込んだ直後の通知を届けていなければ、降ろす直前の通知も届けない。2つは必ず対で届ける
+            // 生成した直後の通知を届けていなければ、破棄する直前の通知も届けない。2つは必ず対で届ける
             // 経緯: session-screen-layer / テスト: Too_many_canvases_fails_show_without_view_hooks
-            if (!IsViewLoadedNotified)
+            if (!IsLoadedNotified)
             {
                 return;
             }
-            IsViewLoadedNotified = false;
+
+            IsLoadedNotified = false;
             try
             {
-                OnViewUnload();
+                OnPrefabUnload();
             }
             finally
             {
-                var view = _view;
-                _view = null;
+                var prefab = _prefab;
+                _prefab = null;
                 try
                 {
-                    view?.Cancel();
+                    prefab?.Cancel();
                 }
                 catch (Exception exception)
                 {
-                    SessionProcedures.Log($"{GetType().Name} のビューの寿命の通知", exception);
+                    SessionProcedures.Log($"{GetType().Name} の、生成した物の寿命の通知", exception);
                 }
-                view?.Dispose();
+
+                prefab?.Dispose();
             }
         }
 
@@ -240,19 +293,14 @@ namespace Lilja.ScreenManagement
             return ExitAsync(context, cancellationToken);
         }
 
-        /// <summary>
-        /// 基盤が非アクティブにしたルート。元から非アクティブだった物を、戻すときにアクティブにしないために覚えておく。
-        /// </summary>
-        internal List<GameObject> DeactivatedRoots { get; } = new();
-
         internal void DisposeInternal()
         {
             if (IsDisposed)
             {
                 return;
             }
-            IsDisposed = true;
 
+            IsDisposed = true;
             CancelPendingResult();
             try
             {
@@ -279,10 +327,8 @@ namespace Lilja.ScreenManagement
             }
         }
 
-        /// <summary> もう一度出されるときに、前の結果を捨てる </summary>
         internal abstract void ResetResult();
 
-        /// <summary> 結果を待っている処理を、キャンセルで終わらせる </summary>
         internal abstract void CancelPendingResult();
 
         #region ISessionCallerInternal
@@ -295,14 +341,14 @@ namespace Lilja.ScreenManagement
 
         #endregion
 
-        private IViewHandle _viewHandle;
-        private bool _viewHandleResolved;
+        private string _prefabKey;
+        private bool _prefabKeyResolved;
         private CancellationTokenSource _lifetime;
-        private CancellationTokenSource _view;
+        private CancellationTokenSource _prefab;
     }
 
     /// <summary>
-    /// Session の Layer に出す画面。本体は pure C# で、ビュー（シーンかプレハブ）より長生きする。
+    /// Session の Layer に出す画面。本体は pure C# で、プレハブから生成した物より長生きする。
     /// 単独で呼ぶこともできる（<see cref="CallAsync"/>）。
     /// </summary>
     /// <typeparam name="TArgs">引数の型。要らなければ <see cref="ValueTuple"/></typeparam>
@@ -310,7 +356,7 @@ namespace Lilja.ScreenManagement
     public abstract class Screen<TArgs, TResult> : ScreenBase
     {
         /// <summary>
-        /// 初期化。最初に出されるときに、1回だけ呼ばれる。ビューは、まだ読み込まれていない。
+        /// 初期化。最初に出されるときに、1回だけ呼ばれる。プレハブからは、まだ生成されていない。
         /// </summary>
         /// <param name="args">出すときに渡された引数</param>
         /// <param name="cancellationToken">載っている Session が閉じ始めるとキャンセルされるトークン</param>

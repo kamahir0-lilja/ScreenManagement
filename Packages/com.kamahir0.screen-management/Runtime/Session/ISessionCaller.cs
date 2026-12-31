@@ -35,6 +35,12 @@ namespace Lilja.ScreenManagement
         /// 先頭の Session（覆われていない Session）かどうか。
         /// </summary>
         bool IsTop { get; }
+
+        /// <summary>
+        /// この Session のシーン。Screen のプレハブから生成した物も、ここに置かれる。
+        /// シーンができる前と、上の Session の都合で降ろされている間は、無効な値になる。
+        /// </summary>
+        UnityEngine.SceneManagement.Scene Scene { get; }
     }
 
     /// <summary>
@@ -48,8 +54,8 @@ namespace Lilja.ScreenManagement
         SessionLayer? Layer { get; }
 
         /// <summary>
-        /// ビューが読み込まれているかどうか。降ろされている間は false。
+        /// プレハブから生成した物があるかどうか。プレハブを持たない Screen と、降ろされている間は false。
         /// </summary>
-        bool IsViewLoaded { get; }
+        bool IsPrefabLoaded { get; }
     }
 }

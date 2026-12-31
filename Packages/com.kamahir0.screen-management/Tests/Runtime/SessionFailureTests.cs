@@ -34,9 +34,9 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var broken = new ProbeScreen("Broken", log);
-                broken.Handle.LoadException = new InvalidOperationException("load failed");
+                broken.LoadException = new InvalidOperationException("load failed");
                 var next = new ProbeScreen("Next", log);
                 Exception caught = null;
 
@@ -67,109 +67,92 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.IsInstanceOf<InvalidOperationException>(caught);
                 Assert.AreEqual("load failed", caught.Message, "原因が、そのまま届く");
                 Assert.IsTrue(broken.IsDisposedProbe);
-                Assert.IsFalse(log.Contains("Broken:ViewLoaded"));
-                Assert.IsFalse(log.Contains("Broken:ViewUnload"), "読み込みの後のフックを呼んでいなければ、対のフックも呼ばない");
+                Assert.IsFalse(log.Contains("Broken:PrefabLoaded"));
+                Assert.IsFalse(log.Contains("Broken:PrefabUnload"), "読み込みの後のフックを呼んでいなければ、対のフックも呼ばない");
             });
 
         [UnityTest]
         public IEnumerator Preload_failure_disposes_screens_and_releases_preloaded_assets() =>
             UniTask.ToCoroutine(async () =>
             {
-                var template = new GameObject("PrefabTemplate");
-                template.AddComponent<TestView>();
-                try
-                {
-                    var log = new EventLog();
-                    var provider = new CountingPrefabProvider(template);
-                    var context = SessionContext.Create(null, provider);
-                    var previous = new ProbeScreen("Previous", log);
-                    // 1つ目は先読みに成功し、2つ目は先読みで失敗する
-                    var good = new ProbeScreen("Good", log, new PrefabViewHandle("Tests/Good"));
-                    var broken = new ProbeScreen(
-                        "Broken",
-                        log,
-                        new PreloadFailingViewHandle(new InvalidOperationException("preload failed"))
-                    );
-                    Exception caught = null;
+                var log = new EventLog();
+                var context = TestContext.Create();
+                var previous = new ProbeScreen("Previous", log);
+                // 1つ目はアセットを読み込めて、2つ目は読み込みで失敗する
+                var goodKey = TestPrefabs.Custom("Good");
+                var good = new ProbeScreen("Good", log, goodKey);
+                var broken = new ProbeScreen(
+                    "Broken",
+                    log,
+                    TestPrefabs.Failing(new InvalidOperationException("preload failed"))
+                );
+                Exception caught = null;
 
-                    var task = Run(
-                        context,
-                        async (session, _) =>
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var back = session.NewLayer();
+                        var front = session.NewLayer();
+                        await back.ShowAsync(previous, "p");
+                        try
                         {
-                            var back = session.NewLayer();
-                            var front = session.NewLayer();
-                            await back.ShowAsync(previous, "p");
-                            try
-                            {
-                                await session.ShowAll(back.With(good, "g"), front.With(broken, "b"));
-                            }
-                            catch (Exception exception)
-                            {
-                                caught = exception;
-                            }
-
-                            Assert.AreSame(previous, back.Current, "先読みで失敗したら、載っていた Screen はそのまま");
-                            Assert.IsNull(front.Current);
-                            Assert.IsFalse(context.IsOperating);
+                            await session.ShowAll(back.With(good, "g"), front.With(broken, "b"));
                         }
-                    );
-                    await TestAsync.Result(task, "結果");
+                        catch (Exception exception)
+                        {
+                            caught = exception;
+                        }
 
-                    Assert.AreEqual("preload failed", caught?.Message, "原因が、そのまま届く");
-                    Assert.IsTrue(good.IsDisposedProbe, "出そうとした Screen は、破棄される");
-                    Assert.IsTrue(broken.IsDisposedProbe, "出そうとした Screen は、破棄される");
-                    Assert.AreEqual(1, provider.LoadCount, "先読みで、プレハブを1回ロードした");
-                    Assert.AreEqual(provider.LoadCount, provider.UnloadCount, "先読みしたプレハブは、解放される");
-                }
-                finally
-                {
-                    UnityEngine.Object.Destroy(template);
-                }
+                        Assert.AreSame(previous, back.Current, "アセットの読み込みで失敗したら、載っていた Screen はそのまま");
+                        Assert.IsNull(front.Current);
+                        Assert.IsFalse(context.IsOperating);
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+
+                Assert.AreEqual("preload failed", caught?.Message, "原因が、そのまま届く");
+                Assert.IsTrue(good.IsDisposedProbe, "出そうとした Screen は、破棄される");
+                Assert.IsTrue(broken.IsDisposedProbe, "出そうとした Screen は、破棄される");
+                Assert.AreEqual(1, context.Prefabs().LoadCountOf(goodKey), "読み込めた方のアセットを、1回読み込んだ");
+                Assert.AreEqual(1, context.Prefabs().UnloadCountOf(goodKey), "読み込めた方のアセットは、解放される");
+                Assert.IsFalse(log.Contains("Good:PrefabLoading"), "どちらも、生成までは進まない");
             });
 
         [UnityTest]
         public IEnumerator Initialize_failure_releases_preloaded_assets() =>
             UniTask.ToCoroutine(async () =>
             {
-                var template = new GameObject("PrefabTemplate");
-                template.AddComponent<TestView>();
-                try
+                var log = new EventLog();
+                var context = TestContext.Create();
+                // アセットは読み込めて、その後の初期化で失敗する
+                var key = TestPrefabs.Custom("Broken");
+                var broken = new ProbeScreen("Broken", log, key)
                 {
-                    var log = new EventLog();
-                    var provider = new CountingPrefabProvider(template);
-                    var context = SessionContext.Create(null, provider);
-                    // 先読みは成功し、その後の初期化で失敗する
-                    var broken = new ProbeScreen("Broken", log, new PrefabViewHandle("Tests/Broken"))
+                    InitializeException = new InvalidOperationException("initialize failed"),
+                };
+                Exception caught = null;
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
                     {
-                        InitializeException = new InvalidOperationException("initialize failed"),
-                    };
-                    Exception caught = null;
-
-                    var task = Run(
-                        context,
-                        async (session, _) =>
+                        try
                         {
-                            try
-                            {
-                                await session.NewLayer().ShowAsync(broken, "b");
-                            }
-                            catch (Exception exception)
-                            {
-                                caught = exception;
-                            }
+                            await session.NewLayer().ShowAsync(broken, "b");
                         }
-                    );
-                    await TestAsync.Result(task, "結果");
+                        catch (Exception exception)
+                        {
+                            caught = exception;
+                        }
+                    }
+                );
+                await TestAsync.Result(task, "結果");
 
-                    Assert.AreEqual("initialize failed", caught?.Message);
-                    Assert.IsTrue(broken.IsDisposedProbe);
-                    Assert.AreEqual(1, provider.LoadCount, "先読みで、プレハブを1回ロードした");
-                    Assert.AreEqual(provider.LoadCount, provider.UnloadCount, "先読みしたプレハブは、解放される");
-                }
-                finally
-                {
-                    UnityEngine.Object.Destroy(template);
-                }
+                Assert.AreEqual("initialize failed", caught?.Message);
+                Assert.IsTrue(broken.IsDisposedProbe);
+                Assert.AreEqual(1, context.Prefabs().LoadCountOf(key), "出す操作の最初に、アセットを1回読み込んだ");
+                Assert.AreEqual(1, context.Prefabs().UnloadCountOf(key), "読み込んだアセットは、解放される");
             });
 
         [UnityTest]
@@ -177,12 +160,12 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var kept = new ProbeScreen("Kept", log);
                 var broken = new ProbeScreen(
                     "Broken",
                     log,
-                    new PreloadFailingViewHandle(new InvalidOperationException("preload failed"))
+                    TestPrefabs.Failing(new InvalidOperationException("preload failed"))
                 );
 
                 var task = Run(
@@ -218,10 +201,10 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var kept = new ProbeScreen("Kept", log);
                 var broken = new ProbeScreen("Broken", log);
-                broken.Handle.LoadException = new InvalidOperationException("load failed");
+                broken.LoadException = new InvalidOperationException("load failed");
 
                 var task = Run(
                     context,
@@ -242,7 +225,7 @@ namespace Lilja.ScreenManagement.Tests
 
                         Assert.IsFalse(kept.IsDisposedProbe, "残してあった Screen は、読み込みの後の失敗でも破棄されない");
                         Assert.IsNull(back.Current, "残してあった Screen は、閉じた状態に戻る");
-                        Assert.IsFalse(kept.IsViewLoaded, "ビューは降ろされる");
+                        Assert.IsFalse(kept.IsPrefabLoaded, "ビューは降ろされる");
                         Assert.IsTrue(broken.IsDisposedProbe);
 
                         // 残してあった Screen は、もう一度出せる
@@ -258,11 +241,11 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var swap = new RecordingTransition(log, "Swap");
                 var a = new ProbeScreen("A", log);
                 var broken = new ProbeScreen("Broken", log);
-                broken.Handle.LoadException = new InvalidOperationException("load failed");
+                broken.LoadException = new InvalidOperationException("load failed");
 
                 var task = Run(
                     context,
@@ -287,7 +270,7 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var back = new ProbeScreen("Back", log);
                 var front = new ProbeScreen("Front", log);
                 var release = new UniTaskCompletionSource();
@@ -318,7 +301,7 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var broken = new ProbeScreen("Broken", log)
                 {
                     EnterException = new InvalidOperationException("enter failed"),
@@ -344,7 +327,7 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Result(task, "結果");
 
                 Assert.AreEqual("enter failed", caught?.Message);
-                log.AssertOrder("Broken:ViewLoaded", "Broken:Enter(Opened)", "Broken:ViewUnload", "Broken:Dispose");
+                log.AssertOrder("Broken:PrefabLoaded", "Broken:Enter(Opened)", "Broken:PrefabUnload", "Broken:Dispose");
                 Assert.IsFalse(log.Contains("Broken:Exit(Closed)"), "入場が終わっていない Screen に、退場は届かない");
             });
 
@@ -353,9 +336,9 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 // 1つのビューに置ける数を超える Canvas を持つビュー
-                var crowded = new ProbeScreen("Crowded", log, new CanvasViewHandle(41));
+                var crowded = new ProbeScreen("Crowded", log, TestPrefabs.Canvases(41));
                 Exception caught = null;
 
                 var task = Run(
@@ -378,8 +361,8 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.IsInstanceOf<ScreenOperationException>(caught, "描画の順を付けられないビューは、出せない");
                 Assert.IsTrue(crowded.IsDisposedProbe);
-                Assert.IsFalse(log.Contains("Crowded:ViewLoaded"), "読み込んだ直後の通知は、届いていない");
-                Assert.IsFalse(log.Contains("Crowded:ViewUnload"), "届いていない通知の、対になる通知は届かない");
+                Assert.IsFalse(log.Contains("Crowded:PrefabLoaded"), "読み込んだ直後の通知は、届いていない");
+                Assert.IsFalse(log.Contains("Crowded:PrefabUnload"), "届いていない通知の、対になる通知は届かない");
             });
 
         [UnityTest]
@@ -387,10 +370,10 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var good = new ProbeScreen("Good", log);
                 var broken = new ProbeScreen("Broken", log);
-                broken.Handle.LoadException = new InvalidOperationException("load failed");
+                broken.LoadException = new InvalidOperationException("load failed");
                 Exception caught = null;
 
                 var task = Run(
@@ -424,7 +407,7 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
                 var upper = new ProbeScreen("U", log)
                 {
@@ -449,7 +432,7 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.AreEqual("x", await TestAsync.Result(upperTask, "上の結果"), "確定した結果は、そのまま返る");
                 Assert.IsTrue(upper.IsDisposedProbe, "退場が失敗しても、破棄まで進む");
-                Assert.IsTrue(a.IsViewLoaded, "下のビューは復元される");
+                Assert.IsTrue(a.IsPrefabLoaded, "下のビューは復元される");
                 Assert.IsTrue(log.Contains("A:Enter(Resumed,reloaded)"), "呼んだ側は再開する");
 
                 release.TrySetResult();
@@ -461,7 +444,7 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
                 var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
                 var release = new UniTaskCompletionSource();
@@ -478,12 +461,12 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
 
                 // 下のビューが、作り直せなくなった
-                a.Handle.LoadException = new InvalidOperationException("restore failed");
+                a.LoadException = new InvalidOperationException("restore failed");
                 LogAssert.Expect(LogType.Exception, new Regex("restore failed"));
                 upper.Finish("x");
 
                 Assert.AreEqual("x", await TestAsync.Result(upperTask, "上の結果"));
-                Assert.IsFalse(a.IsViewLoaded);
+                Assert.IsFalse(a.IsPrefabLoaded);
                 Assert.AreEqual(1, context.Sessions.Count, "下の Session は、積まれたまま");
 
                 release.TrySetResult();
@@ -496,11 +479,11 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
                 // 下を降ろす Screen が、自分のビューを読み込めない
                 var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
-                upper.Handle.LoadException = new InvalidOperationException("load failed");
+                upper.LoadException = new InvalidOperationException("load failed");
                 var release = new UniTaskCompletionSource();
                 var task = Run(
                     context,
@@ -516,8 +499,8 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.AreEqual("load failed", exception?.Message, "原因が、そのまま届く");
                 Assert.AreEqual(1, context.Sessions.Count, "開けなかった Session は、積まれたままにならない");
-                Assert.AreEqual(1, a.Handle.UnloadCount, "下のビューは、いったん降ろされた");
-                Assert.IsTrue(a.IsViewLoaded, "下のビューは復元される");
+                Assert.AreEqual(1, log.CountOf("A:PrefabUnload"), "下は、いったん降ろされた");
+                Assert.IsTrue(a.IsPrefabLoaded, "下のビューは復元される");
                 Assert.IsTrue(log.Contains("A:Enter(Resumed,reloaded)"), "呼んだ側は再開する");
 
                 release.TrySetResult();
@@ -529,7 +512,7 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
                 var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
                 using var cancellation = new CancellationTokenSource();
@@ -538,11 +521,12 @@ namespace Lilja.ScreenManagement.Tests
                     {
                         await s.NewLayer().ShowAsync(a, "a");
                         return await upper.CallAsync(s, "u", cancellationToken);
-                    }
+                    },
+                    scene: "Lower"
                 );
                 var task = session.CallAsync(context, "l", cancellation.Token);
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
-                Assert.AreEqual(1, log.CountOf("A:ViewUnload"), "下のビューは降ろされている");
+                Assert.AreEqual(1, log.CountOf("A:PrefabUnload"), "下のビューは降ろされている");
 
                 // 下のビューが降ろされたまま、まとめて閉じる
                 cancellation.Cancel();
@@ -550,8 +534,9 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.AreEqual(0, context.Sessions.Count);
                 Assert.IsTrue(a.IsDisposedProbe);
-                Assert.AreEqual(1, log.CountOf("A:ViewUnload"), "降ろす直前の通知は、重ねて届かない");
-                Assert.AreEqual(log.CountOf("A:ViewLoaded"), log.CountOf("A:ViewUnload"), "読み込んだ直後と、降ろす直前の通知は、対で届く");
+                Assert.AreEqual(1, log.CountOf("A:PrefabUnload"), "降ろす直前の通知は、重ねて届かない");
+                Assert.AreEqual(log.CountOf("A:PrefabLoaded"), log.CountOf("A:PrefabUnload"), "読み込んだ直後と、降ろす直前の通知は、対で届く");
+                Assert.AreEqual(1, context.Scenes().LoadCountOf("Lower"), "すぐ閉じる Session のシーンは、読み込み直さない");
             });
 
         [UnityTest]
@@ -559,7 +544,7 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var screen = new ProbeScreen("S", log);
 
                 var task = screen.CallAsync(context, "a");
@@ -578,7 +563,7 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = SessionContext.Create();
+                var context = TestContext.Create();
                 var screen = new ProbeScreen("S", log)
                 {
                     DisposeException = new InvalidOperationException("dispose failed"),

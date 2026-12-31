@@ -1,0 +1,16 @@
+[
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "from": "            if (slot.Owner != this)\n",
+    "to": "            if (false)\n",
+    "test": "Covered_session_cannot_close_layer_of_upper_session",
+    "confirmed": "b0670bbf1003"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionLayer.cs",
+    "from": "public bool IsValid => _owner != null && _owner.State != SessionState.Closed;",
+    "to": "public bool IsValid => _owner != null;",
+    "test": "Layer_value_becomes_invalid_when_session_closes",
+    "confirmed": "c73a3635e978"
+  }
+]

@@ -68,15 +68,22 @@ namespace Lilja.ScreenManagement
                     await CoverAsync(context, session.GetTransition() ?? context.Transition);
                     context.Stack.Add(session);
                     await ReconcileAsync(context);
+                    // Session のシーンを用意する。Screen のプレハブから生成した物の置き場になる
+                    await OpenFirstSceneAsync(context, session);
                 }
                 catch
                 {
-                    // 開けなかった。積んでいたら外し、下を元に戻してから、原因を返す
+                    // 開けなかった。シーンができていたら降ろし、積んでいたら外し、下を元に戻してから、原因を返す
+                    await RunSafelyAsync(
+                        () => CloseSceneAsync(context, session),
+                        $"{session.GetType().Name} のシーンの片付け"
+                    );
+                    session.ReleasePreloads();
                     context.Stack.Remove(session);
                     session.State = SessionState.Closed;
                     session.CancelLifetime();
                     session.DetachLifetime();
-                    await RunSafelyAsync(() => ReconcileAsync(context), "下のビューの復元");
+                    await RunSafelyAsync(() => ReconcileAsync(context), "下の復元");
                     if (lower != null && context.Top == lower)
                     {
                         await ResumeAsync(lower);
@@ -183,11 +190,19 @@ namespace Lilja.ScreenManagement
                     Log("Session を閉じる手続き", exception);
                 }
 
+                // 中の Screen の物を全部破棄してから、シーンを降ろす。先読みの握りも、ここで手放す
+                // 経緯: session-scene / テスト: Session_scene_is_unloaded_when_session_closes, Preloaded_prefab_is_released_when_session_closes
+                await RunSafelyAsync(
+                    () => CloseSceneAsync(context, session),
+                    $"{session.GetType().Name} のシーンを降ろす"
+                );
+                session.ReleasePreloads();
+
                 context.Stack.Remove(session);
                 session.State = SessionState.Closed;
                 session.DetachLifetime();
 
-                await RunSafelyAsync(() => ReconcileAsync(context), "下のビューの復元");
+                await RunSafelyAsync(() => ReconcileAsync(context), "下の復元");
 
                 var top = context.Top;
                 if (top == null)
@@ -201,9 +216,9 @@ namespace Lilja.ScreenManagement
                     await ResumeAsync(top);
 
                     // 次に見せる物があるときだけ、覆いを外す。
-                    // ビューを出していない Session が先頭の間は、覆ったままにする。外すと、次を呼ぶまでの間、何も無い画面が見える
+                    // 見せる物を出していない Session が先頭の間は、覆ったままにする。外すと、次を呼ぶまでの間、何も無い画面が見える
                     // 経緯: session-screen-layer / テスト: Cover_stays_while_top_session_shows_nothing
-                    if (HasVisibleView(top))
+                    if (HasVisibleContent(top))
                     {
                         await UncoverSafelyAsync(context);
                     }
@@ -214,6 +229,21 @@ namespace Lilja.ScreenManagement
         #endregion
 
         #region Screen を出す・閉じる
+
+        /// <summary>
+        /// 走っている Session か（覆われていてもよい）を確かめる。Screen の顔ぶれを変えない操作に使う。
+        /// </summary>
+        public static void RequireRunning(SessionBase session, string operation)
+        {
+            if (session.State != SessionState.Running)
+            {
+                throw new ScreenOperationException(
+                    session.State == SessionState.Created || session.State == SessionState.Opening
+                        ? $"まだ呼ばれていない Session では、「{operation}」はできません。RunAsync の中で行ってください。"
+                        : $"閉じた（または閉じている途中の）Session では、「{operation}」はできません。"
+                );
+            }
+        }
 
         public static void RequireOperable(SessionBase session, string operation)
         {
@@ -259,7 +289,7 @@ namespace Lilja.ScreenManagement
                 return;
             }
 
-            // 渡された順に関係なく、奥の Layer から扱う。手前のビューが、奥のビューに頼れるようにするため
+            // 渡された順に関係なく、奥の Layer から扱う。手前の Screen の物が、奥の Screen の物に頼れるようにするため
             // 経緯: session-screen-layer / テスト: Batch_is_loaded_from_back_layer_regardless_of_argument_order
             var ordered = (ScreenAssignment[])assignments.Clone();
             Array.Sort(ordered, (x, y) => x.Layer.Index.CompareTo(y.Layer.Index));
@@ -272,7 +302,7 @@ namespace Lilja.ScreenManagement
                 // 閉じるだけで残してあった Screen は、この操作が失敗しても破棄しない。寿命は、Session を書く人が決める
                 // 経緯: session-screen-layer / テスト: Kept_screen_survives_failed_batch
                 var kept = new HashSet<ScreenBase>();
-                var showsView = false;
+                var showsPrefab = false;
                 foreach (var assignment in ordered)
                 {
                     if (session.OwnedScreens.Contains(assignment.Screen))
@@ -284,9 +314,9 @@ namespace Lilja.ScreenManagement
                     // 経緯: session-screen-layer / テスト: Wait_started_before_show_resumes_after_operation_when_show_fails
                     assignment.Screen.NoteContext(context);
 
-                    if (assignment.Screen.GetViewHandle() != null)
+                    if (assignment.Screen.GetPrefabKey() != null)
                     {
-                        showsView = true;
+                        showsPrefab = true;
                     }
                 }
 
@@ -318,22 +348,22 @@ namespace Lilja.ScreenManagement
                 }
 
                 List<SessionBase> stoppedEarly = null;
-                // ビューを持つ Screen を出さないなら、先に止めない。見せる物が無いのに、下が消える
+                // プレハブを持つ Screen を出さないなら、先に止めない。見せる物が無いのに、下が消える
                 // 経緯: session-screen-layer / テスト: Lower_stays_active_when_first_screen_under_cover_has_no_view
-                if (!session.CoversBelow && context.Cover != null && showsView)
+                if (!session.CoversBelow && context.Cover != null && showsPrefab)
                 {
-                    // 画面を覆っている間に出すときは、ビューを読み込む前に、下を止める。
-                    // 出し終えてから止めると、上と下のビュー（カメラや音の受け口）が、しばらく両方動く
+                    // 画面を覆っている間に出すときは、プレハブから生成する前に、下を止める。
+                    // 出し終えてから止めると、上と下の物（カメラや音の受け口）が、しばらく両方動く
                     // 経緯: session-screen-layer / テスト: Lower_is_stopped_before_upper_view_loads_when_covered
                     stoppedEarly = MarkCoversBelow(context, session);
-                    await RunSafelyAsync(() => ReconcileAsync(context), "下のビューを止める");
+                    await RunSafelyAsync(() => ReconcileAsync(context), "下を止める");
                 }
 
                 var opened = new List<ScreenBase>(ordered.Length);
                 try
                 {
-                    // 奥の Layer から順に、初期化して、ビューを読み込む。入場は、ここではまだ届けない。
-                    // 読み込みと入場を1つのループにまとめると、ほかの Layer のビューが無いうちに入場が届く
+                    // 奥の Layer から順に、初期化して、プレハブから生成する。入場は、ここではまだ届けない。
+                    // 生成と入場を1つのループにまとめると、ほかの Layer の物が無いうちに入場が届く
                     // 経緯: session-screen-layer / テスト: Cover_is_lifted_after_show_batch
                     foreach (var assignment in ordered)
                     {
@@ -354,10 +384,10 @@ namespace Lilja.ScreenManagement
                             await assignment.Initialize(token);
                             screen.IsInitialized = true;
                         }
-                        await LoadViewAsync(context, screen, token);
+                        await LoadPrefabAsync(context, screen, token);
                     }
 
-                    // 全部のビューが揃ってから、入場を届ける
+                    // 全部の Screen の物が揃ってから、入場を届ける
                     foreach (var screen in opened)
                     {
                         await screen.InvokeEnterAsync(
@@ -380,11 +410,11 @@ namespace Lilja.ScreenManagement
                             await CloseScreenAsync(screen.Slot, !kept.Contains(screen));
                         }
                     }
-                    await DiscardUnshownAsync(session, ordered, kept);
+                    DiscardUnshown(session, ordered, kept);
 
                     // 先に下を止めたのに、何も出せなかった。止めたままにすると、覆いを外した後、何も出ていない画面になる
                     // 経緯: session-screen-layer / テスト: Failed_first_show_under_cover_does_not_leave_lower_stopped
-                    if (stoppedEarly != null && !HasVisibleView(session))
+                    if (stoppedEarly != null && !HasVisibleContent(session))
                     {
                         await RestoreStoppedEarlyAsync(context, stoppedEarly);
                     }
@@ -398,17 +428,11 @@ namespace Lilja.ScreenManagement
                     throw;
                 }
 
-                if (!session.CoversBelow && HasVisibleView(session))
+                if (!session.CoversBelow && HasVisibleContent(session))
                 {
-                    // 見せる物が出たので、下のビューを止める（止める、を選んでいる場合）
+                    // 見せる物が出たので、下を止める（止める、を選んでいる場合）
                     MarkCoversBelow(context, session);
-                    await RunSafelyAsync(() => ReconcileAsync(context), "下のビューを止める");
-                }
-                else if (stoppedEarly != null && !HasVisibleView(session))
-                {
-                    // 出し終えたが、見せる物が無かった（ルートの無いビューなど）。先に止めた下を、戻す
-                    // 経緯: session-screen-layer / テスト: Lower_is_restored_when_first_screen_under_cover_has_no_roots
-                    await RestoreStoppedEarlyAsync(context, stoppedEarly);
+                    await RunSafelyAsync(() => ReconcileAsync(context), "下を止める");
                 }
                 await UncoverSafelyAsync(context);
             }
@@ -426,7 +450,7 @@ namespace Lilja.ScreenManagement
             {
                 stopped.CoversBelow = false;
             }
-            await RunSafelyAsync(() => ReconcileAsync(context), "下のビューを戻す");
+            await RunSafelyAsync(() => ReconcileAsync(context), "下を戻す");
         }
 
         /// <summary>
@@ -449,7 +473,7 @@ namespace Lilja.ScreenManagement
             {
                 try
                 {
-                    await PreloadViewAsync(context, screen, cancellationToken);
+                    await AcquirePrefabAsync(context, screen, cancellationToken);
                 }
                 catch (Exception exception)
                 {
@@ -468,7 +492,7 @@ namespace Lilja.ScreenManagement
             {
                 return;
             }
-            await DiscardUnshownAsync(session, ordered, kept);
+            DiscardUnshown(session, ordered, kept);
             failure.Throw();
         }
 
@@ -476,7 +500,7 @@ namespace Lilja.ScreenManagement
         /// 出そうとして、まだ Layer に載っていない Screen を片付ける。先読みしたアセットを手放し、Screen を破棄する。
         /// 閉じるだけで残してあった Screen は、アセットを手放すだけで、破棄しない。
         /// </summary>
-        private static async UniTask DiscardUnshownAsync(
+        private static void DiscardUnshown(
             SessionBase session,
             ScreenAssignment[] ordered,
             HashSet<ScreenBase> kept
@@ -490,15 +514,8 @@ namespace Lilja.ScreenManagement
                     continue;
                 }
 
-                var handle = screen.GetViewHandle();
-                if (handle != null && screen.MayHoldPreloadedAssets)
-                {
-                    await ReleaseHandleAsync(
-                        screen,
-                        handle,
-                        $"{screen.GetType().Name} の先読みしたアセットの解放"
-                    );
-                }
+                // 先に握ったアセットを手放す
+                screen.ReleaseHold();
                 if (kept.Contains(screen))
                 {
                     continue;
@@ -599,7 +616,7 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary>
-        /// Layer に載っている Screen を閉じる。退場、ビューの破棄、（破棄するなら）Screen の破棄の順。
+        /// Layer に載っている Screen を閉じる。退場、プレハブから生成した物の破棄、（破棄するなら）Screen の破棄の順。
         /// 途中のフックが例外を投げても、ログに出して最後まで続ける。
         /// </summary>
         private static async UniTask CloseScreenAsync(ScreenLayer layer, bool dispose)
@@ -633,7 +650,7 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary>
-        /// Layer に載っている Screen のビューを破棄し、Layer から外す。破棄するなら、Screen も破棄する。
+        /// Layer に載っている Screen の、プレハブから生成した物を破棄し、Layer から外す。破棄するなら、Screen も破棄する。
         /// </summary>
         private static async UniTask TeardownScreenAsync(ScreenLayer layer, bool dispose)
         {
@@ -644,7 +661,7 @@ namespace Lilja.ScreenManagement
             }
 
             screen.IsEntered = false;
-            await UnloadViewAsync(screen, false);
+            UnloadPrefab(screen, false);
             screen.Detach();
 
             if (dispose)
@@ -684,6 +701,21 @@ namespace Lilja.ScreenManagement
                     Log($"{screen.GetType().Name} の一時停止", exception);
                 }
             }
+
+            // 中の Screen に届けてから、Session 自身に届ける。内側から先に止める
+            // 経緯: session-scene / テスト: Session_is_notified_when_covered_and_uncovered
+            if (!session.IsCoveredNotified)
+            {
+                session.IsCoveredNotified = true;
+                try
+                {
+                    await session.InvokeOnCoveredAsync();
+                }
+                catch (Exception exception)
+                {
+                    Log($"{session.GetType().Name} の、覆われた通知", exception);
+                }
+            }
         }
 
         /// <summary>
@@ -691,6 +723,23 @@ namespace Lilja.ScreenManagement
         /// </summary>
         private static async UniTask ResumeAsync(SessionBase session)
         {
+            // Session 自身に届けてから、中の Screen に届ける。外側から先に動かす
+            // 経緯: session-scene / テスト: Session_is_notified_when_covered_and_uncovered
+            if (session.IsCoveredNotified)
+            {
+                session.IsCoveredNotified = false;
+                var sceneReloaded = session.IsSceneReloaded;
+                session.IsSceneReloaded = false;
+                try
+                {
+                    await session.InvokeOnUncoveredAsync(sceneReloaded, session.LifetimeToken);
+                }
+                catch (Exception exception)
+                {
+                    Log($"{session.GetType().Name} の、戻った通知", exception);
+                }
+            }
+
             foreach (var layer in session.LayerList)
             {
                 var screen = layer.CurrentScreen;
@@ -699,8 +748,8 @@ namespace Lilja.ScreenManagement
                     continue;
                 }
 
-                var reloaded = screen.IsViewReloaded;
-                screen.IsViewReloaded = false;
+                var reloaded = screen.IsReloaded;
+                screen.IsReloaded = false;
                 try
                 {
                     await screen.InvokeEnterAsync(
