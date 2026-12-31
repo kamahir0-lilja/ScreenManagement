@@ -1,0 +1,19 @@
+using UnityEngine;
+using UnityEngine.EventSystems;
+
+namespace BasicSample
+{
+    // プロジェクトの入力の設定に合う InputModule を付ける。自分のプロジェクトでは、EventSystem に直接付ければよい
+    [RequireComponent(typeof(EventSystem))]
+    public sealed class SampleInputModule : MonoBehaviour
+    {
+        private void Awake()
+        {
+#if BASIC_SAMPLE_INPUT_SYSTEM && ENABLE_INPUT_SYSTEM
+            gameObject.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+#else
+            gameObject.AddComponent<StandaloneInputModule>();
+#endif
+        }
+    }
+}

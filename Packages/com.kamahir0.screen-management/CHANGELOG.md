@@ -44,6 +44,7 @@
 - 読み込んだ直後のフックの、待つ処理を書ける版（`OnPrefabInstantiatedAsync`、`OnSceneLoadedAsync`）。
 - コンポーネントを型で受け取る `Require<T>()`。Screen はインスタンスの中から、Session はシーンの中から受け取ります。見つからなければ、例外になります。
 - プレハブのアセットの先読み（`PreloadPrefabs(キーの並び)`）。読んだアセットは、先読みした Session が閉じると手放されます。
+- サンプル「Basic」。起動、タイトル、メニュー（Layer の入れ替えと確認のポップアップ）の小さな例です。
 - PlayMode テストを `Tests` に追加しました。テスト用のシーンも同梱しています。
 
 ### Removed

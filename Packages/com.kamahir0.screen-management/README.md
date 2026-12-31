@@ -26,6 +26,8 @@ Unity 7（7000.0）以降と、[UniTask](https://github.com/Cysharp/UniTask) 2.5
 
 プレハブを Addressables から読み込むなら、`com.unity.addressables` も入れます。
 
+すぐに動かして見たいときは、Package Manager のこのパッケージのページにある **Samples** から「Basic」を取り込み、`Basic.unity` を開いて再生してください。タイトル、メニュー、確認のポップアップが動きます。
+
 ## 考え方
 
 ```text
@@ -387,6 +389,7 @@ await SessionRoot.RunAsync(new AppSession(), options: options, cancellationToken
 ```
 
 - 画面を隠す `OutAsync` と、見せる `InAsync` の2つを書きます。最初のシーンに置いた、全画面の Canvas の透明度を変えるのが簡単です。
+- 実装の例は、サンプルの `Fade.cs` にあります。
 - 演出の Canvas の `sortingOrder` は 32700 以上にします。それより下は、各画面の描画の順に使われます。
 - 演出を画面ごとに変えるには、`Transition`（単独で呼ぶ Screen では `TransitionWhenCalledAlone`）を上書きします。`ITransition.None` を返すと、演出なしになります。
 - Layer の Screen の入れ替えでは、演出は使われません。使うときは `ShowAsync(transition, layer.With(...))` と書きます。

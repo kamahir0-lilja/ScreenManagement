@@ -1,0 +1,20 @@
+using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using Lilja.ScreenManagement;
+
+namespace BasicSample
+{
+    // アプリ全体の流れ。画面を順番に呼び、次にどこへ行くかを決める
+    public sealed class AppSession : Session<ValueTuple>
+    {
+        protected override async UniTask RunAsync(
+            ValueTuple args,
+            CancellationToken cancellationToken
+        )
+        {
+            await CallAsync(new TitleScreen(), "はじめる", cancellationToken);
+            await CallAsync(new MenuSession(), default, cancellationToken);
+        }
+    }
+}

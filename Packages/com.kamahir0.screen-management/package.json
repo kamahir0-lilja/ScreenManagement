@@ -17,6 +17,13 @@
   "dependencies": {
     "com.unity.ugui": "2.0.0"
   },
+  "samples": [
+    {
+      "displayName": "Basic",
+      "description": "Title, menu with layers, and a confirmation popup.",
+      "path": "Samples~/Basic"
+    }
+  ],
   "repository": {
     "type": "git",
     "url": "https://github.com/kamahir0-lilja/ScreenManagement.git",
