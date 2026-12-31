@@ -4,7 +4,7 @@
     "from": "            if (context.Top != null)\n            {\n                throw new ScreenOperationException(\n                    \"このコンテキストには、すでに Session が積まれています。",
     "to": "            if (false)\n            {\n                throw new ScreenOperationException(\n                    \"このコンテキストには、すでに Session が積まれています。",
     "test": "Root_cannot_be_run_on_context_with_sessions",
-    "confirmed": "cab91509ea12"
+    "confirmed": "c7b8e4dfc912"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionContext.cs",

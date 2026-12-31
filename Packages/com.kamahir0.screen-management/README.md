@@ -88,9 +88,10 @@ while (!token.IsCancellationRequested)
 }
 ```
 
-- **ルートより上の Session は、Session か Screen の中から呼びます**（`CallAsync(this, ...)`）。外から、積まれている Session の上に割り込む口は、ありません。
+- **ルートより上の Session は、Session か Screen の中から呼びます**（`CallAsync(this, ...)`）。呼ぶ側になれるのは、先頭の Session と、その Screen だけです。コンテキストを渡して呼ぶことは、できません。
 - ルートは、タイトル、探索、ゲームオーバーなどの Session を、1つずつ呼んで出し分ける役にすると、書きやすくなります。次にどこへ行くかは、呼んだ Session の結果で決めます。
-- 設定（`SessionOptions`）は、呼んだ時点で写し取られます。動いている間は、変えられません。
+- 設定（`SessionOptions`）は、呼んだ時点で写し取られます。動いている間は、変えられません。引数を省いて設定だけ渡すときは、`options:` と名前を付けてください。
+- Session と Screen の `Context` から、積まれている Session の一覧（`Sessions`）と、操作の途中かどうか（`IsOperating`）を読めます。
 - 同時に走らせるルートは、1つにしてください。2つ走らせると、描画の順とアクティブなシーンが重なります。
 - `Transition` は、Session を呼ぶとき・閉じるときに画面を覆う演出です。省くと覆いません。
 - プレハブは、既定では `Resources` から読みます。Addressables を使う場合は `PrefabProvider = new AddressablePrefabProvider()` を渡します。
@@ -275,7 +276,7 @@ protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
 - 降ろすのは、呼んだ時点です。画面を覆う演出を使わないと、上を読み込み終えるまで、何も無い画面が見えます。
 - 基盤が作った空のシーンも、降ろされます。そのシーンに自分で置いた物は、一緒に破棄されます。
 
-開発中は `SessionOptions.AlwaysUnloadBelow = true` にすると、どの Session を呼んだときも下を降ろします。作り直せない作りを、早く見つけられます。
+開発中は、ルートを呼ぶときの設定で `new SessionOptions { AlwaysUnloadBelow = true }` を渡すと、どの Session を呼んだときも下を降ろします。作り直せない作りを、早く見つけられます。
 
 ### 5. 先に読んでおく
 
@@ -408,7 +409,7 @@ protected override IDisposable OnPrefabLoading() => LifetimeScope.EnqueueParent(
 - **途中から再開する仕組みはありません。** 待っている処理の続きは、メモリの上にしかありません。
 - **描画の順は、Layer の通し番号で決まります。** Session のシーンと、足した Layer に、下の Session から順に通し番号が付きます。Session のシーンが、その Session の最初の番号で、一番奥です。上に呼んだ Session は、下の続きの番号から始まります。Canvas の `sortingOrder` は「通し番号 × 100 + その中での順」になります。`SessionLayer.Index` は、Session の中の番号のままです。
 - **積まれている Session のシーンと Layer は、合わせて327まで、1つのシーンと1つの Screen のプレハブに置ける Canvas は、それぞれ100までです。** `sortingOrder` の数値の上限のためです。Session ごとの Layer の数と、重ねる Session の数には、これとは別の上限はありません。Screen を単独で呼ぶと、番号を2つ使います（シーンと、Screen を載せる Layer）。
-- **アクティブなシーンは、一番上の、アセットのシーンを持つ Session のシーンになります。** 照明の設定は、アクティブなシーンに従います。下を見せたまま、UI だけのシーンを持つ Session を重ねると、見えている下のシーンの照明が、上のシーンの設定に変わります。その場合は、上の Session にシーンを宣言せず、プレハブの Screen だけにしてください。アセットのシーンを持つ Session が、そのコンテキストから無くなると、呼ぶ前にアクティブだったシーンに戻します。Session が開いている間に、アクティブなシーンを自分で変えても、基盤が上書きします。コンテキストを2つ以上使い、どちらにもアセットのシーンを持つ Session があるときに、どれがアクティブになるかは、決めていません。
+- **アクティブなシーンは、一番上の、アセットのシーンを持つ Session のシーンになります。** 照明の設定は、アクティブなシーンに従います。下を見せたまま、UI だけのシーンを持つ Session を重ねると、見えている下のシーンの照明が、上のシーンの設定に変わります。その場合は、上の Session にシーンを宣言せず、プレハブの Screen だけにしてください。アセットのシーンを持つ Session が、そのコンテキストから無くなると、呼ぶ前にアクティブだったシーンに戻します。Session が開いている間に、アクティブなシーンを自分で変えても、基盤が上書きします。ルートを2つ同時に走らせ、どちらにもアセットのシーンを持つ Session があるときに、どれがアクティブになるかは、決めていません。
 - **描画の順を付けるのは Canvas だけです。** 3D の物やカメラの前後は、利用する側で決めます。順を付けるのは、読み込んだ時点にあった Canvas だけです。
 - **入力を遮るのは、Session のシーンの中にある当たり判定の部品（`BaseRaycaster` を継承した物）と、uGUI の選択だけです。** それ以外の入力（キーやパッドを直接読む処理、`OnMouseDown`、UI Toolkit など）は、`ExitAsync(Paused)` や `OnCoveredAsync` で止めてください。
   - Session のシーンの外に置いた物（シーンをまたいで残す物など）の当たり判定は、切りません。

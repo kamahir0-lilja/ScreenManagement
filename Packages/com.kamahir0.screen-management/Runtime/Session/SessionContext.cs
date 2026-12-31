@@ -51,7 +51,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// 呼ばれている Session。下から上の順。
         /// </summary>
-        public IReadOnlyList<ISession> Sessions => _stack;
+        public IReadOnlyList<ISession> Sessions => _sessions ??= _stack.AsReadOnly();
 
         /// <summary>
         /// 操作（Session を呼ぶ・閉じる、Screen を出す・閉じる）の途中かどうか。
@@ -139,6 +139,9 @@ namespace Lilja.ScreenManagement
         }
 
         private readonly List<SessionBase> _stack = new();
+
+        // 中のリストを、そのまま外に渡さない（書き込める型に戻せてしまう）
+        private System.Collections.ObjectModel.ReadOnlyCollection<SessionBase> _sessions;
         private string _operation;
         private static int _sceneSerial;
         private IPrefabProvider _prefabProvider;

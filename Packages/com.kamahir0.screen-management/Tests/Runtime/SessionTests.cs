@@ -441,8 +441,8 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
-                var context = TestContext.Create();
-                context.AlwaysUnloadBelow = true;
+                // 設定（SessionOptions）で渡す
+                var context = TestContext.Create(alwaysUnloadBelow: true);
                 var a = new ProbeScreen("A", log);
                 var release = new UniTaskCompletionSource<string>();
                 var lower = OpenLower(a, release);
@@ -1576,16 +1576,94 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "表示");
 
                 // 積まれている Session の上に、外から割り込めない
-                var caught = await TestAsync.Settle(new ProbeScreen("B", log).CallAsync(context, "b"), "割り込み");
+                var intruder = new ScriptSession((_, _, _) => UniTask.FromResult("end"));
+                var caught = await TestAsync.Settle(intruder.CallAsync(context, "b"), "割り込み");
 
                 Assert.IsInstanceOf<ScreenOperationException>(caught);
                 Assert.AreEqual(1, context.Sessions.Count);
                 Assert.IsFalse(log.Contains("A:Exit(Paused)"), "下には、何も届いていない");
-                Assert.IsFalse(log.Contains("B:Initialize(b)"));
 
                 a.Finish("x");
                 await TestAsync.Result(task, "結果");
             });
+
+        private sealed class QuietSession : Session<string>
+        {
+            public string Args { get; private set; }
+
+            protected override UniTask RunAsync(string args, CancellationToken cancellationToken)
+            {
+                Args = args;
+                return UniTask.CompletedTask;
+            }
+        }
+
+        private sealed class QuietScreen : Screen<string>
+        {
+            public string Args { get; private set; }
+
+            protected override UniTask InitializeAsync(string args, CancellationToken cancellationToken)
+            {
+                Args = args;
+                Complete();
+                return UniTask.CompletedTask;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Root_without_result_runs() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var options = new SessionOptions
+                {
+                    PrefabProvider = new TestPrefabProvider(),
+                    SceneLoader = new TestSceneLoader(),
+                };
+
+                // 結果を持たない Session と Screen も、ルートとして呼べる。設定を省くこともできる
+                var session = new QuietSession();
+                await TestAsync.Done(SessionRoot.RunAsync(session, "s", options), "Session");
+                Assert.AreEqual("s", session.Args);
+
+                var screen = new QuietScreen();
+                await TestAsync.Done(SessionRoot.RunAsync(screen, "c"), "Screen");
+                Assert.AreEqual("c", screen.Args);
+
+                // 無い物を渡したときの例外は、呼んだ時点では投げず、待ったときに届く
+                var noSession = SessionRoot.RunAsync((QuietSession)null, "x");
+                Assert.IsInstanceOf<ArgumentNullException>(await TestAsync.Settle(noSession, "無い Session"));
+                var noScreen = SessionRoot.RunAsync((QuietScreen)null, "x");
+                Assert.IsInstanceOf<ArgumentNullException>(await TestAsync.Settle(noScreen, "無い Screen"));
+            });
+
+        [Test]
+        public void Root_entry_and_options_are_public()
+        {
+            // テストのアセンブリからは、基盤の中も見える。利用者に見える形であることは、型を調べて確かめる
+            Assert.IsTrue(typeof(SessionRoot).IsPublic);
+            Assert.IsTrue(typeof(SessionOptions).IsPublic);
+            var entries = 0;
+            foreach (var method in typeof(SessionRoot).GetMethods())
+            {
+                if (method.Name == nameof(SessionRoot.RunAsync))
+                {
+                    entries++;
+                    Assert.AreNotEqual(
+                        typeof(SessionContext),
+                        method.GetParameters()[0].ParameterType,
+                        "コンテキストを受け取る入口は、公開しない"
+                    );
+                }
+            }
+            Assert.AreEqual(4, entries, "Session と Screen、結果のある・無しの、4つの入口が公開されている");
+
+            foreach (var name in new[] { "Transition", "PrefabProvider", "SceneLoader", "AlwaysUnloadBelow" })
+            {
+                var property = typeof(SessionOptions).GetProperty(name);
+                Assert.IsNotNull(property, name);
+                Assert.IsTrue(property.SetMethod != null && property.SetMethod.IsPublic, $"{name} は、外から設定できる");
+            }
+        }
 
         [Test]
         public void Context_is_not_a_caller_and_cannot_be_created_from_outside()
@@ -1606,6 +1684,10 @@ namespace Lilja.ScreenManagement.Tests
                     $"コンテキストを作る公開のメソッドは無い: {method.Name}"
                 );
             }
+            Assert.IsFalse(
+                TestContext.Create().Sessions is System.Collections.Generic.IList<SessionBase> { IsReadOnly: false },
+                "積まれている Session の一覧は、書き込める型に戻せない"
+            );
             foreach (var property in typeof(SessionContext).GetProperties())
             {
                 var setter = property.SetMethod;

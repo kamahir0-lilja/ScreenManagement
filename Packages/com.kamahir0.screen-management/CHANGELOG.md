@@ -21,7 +21,7 @@
   - Screen が持てるのは、プレハブだけです。`IPrefabScreen<TSelf>` を付けて、プレハブのキーを static で宣言します。プレハブから生成した物は、所属する Session のシーンに置かれます。
   - シーンを動かすコードは、Session に書きます。Session に、シーンの前後のフック（`OnSceneLoaded` など）と、覆われた・戻ったの通知（`OnCoveredAsync`、`OnUncoveredAsync`）が届きます。
   - 公開の名前から「View」を無くしました。Screen のフックは `OnPrefabLoading`、`OnPrefabLoaded`、`OnPrefabUnload`、トークンは `PrefabToken` です。
-- **誰が呼んだかを、呼ぶときに渡します。** `CallAsync` の最初の引数に、コンテキスト、Session、Screen のどれかを渡します。Session と Screen の中からは `this` を渡します。
+- **誰が呼んだかを、呼ぶときに渡します。** `CallAsync` の最初の引数に、Session か Screen を渡します。Session と Screen の中からは `this` を渡します。
 - **下の Session の扱いは、呼ばれる側が選びます。** 止める（既定）、降ろす、そのまま、の3つです。止める・降ろすの単位は、Session のシーンです。以前は、画面のビューの種類（シーンは降ろす、プレハブは残す）で決まっていました。
 - **覆われた下の Session は、既定で止まります（シーンのルートが非アクティブになります）。** 以前は、動き続けていました。
 - **下の Session には、入力が届きません。** 基盤が、下の Session のシーンの中にある当たり判定の部品を切り、戻ったときに元に戻します。以前は、上の画面のビューごとに、入力を遮る板を置いていました。
@@ -43,7 +43,7 @@
 
 - 読み込みを囲むフック（Screen の `OnPrefabLoading`、Session の `OnSceneLoading`）。DI ライブラリのスコープの親を、読み込みの間だけ指定できます。
 - 読み込んだ直後のフックの、待つ処理を書ける版（`OnPrefabLoadedAsync`、`OnSceneLoadedAsync`）。
-- 開発用の設定 `SessionContext.AlwaysUnloadBelow`。どの Session を呼んだときも、下を降ろします。
+- 開発用の設定 `SessionOptions.AlwaysUnloadBelow`。どの Session を呼んだときも、下を降ろします。
 - 部品を型で受け取る `Require<T>()`。Screen はプレハブから生成した物の中から、Session はシーンの中から受け取ります。見つからなければ、例外になります。
 - プレハブのアセットの先読み（`Preload<TScreen>()`、`Preload(key)`、`PreloadSession<TSession>()`）。握りは、先読みした Session が閉じると手放されます。
 - PlayMode テストを `Tests` に追加しました。テスト用のシーンも同梱しています。

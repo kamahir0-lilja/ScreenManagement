@@ -487,12 +487,13 @@ namespace Lilja.ScreenManagement.Tests
     /// </summary>
     public static class TestContext
     {
-        public static SessionContext Create(ITransition transition = null)
+        public static SessionContext Create(ITransition transition = null, bool alwaysUnloadBelow = false)
         {
             return SessionContext.Create(
                 new SessionOptions
                 {
                     Transition = transition,
+                    AlwaysUnloadBelow = alwaysUnloadBelow,
                     PrefabProvider = new TestPrefabProvider(),
                     SceneLoader = new TestSceneLoader(),
                 }
