@@ -39,3 +39,25 @@ test("package_follows_unity_conventions", () => {
     assert.ok(existsSync(join(packageRoot, `${file}.meta`)), `${file}.meta が要る`);
   }
 });
+
+test("package_targets_unity_7", () => {
+  // 定義ファイルの、対応する Unity の版
+  const declared = readJson("package.json").unity;
+  const [major] = declared.split(".").map(Number);
+  assert.ok(major >= 7000, "対応する Unity は 7000.0 以上にする");
+
+  // テストを動かす Unity の版。宣言した版と同じ系列で動かす。
+  // 先の系列（7000.1 など）で動かすと、宣言した版に無い機能を使っていても気づけない
+  const versionFile = join(packageRoot, "..", "..", "TestProject", "ProjectSettings", "ProjectVersion.txt");
+  const version = /^m_EditorVersion: (\d+\.\d+)\./m.exec(readFileSync(versionFile, "utf8"));
+  assert.ok(version, "テスト用のプロジェクトに、Unity の版が書かれている");
+  assert.equal(version[1], declared, "テストは、宣言した版と同じ系列の Unity で動かす");
+
+  // 説明書きの表示も、宣言した版に合わせる
+  for (const readme of [join(packageRoot, "README.md"), join(packageRoot, "..", "..", "README.md")]) {
+    assert.ok(
+      readFileSync(readme, "utf8").includes(`badge/unity-${declared}+-`),
+      `${readme} の Unity の版の表示を、定義ファイルに合わせる`,
+    );
+  }
+});

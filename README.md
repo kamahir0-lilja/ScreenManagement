@@ -1,7 +1,7 @@
 # Lilja Screen Management
 
 [![license](https://img.shields.io/badge/LICENSE-MIT-green.svg)](LICENSE)
-![unity-version](https://img.shields.io/badge/unity-6000.0+-blue.svg)
+![unity-version](https://img.shields.io/badge/unity-7000.0+-blue.svg)
 
 State-driven, declarative screen management system for Unity.
 
@@ -35,8 +35,10 @@ https://github.com/kamahir0-lilja/ScreenManagement.git?path=/Packages/com.kamahi
 
 ## 外部依存関係とセットアップ
 
+**Unity 7（7000.0）以降が必要です。** Unity 6 では使えません。
+
 本パッケージは以下の外部ライブラリと連携します：
-- **UniTask** (`com.cysharp.unitask`) [必須]
+- **UniTask** (`com.cysharp.unitask`) [必須]：2.5.11 以上。2.5.10 は、Unity 7 でコンパイルできません
 - **Addressables** (`com.unity.addressables`) [任意]：`AddressablePrefabProvider` が使えるようになります
 
 プロジェクトに UniTask が未導入の場合、Unity Editorのメニューバーからワンクリックで自動導入できます：

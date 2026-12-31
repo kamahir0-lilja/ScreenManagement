@@ -8,6 +8,7 @@
 
 ### Changed
 
+- **対応する Unity を、7（7000.0）以降にしました。** Unity 6 では動きません。UniTask は 2.5.11 以上が必要です（2.5.10 は Unity 7 でコンパイルできません）。
 - **呼んで待つ画面、グループ、フローを、Session にまとめました。**
   - `Session<TArgs, TResult>` は、呼んで結果を待つ単位です。中身を `RunAsync` に書き、その戻り値が結果になります。
   - `Screen<TArgs, TResult>` は、Session の Layer に出す画面です。単独で呼ぶこともできます。

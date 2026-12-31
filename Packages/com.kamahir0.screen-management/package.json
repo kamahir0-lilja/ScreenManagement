@@ -2,7 +2,7 @@
   "name": "com.kamahir0.screen-management",
   "displayName": "Lilja Screen Management",
   "version": "0.1.0",
-  "unity": "6000.0",
+  "unity": "7000.0",
   "description": "State-driven, declarative screen management system for Unity.",
   "keywords": [
     "lilja"
