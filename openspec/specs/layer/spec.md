@@ -70,12 +70,12 @@ Screen が載っている Layer に別の Screen を出すと、載っていた 
 
 ### Requirement: Screen のライフサイクルは、決まった順で届く
 
-Screen には、初期化、ビューを読み込む直前、ビューを読み込んだ直後、入場、退場、ビューを降ろす直前、破棄が、この順で届かなければならない（MUST）。ビューを持たない Screen には、ビューについての通知は届かない。
+Screen には、初期化、ビューを読み込んだ直後、入場、退場、ビューを降ろす直前、破棄が、この順で届かなければならない（MUST）。ビューを持たない Screen には、ビューについての通知は届かない。
 
 #### Scenario: Screen を出して、閉じる
 
 - **WHEN** ビューを持つ Screen を出し、結果を返して閉じる
-- **THEN** 初期化、読み込む直前、読み込んだ直後、入場、退場、降ろす直前、破棄が、この順で1回ずつ届く
+- **THEN** 初期化、読み込んだ直後、入場、退場、降ろす直前、破棄が、この順で1回ずつ届く
 - **検証**: 自動 Screen_lifecycle_runs_in_order
 
 #### Scenario: ビューを持たない Screen を出す
@@ -210,12 +210,6 @@ Screen を出す途中（アセットの先読み、初期化、ビューの読�
 
 Screen を出す、入れ替える、閉じる操作と、Layer を足す操作は、Session の中からだけ行えなければならない（MUST）。Layer を読めるだけの外の仕組みや、Screen からは、Layer の Screen を動かせない。Session が動かせるのは、自分が足した Layer だけである。
 
-#### Scenario: 公開されている操作を調べる
-
-- **WHEN** Layer の値と Session の、外から呼べるメソッドを調べる
-- **THEN** Layer の値には Screen を動かすメソッドが無く、Session の「出す」「出して待つ」「閉じる」「Layer を足す」は、Session の中からだけ呼べる
-- **検証**: 自動 Layer_value_exposes_no_operations
-
 #### Scenario: 別の Session の Layer を動かそうとする
 
 - **WHEN** 上に呼ばれた Session が、下の Session の Layer を、閉じる、出す、出して待つ、のそれぞれに渡す
@@ -227,6 +221,12 @@ Screen を出す、入れ替える、閉じる操作と、Layer を足す操作�
 - **WHEN** 上に Session を呼んだ下の Session が、上の Session の Layer を「閉じる」に渡す
 - **THEN** 例外になり、上の Session の Screen は載ったままで、破棄されない
 - **検証**: 自動 Covered_session_cannot_close_layer_of_upper_session
+
+#### Scenario: 公開されている操作を調べる
+
+- **WHEN** 公開の型の、待つメソッドと、Layer を足すメソッドを調べる
+- **THEN** ルートの入口と、差し替える物（演出、読み込み方）と、Screen の結果を待つメソッドのほかは、外から呼べない
+- **検証**: 自動 Screens_can_be_operated_only_from_inside
 
 ### Requirement: Layer は、場所を表す値
 
@@ -284,40 +284,6 @@ Screen は、プレハブから生成した物の中から、Session は、自�
 - **THEN** 例外になる。破棄を待っている物の部品は、返らない
 - **検証**: 自動 Session_does_not_receive_parts_of_screen_just_closed
 
-### Requirement: シーンとプレハブの読み込みを囲める
-
-Screen は、プレハブから生成する直前に呼ばれ、生成が終わったときに片付けられる処理を、差し込めなければならない（MUST）。Session は、シーンができる直前に呼ばれ、シーンができたときに片付けられる処理を、差し込めなければならない（MUST）。作り直されるたびに呼ばれる。DI ライブラリのスコープを、Session の中で親子にするために使える。（要件: C5）
-
-#### Scenario: 生成を囲む処理を差し込む
-
-- **WHEN** 生成を囲む処理を持つ Screen を出す
-- **THEN** 処理は生成する前に呼ばれ、返した物は生成した後に片付けられる。その後に、生成した直後の通知が届く
-- **検証**: 自動 View_loading_hook_wraps_the_load
-
-#### Scenario: シーンの読み込みを囲む処理を差し込む
-
-- **WHEN** シーンの読み込みを囲む処理を持つ Session を呼ぶ
-- **THEN** 処理はシーンができる前に呼ばれ、返した物はシーンができた後に片付けられる。その後に、シーンができた直後の通知が届く
-- **検証**: 自動 Session_scene_is_unloaded_when_session_closes
-
-#### Scenario: 生成を囲む処理の片付けが、失敗する
-
-- **WHEN** 生成を囲む処理が返した物の片付けが、例外を投げる
-- **THEN** 出す操作は失敗する。生成した物は残らず、読んだアセットは手放され、生成した直後の通知は届かない。失敗した直後に Session が同じ型の部品を受け取ろうとしても、破棄を待っている物の部品は返らない
-- **検証**: 自動 Loading_scope_dispose_failure_destroys_the_instance
-
-#### Scenario: DI ライブラリのスコープを、奥の Layer と手前の Layer で親子にする
-
-- **WHEN** プレハブに DI のスコープを置いた Screen を、奥の Layer と手前の Layer に出す。手前の Screen は、生成を囲む処理で、奥のスコープを親に指定する。その後、上に下を降ろす Session を呼んで戻る
-- **THEN** 手前のスコープは奥のスコープの子になり、奥に登録した物を解決できる。戻った後は、作り直した手前が、作り直した奥から解決できる
-- **検証**: 自動 Scope_in_front_layer_becomes_child_of_scope_in_back_layer
-
-#### Scenario: DI ライブラリのスコープを、Session のシーンと、Screen のプレハブで親子にする
-
-- **WHEN** シーンに DI のスコープを置いた Session が、プレハブに DI のスコープを置いた Screen を出す。Screen は、生成を囲む処理で、シーンのスコープを親に指定する。その後、上に下を降ろす Session を呼んで戻る
-- **THEN** Screen のスコープは、シーンのスコープの子になり、シーンに登録した物を解決できる。戻った後は、作り直した Screen が、作り直したシーンのスコープから解決できる
-- **検証**: 自動 Scope_in_screen_prefab_becomes_child_of_scope_in_session_scene
-
 ### Requirement: 描画の順は、Layer の通し番号で付ける
 
 基盤は、Session のシーンと、足した Layer に、積まれている Session を通して、下から順に通し番号を付けなければならない（MUST）。Session のシーンが、その Session の最初の番号を使い、足した Layer が、その続きを使う。上に呼んだ Session は、下の Session が使っている番号の続きから始める。Canvas の順は「通し番号 × 100 + その中での順」にする。通し番号は 326 まで（Canvas の順の数値の上限のため）。Session ごとの Layer の数と、重ねる Session の数には、これとは別の上限を設けない。`SessionLayer` の番号は、Session の中の番号のままにする。（要件: C6）
@@ -342,7 +308,7 @@ Screen は、プレハブから生成する直前に呼ばれ、生成が終わ�
 
 ### Requirement: Screen が持てるのは、プレハブ1つ
 
-Screen が持てる Unity の側の物は、プレハブ1つでなければならない（MUST）。プレハブのキーは、Screen が、キーのプロパティ（`PrefabKey`）を上書きして返す。上書きしない Screen は、プレハブを持たない。キーは、最初に出すときに、1回だけ読む。基盤は、プレハブから、所属する Session のシーンに、直接生成する。生成してから移すことはしない。（要件: C3）
+Screen が持てる Unity の側の物は、プレハブ1つでなければならない（MUST）。プレハブのキーは、Screen が、引数から決めて返す（`GetPrefabKey`）。返さない Screen は、プレハブを持たない。キーを決めるのは、最初に出すときの1回だけ。基盤は、プレハブから、所属する Session のシーンに、直接生成する。生成してから移すことはしない。（要件: C3）
 
 #### Scenario: プレハブを持つ Screen を出す
 
@@ -481,3 +447,25 @@ Session は、プレハブのアセットを、出す前に読んでおけなけ
 - **WHEN** Addressables の読み込み口を渡したコンテキストで、同じキーの Screen を2つの Layer に出し、1つずつ閉じる
 - **THEN** 出している間、Addressables の参照は1つだけ増えている。1つ閉じても、変わらない。最後の1つを閉じると、元の数に戻る
 - **検証**: 自動 Screen_holds_the_asset_only_while_shown
+
+### Requirement: DI のスコープを、生成した直後のフックで組み立てられる
+
+DI ライブラリのスコープは、シーンを用意した直後と、インスタンスを生成した直後のフックの中で、親を指定して組み立てられなければならない（MUST）。シーンが先に用意され、奥の Layer から生成されるので、再生成の後も親子の順が守られる。（要件: C5）
+
+#### Scenario: DI ライブラリのスコープを、奥の Layer と手前の Layer で親子にする
+
+- **WHEN** プレハブに DI のスコープを置いた Screen を、奥の Layer と手前の Layer に出す。手前の Screen は、生成した直後のフックで、奥のスコープを親に指定して組み立てる。その後、背後をアンロードする Session を呼んで戻る
+- **THEN** 手前のスコープは奥のスコープの子になり、奥に登録した物を解決できる。戻った後は、再生成した手前が、再生成した奥から解決できる
+- **検証**: 自動 Scope_in_front_layer_becomes_child_of_scope_in_back_layer
+
+#### Scenario: DI ライブラリのスコープを、Session のシーンと、Screen のプレハブで親子にする
+
+- **WHEN** シーンに DI のスコープを置いた Session が、プレハブに DI のスコープを置いた Screen を出す。Screen は、生成した直後のフックで、シーンのスコープを親に指定して組み立てる。その後、背後をアンロードする Session を呼んで戻る
+- **THEN** Screen のスコープは、シーンのスコープの子になり、シーンに登録した物を解決できる。戻った後は、再生成した Screen が、再生成したシーンのスコープから解決できる
+- **検証**: 自動 Scope_in_screen_prefab_becomes_child_of_scope_in_session_scene
+
+#### Scenario: 生成した直後のフックが、失敗する
+
+- **WHEN** Screen の、インスタンスを生成した直後のフックが例外を投げる
+- **THEN** 出す操作は失敗する。インスタンスは残らず、読み込んだアセットは手放される。失敗した直後に Session が同じ型のコンポーネントを探しても、破棄を待っている物からは返らない
+- **検証**: 自動 Instantiated_hook_failure_destroys_the_instance
