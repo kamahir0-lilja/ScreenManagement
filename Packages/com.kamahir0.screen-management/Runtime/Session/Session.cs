@@ -361,6 +361,15 @@ namespace Lilja.ScreenManagement
 
         internal string GetSceneName() => ResolveSceneName();
 
+        /// <summary>
+        /// これから破棄する、プレハブから生成した物を、覚える。すでに破棄された物は、ここで忘れる。
+        /// </summary>
+        internal void Retire(GameObject root)
+        {
+            RetiredRoots.RemoveAll(retired => retired == null);
+            RetiredRoots.Add(root);
+        }
+
         internal void SetScene(Scene scene, ISceneLoader loader)
         {
             _scene = scene;

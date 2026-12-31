@@ -192,6 +192,16 @@ namespace Lilja.ScreenManagement.Tests
             return key;
         }
 
+        /// <summary> 読み込みが、渡した合図まで待ってから、失敗するキー </summary>
+        public static string FailingAfter(UniTaskCompletionSource gate, Exception exception)
+        {
+            _serial++;
+            var key = $"FailingAfter:{_serial}";
+            _gates[key] = gate;
+            _failures[key] = exception;
+            return key;
+        }
+
         internal static bool TryGetFailure(string key, out Exception exception)
         {
             return _failures.TryGetValue(key, out exception);
@@ -339,8 +349,10 @@ namespace Lilja.ScreenManagement.Tests
 
         #region ISceneLoader
 
-public async UniTask<Scene> LoadSceneAsync(string sceneName, CancellationToken cancellationToken)
+        public async UniTask<Scene> LoadSceneAsync(string sceneName, CancellationToken cancellationToken)
         {
+            // 既定の読み込み口と同じく、読み込む前にも、キャンセルを見る
+            cancellationToken.ThrowIfCancellationRequested();
             _loadCounts[sceneName] = LoadCountOf(sceneName) + 1;
             if (Gates.TryGetValue(sceneName, out var gate))
             {
@@ -368,7 +380,7 @@ public async UniTask<Scene> LoadSceneAsync(string sceneName, CancellationToken c
             return scene;
         }
 
-                public async UniTask UnloadSceneAsync(Scene scene, CancellationToken cancellationToken)
+        public async UniTask UnloadSceneAsync(Scene scene, CancellationToken cancellationToken)
         {
             UnloadCount++;
             if (scene.IsValid() && scene.isLoaded)
@@ -389,9 +401,6 @@ public async UniTask<Scene> LoadSceneAsync(string sceneName, CancellationToken c
         private readonly Dictionary<string, int> _loadCounts = new();
     }
 
-    /// <summary>
-    /// テスト用のコンテキストを作る。プレハブは <see cref="TestPrefabs"/> の雛形から、シーンは実行時に作る。
-    /// </summary>
     /// <summary>
     /// 覆う演出が、例外を投げる。
     /// </summary>
@@ -415,6 +424,46 @@ public async UniTask<Scene> LoadSceneAsync(string sceneName, CancellationToken c
         private readonly Exception _exception;
     }
 
+    /// <summary>
+    /// 最初の「覆いを外す」が、合図まで終わらない演出。外している途中に「覆う」が呼ばれたら、覚えておく。
+    /// </summary>
+    public sealed class SlowInTransition : ITransition
+    {
+        /// <summary> 完了すると、最初の「覆いを外す」が終わる </summary>
+        public UniTaskCompletionSource Gate { get; } = new();
+
+        public int OutCount { get; private set; }
+
+        public int InCount { get; private set; }
+
+        /// <summary> 覆いを外している途中か </summary>
+        public bool IsUncovering { get; private set; }
+
+        /// <summary> 覆いを外している途中に、覆う演出が呼ばれたか </summary>
+        public bool OutCalledDuringIn { get; private set; }
+
+        public UniTask OutAsync(CancellationToken cancellationToken)
+        {
+            OutCount++;
+            if (IsUncovering)
+            {
+                OutCalledDuringIn = true;
+            }
+            return UniTask.CompletedTask;
+        }
+
+        public async UniTask InAsync(CancellationToken cancellationToken)
+        {
+            InCount++;
+            IsUncovering = true;
+            await Gate.Task;
+            IsUncovering = false;
+        }
+    }
+
+    /// <summary>
+    /// テスト用のコンテキストを作る。プレハブは <see cref="TestPrefabs"/> の雛形から、シーンは実行時に作る。
+    /// </summary>
     public static class TestContext
     {
         public static SessionContext Create(ITransition transition = null)

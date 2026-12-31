@@ -77,7 +77,7 @@ Screen は、プレハブから生成する直前に呼ばれ、生成が終わ�
 #### Scenario: 生成を囲む処理の片付けが、失敗する
 
 - **WHEN** 生成を囲む処理が返した物の片付けが、例外を投げる
-- **THEN** 出す操作は失敗する。生成した物は残らず、握ったアセットは手放され、生成した直後の通知は届かない
+- **THEN** 出す操作は失敗する。生成した物は残らず、握ったアセットは手放され、生成した直後の通知は届かない。失敗した直後に Session が同じ型の部品を受け取ろうとしても、破棄を待っている物の部品は返らない
 - **検証**: 自動 Loading_scope_dispose_failure_destroys_the_instance
 
 #### Scenario: DI ライブラリのスコープを、奥の Layer と手前の Layer で親子にする
@@ -113,6 +113,12 @@ Screen は、プレハブから生成する直前に呼ばれ、生成が終わ�
 - **WHEN** 覆う演出を渡して Screen を出し、演出が例外を投げる
 - **THEN** 出そうとした Screen は破棄され、先に握ったアセットは手放される
 - **検証**: 自動 Failed_cover_releases_acquired_assets
+
+#### Scenario: 入れ替えの、覆う演出が失敗する
+
+- **WHEN** Screen が載っている Layer に、覆う演出を渡して別の Screen を出し、演出が例外を投げる
+- **THEN** 載っていた Screen には、退場、降ろす直前の通知、破棄の順に届き、Layer には何も載っていない。出そうとした Screen も破棄される
+- **検証**: 自動 Failed_cover_closes_the_screen_being_replaced
 
 #### Scenario: アセットの読み込みを待つ間に、別のスレッドでキャンセルする
 

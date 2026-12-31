@@ -349,5 +349,35 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(1, context.Prefabs().LoadCountOf(key));
                 Assert.AreEqual(1, context.Prefabs().UnloadCountOf(key), "先に握ったアセットは、手放される");
             });
+
+        [UnityTest]
+        public IEnumerator Failed_cover_closes_the_screen_being_replaced() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                var a = new ProbeScreen("A", log);
+                var b = new ProbeScreen("B", log);
+                Exception caught = null;
+                var hadCurrent = true;
+
+                await Run(
+                    context,
+                    async session =>
+                    {
+                        var layer = session.NewLayer();
+                        await layer.ShowAsync(a, "a");
+                        // A に退場を届けた後で、覆う演出が例外を投げる
+                        var transition = new ThrowingTransition(new InvalidOperationException("cover failed"));
+                        caught = await TestAsync.Settle(session.ShowWith(transition, layer.With(b, "b")), "出す");
+                        hadCurrent = layer.Current != null;
+                    }
+                );
+
+                Assert.AreEqual("cover failed", caught?.Message);
+                log.AssertOrder("A:Exit(Closed)", "A:PrefabUnload", "A:Dispose");
+                Assert.IsFalse(hadCurrent, "退場を届けた Screen は、Layer に残さない");
+                Assert.IsTrue(b.IsDisposedProbe);
+            });
     }
 }

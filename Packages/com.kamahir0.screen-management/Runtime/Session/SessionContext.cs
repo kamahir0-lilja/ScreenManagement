@@ -73,6 +73,9 @@ namespace Lilja.ScreenManagement
 
         internal SessionBase Top => _stack.Count > 0 ? _stack[^1] : null;
 
+        /// <summary> 覆いを外している途中なら、その終わりを知らせる合図。途中でなければ null </summary>
+        internal Cysharp.Threading.Tasks.UniTaskCompletionSource Uncovering { get; set; }
+
         /// <summary> 基盤がアクティブなシーンを変える前に、アクティブだったシーン。シーンを持つ Session が無くなったら、ここへ戻す </summary>
         internal UnityEngine.SceneManagement.Scene OriginalActiveScene { get; set; }
 

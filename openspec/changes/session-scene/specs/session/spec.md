@@ -51,8 +51,20 @@ Session は、呼ばれてから閉じるまで、自分のシーンを1つ持�
 #### Scenario: 戻るときにシーンを作り直せなかった Session が、次の Screen を出す
 
 - **WHEN** シーンのアセットを持つ Session の上に、下を降ろす Session を呼び、戻るときのシーンの読み直しが失敗する。その後、読み込めるようになってから、下の Session が Screen を出す
-- **THEN** 戻った時点では、シーンは無い。Screen を出すときに、シーンを用意し直し、降ろしてあった Screen の物も作り直す。出した物は、Session のシーンにいる
+- **THEN** 戻った時点では、シーンは無い。Screen を出すときに、シーンを用意し直し、降ろしてあった Screen の物も作り直す。出した物は、Session のシーンにいる。用意し直したシーンが、アクティブになる
 - **検証**: 自動 Scene_is_reopened_on_next_show_after_failed_restore
+
+#### Scenario: シーンを用意し直した後で、上に Session を呼んで、戻る
+
+- **WHEN** 戻るときにシーンを作り直せなかった Session が、Screen を出してシーンを用意し直す。その後、上に Session を呼んで、戻る
+- **THEN** 上が出ている間、用意し直した Session の物は止まる。戻っても、シーンをもう一度読み込まず、同じシーンのまま。読み込まれているそのシーンは1つだけ。降ろしてあった Screen には、戻ったときの入場で、作り直されたことが届く
+- **検証**: 自動 Reopened_scene_is_not_loaded_again_when_upper_session_returns
+
+#### Scenario: シーンを用意し直すときに、降ろしてあった Screen を入れ替える
+
+- **WHEN** 戻るときにシーンを作り直せなかった Session が、降ろしてあった Screen の載っている Layer に、別の Screen を出す
+- **THEN** 出ていく Screen の物は、作り直されない。出ていく Screen は、破棄される
+- **検証**: 自動 Screen_being_replaced_is_not_restored_on_reopen
 
 #### Scenario: 開いている間に、シーンの読み込み口を差し替える
 
@@ -274,7 +286,7 @@ Session を呼ぶときに渡したトークンをキャンセルすると、そ
 
 ### Requirement: 画面を覆う演出は、呼ぶときに始まり、Screen を出し終えたときに外れる
 
-覆う演出が設定されていれば、Session を呼ぶときに画面を覆い、その Session が Screen を出し終えたときに覆いを外さなければならない（MUST）。複数の Layer にまとめて出したときは、全部の入場が終わってから外す。閉じるときは、Screen に退場を届けてから覆い、覆っている間にビューを破棄する。見せる物を出していない Session が先頭の間は、覆ったままにする。アセットのシーンを持つ Session は、Screen を出さなくても見せる物があるので、中身が最初の待ちに入ったときに覆いを外す。中身が最初に Screen を出しているなら、出し終えたときに外す。
+覆う演出が設定されていれば、Session を呼ぶときに画面を覆い、その Session が Screen を出し終えたときに覆いを外さなければならない（MUST）。複数の Layer にまとめて出したときは、全部の入場が終わってから外す。閉じるときは、Screen に退場を届けてから覆い、覆っている間にビューを破棄する。見せる物を出していない Session が先頭の間は、覆ったままにする。アセットのシーンを持つ Session は、Screen を出さなくても見せる物があるので、中身が最初の待ちに入ったときに覆いを外す。中身が最初に Screen を出しているなら、その操作が終わったとき（出せなかったときも）に外す。中身が1度も待たずに終わったら、外さずに閉じる。覆いを外している途中に次の覆う演出が要るときは、外し終わるのを待つ。
 
 #### Scenario: 3つの Layer に、まとめて Screen を出す
 
@@ -299,6 +311,24 @@ Session を呼ぶときに渡したトークンをキャンセルすると、そ
 - **WHEN** 覆う演出を設定して、シーンのアセットを持つ Session を呼び、その Session が中身の最初で、読み込みに時間のかかる Screen を出す
 - **THEN** Screen を出している途中は、覆ったまま。入場が届いた後に、1回だけ覆いが外れる
 - **検証**: 自動 Cover_stays_until_first_show_ends_when_session_with_scene_shows_a_screen
+
+#### Scenario: シーンのアセットを持つ Session が、中身の最初で出す Screen に失敗する
+
+- **WHEN** 覆う演出を設定して、シーンのアセットを持つ Session を呼び、中身の最初で出す Screen のアセットの読み込みが、待った後に失敗する。中身は、失敗を受け止めて続ける
+- **THEN** 出している途中は、覆ったまま。失敗した後に、覆いが外れる
+- **検証**: 自動 Cover_is_lifted_when_first_show_of_session_with_scene_fails
+
+#### Scenario: シーンのアセットを持つ Session の中身が、1度も待たずに終わる
+
+- **WHEN** 覆う演出を設定して、シーンのアセットを持ち、中身が1度も待たずに終わる Session を呼ぶ
+- **THEN** 覆う演出も、外す演出も、1回ずつだけ行われる
+- **検証**: 自動 Cover_is_not_lifted_when_session_with_scene_ends_without_waiting
+
+#### Scenario: 覆いを外している途中に、覆う演出つきで Screen を出す
+
+- **WHEN** 外すのに時間のかかる覆う演出を設定して、シーンのアセットを持つ Session を呼び、中身が、覆いを外している途中に、同じ演出つきで Screen を出す
+- **THEN** 外し終わるまで、次の覆う演出は始まらない。外し終わってから覆い、Screen が出る
+- **検証**: 自動 Cover_waits_until_uncover_finishes
 
 ### Requirement: 下の Session には、入力が届かない
 

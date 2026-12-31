@@ -261,6 +261,7 @@ namespace Lilja.ScreenManagement
                 if (instance != null)
                 {
                     screen.PrefabRoot = null;
+                    session.Retire(instance);
                     UnityEngine.Object.Destroy(instance);
                 }
                 else
@@ -278,7 +279,6 @@ namespace Lilja.ScreenManagement
                 screen.ReleaseHold();
                 throw;
             }
-
 
             screen.PrefabState = ScreenPrefabState.Loaded;
             try
@@ -336,7 +336,7 @@ namespace Lilja.ScreenManagement
 
                 // 破棄は、フレームの終わりまで遅れる。それまでの間、Session の部品として返さないように、覚えておく
                 // 経緯: session-scene / テスト: Session_does_not_receive_parts_of_screen_just_closed
-                screen.Slot?.Owner.RetiredRoots.Add(screen.PrefabRoot);
+                screen.Slot?.Owner.Retire(screen.PrefabRoot);
                 UnityEngine.Object.Destroy(screen.PrefabRoot);
                 screen.PrefabRoot = null;
             }
@@ -775,23 +775,37 @@ namespace Lilja.ScreenManagement
             }
 
             session.IsSceneReloaded = true;
-            await RestoreScreensAsync(context, session);
+            await RestoreScreensAsync(context, session, null);
             return true;
         }
 
         /// <summary>
         /// 戻るときにシーンを作り直せなかった Session の、シーンと Screen の物を、用意し直す。シーンを用意できなければ、例外を投げる。
         /// </summary>
-        private static async UniTask ReopenSessionAsync(SessionContext context, SessionBase session)
+        private static async UniTask ReopenSessionAsync(
+            SessionContext context,
+            SessionBase session,
+            HashSet<ScreenBase> leaving
+        )
         {
             await OpenSceneAsync(context, session, session.GetSceneName(), session.LifetimeToken);
-            await RestoreScreensAsync(context, session);
+
+            // 降ろした状態から、戻った状態にする。戻さないと、次に Session を整えるときに、もう一度シーンを読み込み、今のシーンが残る
+            // 経緯: session-scene / テスト: Reopened_scene_is_not_loaded_again_when_upper_session_returns
+            session.SceneState = SessionSceneState.Active;
+            session.IsSceneReloaded = true;
+            await RestoreScreensAsync(context, session, leaving);
+            ActivateTopScene(context);
         }
 
         /// <summary>
-        /// 降ろしてあった Screen の物を、プレハブから生成し直す。
+        /// 降ろしてあった Screen の物を、プレハブから生成し直す。<paramref name="skip"/> の Screen は、降ろしたままにする。
         /// </summary>
-        private static async UniTask RestoreScreensAsync(SessionContext context, SessionBase session)
+        private static async UniTask RestoreScreensAsync(
+            SessionContext context,
+            SessionBase session,
+            HashSet<ScreenBase> skip
+        )
         {
             // 奥の Layer から作り直す。手前から作り直すと、手前が、まだ無い奥の物に頼ることになる
             // 経緯: session-screen-layer / テスト: Unload_and_restore_follow_layer_order
@@ -799,6 +813,10 @@ namespace Lilja.ScreenManagement
             {
                 var screen = session.LayerList[i].CurrentScreen;
                 if (screen == null || screen.PrefabState != ScreenPrefabState.TemporarilyUnloaded)
+                {
+                    continue;
+                }
+                if (skip != null && skip.Contains(screen))
                 {
                     continue;
                 }
@@ -892,7 +910,7 @@ namespace Lilja.ScreenManagement
         /// 基盤が作った空のシーンは、アクティブにしない。アクティブにすると、照明の設定が既定値に変わる。
         /// </summary>
         // 経緯: session-scene / テスト: Created_scene_is_not_made_active
-private static void ActivateTopScene(SessionContext context)
+        private static void ActivateTopScene(SessionContext context)
         {
             var stack = context.Stack;
             for (var i = stack.Count - 1; i >= 0; i--)

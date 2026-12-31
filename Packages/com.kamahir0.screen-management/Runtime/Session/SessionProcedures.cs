@@ -108,11 +108,12 @@ namespace Lilja.ScreenManagement
 
                 // 中身が、最初の待ちに入った。アセットのシーンという見せる物があり、Screen を出す操作の途中でもなければ、ここで覆いを外す。
                 // 外さないと、シーンだけを見せる Session は、閉じるまで覆われたままになる。
-                // 中身が最初に Screen を出しているなら、その操作が終わるときに外れるので、ここでは外さない
-                // 経緯: session-scene / テスト: Cover_is_lifted_when_session_with_scene_shows_no_screen, Cover_stays_until_first_show_ends_when_session_with_scene_shows_a_screen
-                if (context.Cover != null && !context.IsOperating && HasVisibleContent(session))
+                // 中身が最初に Screen を出しているなら、その操作が終わるときに外れるので、ここでは外さない。
+                // 中身が、1度も待たずに終わっているなら、外さない。外すと、すぐ閉じるために覆い直すことになり、画面が一瞬見える
+                // 経緯: session-scene / テスト: Cover_is_lifted_when_session_with_scene_shows_no_screen, Cover_stays_until_first_show_ends_when_session_with_scene_shows_a_screen, Cover_is_not_lifted_when_session_with_scene_ends_without_waiting
+                if (!run.Status.IsCompleted() && !context.IsOperating)
                 {
-                    await UncoverSafelyAsync(context);
+                    await UncoverIfVisibleAsync(context);
                 }
 
                 result = await run;
@@ -291,6 +292,35 @@ namespace Lilja.ScreenManagement
             ITransition transition
         )
         {
+            try
+            {
+                await ShowCoreAsync(session, assignments, transition);
+            }
+            catch
+            {
+                // 出せなかった。それでも、見せる物（アセットのシーンや、前から出ている Screen の物）があるなら、覆いを外す。
+                // 外さないと、中身が失敗を受け止めて続けたときに、次に出し終えるまで、画面が覆われたままになる。
+                // 別の操作の途中（フックの中から呼ばれて拒んだ場合）は、その操作に任せる
+                // 経緯: session-scene / テスト: Cover_is_lifted_when_first_show_of_session_with_scene_fails
+                var context = session?.Context;
+                if (context != null && context.Cover != null && !context.IsOperating && context.Top == session)
+                {
+                    using (context.BeginOperation("覆いを外す"))
+                    {
+                        await UncoverIfVisibleAsync(context);
+                    }
+                }
+
+                throw;
+            }
+        }
+
+        private static async UniTask ShowCoreAsync(
+            SessionBase session,
+            ScreenAssignment[] assignments,
+            ITransition transition
+        )
+        {
             if (assignments == null)
             {
                 throw new ArgumentNullException(nameof(assignments));
@@ -333,14 +363,26 @@ namespace Lilja.ScreenManagement
                     }
                 }
 
-                // シーンが無い（戻るときに作り直せなかった）なら、出す前に、もう一度用意する。
+                // 降ろしたままになっている（戻るときに、シーンを作り直せなかった）なら、出す前に、もう一度用意する。
                 // 用意しないと、生成した物が Session のシーンの外に出て、止める対象にも、入力を切る対象にもならない
                 // 経緯: session-scene / テスト: Scene_is_reopened_on_next_show_after_failed_restore
-                if (!session.HasScene)
+                if (session.SceneState == SessionSceneState.Unloaded)
                 {
                     try
                     {
-                        await ReopenSessionAsync(context, session);
+                        // この操作で出ていく Screen の物は、作り直さない。作り直しても、すぐ破棄することになる
+                        // 経緯: session-scene / テスト: Screen_being_replaced_is_not_restored_on_reopen
+                        var leaving = new HashSet<ScreenBase>();
+                        foreach (var assignment in ordered)
+                        {
+                            var previous = assignment.Layer.CurrentScreen;
+                            if (previous != null && previous != assignment.Screen)
+                            {
+                                leaving.Add(previous);
+                            }
+                        }
+
+                        await ReopenSessionAsync(context, session, leaving);
                     }
                     catch
                     {
@@ -370,7 +412,18 @@ namespace Lilja.ScreenManagement
                     }
                     catch
                     {
-                        // 覆えなかった。出そうとした Screen を片付けて、先に握ったアセットを手放す
+                        // 覆えなかった。退場を届けた Screen は、閉じる。残すと、退場したままの Screen が、Layer に載り続ける
+                        // 経緯: session-scene / テスト: Failed_cover_closes_the_screen_being_replaced
+                        for (var i = ordered.Length - 1; i >= 0; i--)
+                        {
+                            var layer = ordered[i].Layer;
+                            if (layer.CurrentScreen != ordered[i].Screen)
+                            {
+                                await TeardownScreenAsync(layer, ordered[i].DisposePrevious);
+                            }
+                        }
+
+                        // 出そうとした Screen を片付けて、先に握ったアセットを手放す
                         // 経緯: session-scene / テスト: Failed_cover_releases_acquired_assets
                         DiscardUnshown(session, ordered, kept);
                         throw;
@@ -815,6 +868,15 @@ namespace Lilja.ScreenManagement
             {
                 return;
             }
+
+            // 覆いを外している途中なら、外し終わるのを待つ。
+            // Session を呼んだときの覆いは、操作の外で外すので、外している途中に、中身が次の操作を始めることがある
+            // 経緯: session-scene / テスト: Cover_waits_until_uncover_finishes
+            while (context.Uncovering != null)
+            {
+                await context.Uncovering.Task;
+            }
+
             await transition.OutAsync(CancellationToken.None);
             context.Cover = transition;
         }
@@ -824,18 +886,37 @@ namespace Lilja.ScreenManagement
             return RunSafelyAsync(() => CoverAsync(context, transition), "画面を覆う演出");
         }
 
-        private static UniTask UncoverSafelyAsync(SessionContext context)
+        private static async UniTask UncoverSafelyAsync(SessionContext context)
         {
             var transition = context.Cover;
             if (transition == null)
             {
-                return UniTask.CompletedTask;
+                return;
             }
             context.Cover = null;
-            return RunSafelyAsync(
+            var uncovering = new UniTaskCompletionSource();
+            context.Uncovering = uncovering;
+            await RunSafelyAsync(
                 () => transition.InAsync(CancellationToken.None),
                 "画面の覆いを外す演出"
             );
+            context.Uncovering = null;
+            uncovering.TrySetResult();
+        }
+
+        /// <summary>
+        /// 先頭の Session に見せる物があれば、覆いを外す。
+        /// 見せる物を出していない Session が先頭の間は、覆ったままにする。外すと、次を出すまでの間、何も無い画面が見える。
+        /// </summary>
+        private static UniTask UncoverIfVisibleAsync(SessionContext context)
+        {
+            var top = context.Top;
+            if (context.Cover == null || top == null || top.IsEnding || !HasVisibleContent(top))
+            {
+                return UniTask.CompletedTask;
+            }
+
+            return UncoverSafelyAsync(context);
         }
 
         #endregion
