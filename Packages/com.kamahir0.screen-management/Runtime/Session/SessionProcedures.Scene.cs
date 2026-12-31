@@ -775,18 +775,14 @@ namespace Lilja.ScreenManagement
             }
 
             session.IsSceneReloaded = true;
-            await RestoreScreensAsync(context, session, null);
+            await RestoreScreensAsync(context, session);
             return true;
         }
 
         /// <summary>
         /// 戻るときにシーンを作り直せなかった Session の、シーンと Screen の物を、用意し直す。シーンを用意できなければ、例外を投げる。
         /// </summary>
-        private static async UniTask ReopenSessionAsync(
-            SessionContext context,
-            SessionBase session,
-            HashSet<ScreenBase> leaving
-        )
+        private static async UniTask ReopenSessionAsync(SessionContext context, SessionBase session)
         {
             await OpenSceneAsync(context, session, session.GetSceneName(), session.LifetimeToken);
 
@@ -794,18 +790,17 @@ namespace Lilja.ScreenManagement
             // 経緯: session-scene / テスト: Reopened_scene_is_not_loaded_again_when_upper_session_returns
             session.SceneState = SessionSceneState.Active;
             session.IsSceneReloaded = true;
-            await RestoreScreensAsync(context, session, leaving);
-            ActivateTopScene(context);
+
+            // 降ろしてあった Screen の物は、この後すぐ入れ替えで出ていく物も含めて、作り直す。
+            // 作り直さないと、入れ替えがアセットの読み込みで失敗したときに、載っていた Screen が、物の無いまま残る
+            // 経緯: session-scene / テスト: Screen_on_layer_is_restored_when_replacement_fails_after_reopen
+            await RestoreScreensAsync(context, session);
         }
 
         /// <summary>
-        /// 降ろしてあった Screen の物を、プレハブから生成し直す。<paramref name="skip"/> の Screen は、降ろしたままにする。
+        /// 降ろしてあった Screen の物を、プレハブから生成し直す。
         /// </summary>
-        private static async UniTask RestoreScreensAsync(
-            SessionContext context,
-            SessionBase session,
-            HashSet<ScreenBase> skip
-        )
+        private static async UniTask RestoreScreensAsync(SessionContext context, SessionBase session)
         {
             // 奥の Layer から作り直す。手前から作り直すと、手前が、まだ無い奥の物に頼ることになる
             // 経緯: session-screen-layer / テスト: Unload_and_restore_follow_layer_order
@@ -813,10 +808,6 @@ namespace Lilja.ScreenManagement
             {
                 var screen = session.LayerList[i].CurrentScreen;
                 if (screen == null || screen.PrefabState != ScreenPrefabState.TemporarilyUnloaded)
-                {
-                    continue;
-                }
-                if (skip != null && skip.Contains(screen))
                 {
                     continue;
                 }

@@ -299,20 +299,36 @@ namespace Lilja.ScreenManagement
             catch
             {
                 // 出せなかった。それでも、見せる物（アセットのシーンや、前から出ている Screen の物）があるなら、覆いを外す。
-                // 外さないと、中身が失敗を受け止めて続けたときに、次に出し終えるまで、画面が覆われたままになる。
-                // 別の操作の途中（フックの中から呼ばれて拒んだ場合）は、その操作に任せる
+                // 外さないと、中身が失敗を受け止めて続けたときに、次に出し終えるまで、画面が覆われたままになる
                 // 経緯: session-scene / テスト: Cover_is_lifted_when_first_show_of_session_with_scene_fails
-                var context = session?.Context;
-                if (context != null && context.Cover != null && !context.IsOperating && context.Top == session)
-                {
-                    using (context.BeginOperation("覆いを外す"))
-                    {
-                        await UncoverIfVisibleAsync(context);
-                    }
-                }
-
+                UncoverLaterAsync(session).Forget();
                 throw;
             }
+        }
+
+        /// <summary>
+        /// 出すのに失敗した後、中身がまだ続いていたら、覆いを外す。
+        /// </summary>
+        private static async UniTaskVoid UncoverLaterAsync(SessionBase session)
+        {
+            var context = session?.Context;
+            if (context == null || context.Cover == null)
+            {
+                return;
+            }
+
+            // 中身が失敗を受け止めて続けるかどうかは、失敗した時点では分からない。次のフレームまで待って、確かめる。
+            // 待たずに外すと、受け止めずに終わる Session で、覆いを外した直後に、閉じるために覆い直すことになる
+            // 経緯: session-scene / テスト: Cover_is_not_lifted_when_first_show_fails_and_session_ends
+            await UniTask.Yield();
+
+            // 中身が次の操作を始めていたら、その操作に任せる。操作の外で外すので、外している途中に中身が覆おうとしたら、覆う側が待つ
+            if (context.IsOperating || context.Top != session)
+            {
+                return;
+            }
+
+            await UncoverIfVisibleAsync(context);
         }
 
         private static async UniTask ShowCoreAsync(
@@ -370,19 +386,7 @@ namespace Lilja.ScreenManagement
                 {
                     try
                     {
-                        // この操作で出ていく Screen の物は、作り直さない。作り直しても、すぐ破棄することになる
-                        // 経緯: session-scene / テスト: Screen_being_replaced_is_not_restored_on_reopen
-                        var leaving = new HashSet<ScreenBase>();
-                        foreach (var assignment in ordered)
-                        {
-                            var previous = assignment.Layer.CurrentScreen;
-                            if (previous != null && previous != assignment.Screen)
-                            {
-                                leaving.Add(previous);
-                            }
-                        }
-
-                        await ReopenSessionAsync(context, session, leaving);
+                        await ReopenSessionAsync(context, session);
                     }
                     catch
                     {

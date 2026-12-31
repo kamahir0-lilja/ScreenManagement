@@ -360,6 +360,7 @@ namespace Lilja.ScreenManagement.Tests
                 var b = new ProbeScreen("B", log);
                 Exception caught = null;
                 var hadCurrent = true;
+                var disposedAtFailure = false;
 
                 await Run(
                     context,
@@ -371,12 +372,14 @@ namespace Lilja.ScreenManagement.Tests
                         var transition = new ThrowingTransition(new InvalidOperationException("cover failed"));
                         caught = await TestAsync.Settle(session.ShowWith(transition, layer.With(b, "b")), "出す");
                         hadCurrent = layer.Current != null;
+                        disposedAtFailure = a.IsDisposedProbe;
                     }
                 );
 
                 Assert.AreEqual("cover failed", caught?.Message);
                 log.AssertOrder("A:Exit(Closed)", "A:PrefabUnload", "A:Dispose");
                 Assert.IsFalse(hadCurrent, "退場を届けた Screen は、Layer に残さない");
+                Assert.IsTrue(disposedAtFailure, "失敗した時点で、破棄まで済んでいる");
                 Assert.IsTrue(b.IsDisposedProbe);
             });
     }

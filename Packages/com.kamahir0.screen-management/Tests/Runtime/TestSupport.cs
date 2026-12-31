@@ -351,9 +351,10 @@ namespace Lilja.ScreenManagement.Tests
 
         public async UniTask<Scene> LoadSceneAsync(string sceneName, CancellationToken cancellationToken)
         {
+            // 呼ばれた回数は、キャンセルで投げる場合も数える。数えないと、「読み込もうとしなかった」ことを確かめられない
+            _loadCounts[sceneName] = LoadCountOf(sceneName) + 1;
             // 既定の読み込み口と同じく、読み込む前にも、キャンセルを見る
             cancellationToken.ThrowIfCancellationRequested();
-            _loadCounts[sceneName] = LoadCountOf(sceneName) + 1;
             if (Gates.TryGetValue(sceneName, out var gate))
             {
                 await gate.Task;

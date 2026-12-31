@@ -821,26 +821,28 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Screen_being_replaced_is_not_restored_on_reopen() =>
+        public IEnumerator Screen_on_layer_is_restored_when_replacement_fails_after_reopen() =>
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
-                var b = new ProbeScreen("B", log);
-                // 降ろしてあった A が載っている Layer に、B を出す
+                // 降ろしてあった A が載っている Layer に、アセットを読み込めない B を出す
+                var b = new ProbeScreen("B", log, TestPrefabs.Failing(new InvalidOperationException("load failed")));
+                Exception caught = null;
                 var (lower, lowerTask, release) = await FailedRestore(
                     context,
                     log,
                     a,
-                    (_, layer) => layer.ShowAsync(b, "b")
+                    async (_, layer) => caught = await TestAsync.Settle(layer.ShowAsync(b, "b"), "入れ替え")
                 );
-                await TestAsync.Until(() => log.Contains("B:Enter(Opened)"), "入れ替え");
+                await TestAsync.Until(() => caught != null, "失敗");
 
-                Assert.AreEqual(1, log.CountOf("A:PrefabLoaded"), "出ていく Screen の物は、作り直さない");
-                Assert.AreEqual(1, log.CountOf("A:PrefabUnload"));
-                Assert.IsTrue(a.IsDisposedProbe);
-                Assert.AreEqual(lower.Scene, b.Root.scene);
+                Assert.AreEqual("load failed", caught.Message);
+                Assert.IsFalse(a.IsDisposedProbe, "アセットの読み込みで失敗したときは、載っていた Screen は残る");
+                Assert.IsTrue(a.Root != null, "残った Screen の物は、作り直されている");
+                Assert.AreEqual(lower.Scene, a.Root.scene);
+                Assert.IsTrue(b.IsDisposedProbe);
 
                 release.TrySetResult("end");
                 await TestAsync.Result(lowerTask, "下の結果");
@@ -872,13 +874,45 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.IsTrue(transition.IsCovering, "出している途中は、覆ったまま");
                 gate.TrySetResult();
                 await TestAsync.Until(() => caught != null, "失敗");
-                await UniTask.Yield();
-
                 Assert.AreEqual("load failed", caught.Message);
-                Assert.IsFalse(transition.IsCovering, "シーンという見せる物があるので、出せなくても、覆いは外れる");
+                // 中身が失敗を受け止めて続けたことは、次のフレームに分かる。そこで、覆いが外れる
+                await TestAsync.Until(() => !transition.IsCovering, "シーンという見せる物があるので、出せなくても、覆いは外れる");
 
                 release.TrySetResult("end");
                 await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Cover_is_not_lifted_when_first_show_fails_and_session_ends() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create(new RecordingTransition(log));
+                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                // 中身の最初で出す Screen が、待った後に失敗する。中身は、失敗を受け止めずに終わる
+                var gate = new UniTaskCompletionSource();
+                var key = TestPrefabs.FailingAfter(gate, new InvalidOperationException("load failed"));
+                var screen = new ProbeScreen("S", log, key);
+                var session = new ScriptSession(
+                    async (s, _, _) =>
+                    {
+                        await s.NewLayer().ShowAsync(screen, "a");
+                        return "end";
+                    },
+                    scene: "World"
+                );
+
+                var task = session.CallAsync(context, "a");
+                await TestAsync.Until(() => context.Sessions.Count == 1, "開始");
+                await UniTask.Yield();
+                gate.TrySetResult();
+                var caught = await TestAsync.Settle(task, "終了");
+                await UniTask.Yield();
+                await UniTask.Yield();
+
+                Assert.AreEqual("load failed", caught?.Message);
+                Assert.AreEqual(1, log.CountOf("Transition:Out"), "すぐ閉じるのに、覆いを外して、覆い直すことはしない");
+                Assert.AreEqual(1, log.CountOf("Transition:In"));
             });
 
         [UnityTest]

@@ -463,10 +463,10 @@
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
-    "from": "await ReopenSessionAsync(context, session, leaving);",
+    "from": "await ReopenSessionAsync(context, session);",
     "to": "",
     "test": "Scene_is_reopened_on_next_show_after_failed_restore",
-    "confirmed": "a92edd8250aa"
+    "confirmed": "d9e0dfd9126d"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
@@ -519,24 +519,17 @@
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
-    "from": "                        await UncoverIfVisibleAsync(context);\n                    }\n                }\n\n                throw;",
-    "to": "                    }\n                }\n\n                throw;",
+    "from": "                UncoverLaterAsync(session).Forget();\n                throw;",
+    "to": "                throw;",
     "test": "Cover_is_lifted_when_first_show_of_session_with_scene_fails",
-    "confirmed": "10403bc7de8a"
-  },
-  {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
-    "from": "leaving.Add(previous);",
-    "to": "",
-    "test": "Screen_being_replaced_is_not_restored_on_reopen",
-    "confirmed": "a5f778000339"
+    "confirmed": "5eb3d8844cc1"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
     "from": "                                await TeardownScreenAsync(layer, ordered[i].DisposePrevious);\n                            }\n                        }\n\n                        // 出そうとした Screen を片付けて",
     "to": "                            }\n                        }\n\n                        // 出そうとした Screen を片付けて",
     "test": "Failed_cover_closes_the_screen_being_replaced",
-    "confirmed": "c01f9bcb18ae"
+    "confirmed": "316849872f00"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
@@ -547,9 +540,23 @@
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
-    "from": "            session.SceneState = SessionSceneState.Active;\n            session.IsSceneReloaded = true;\n            await RestoreScreensAsync(context, session, leaving);",
-    "to": "            session.IsSceneReloaded = true;\n            await RestoreScreensAsync(context, session, leaving);",
+    "from": "            session.SceneState = SessionSceneState.Active;\n            session.IsSceneReloaded = true;\n\n            // 降ろしてあった Screen の物は、この後すぐ",
+    "to": "            session.IsSceneReloaded = true;\n\n            // 降ろしてあった Screen の物は、この後すぐ",
     "test": "Reopened_scene_is_not_loaded_again_when_upper_session_returns",
-    "confirmed": "500ab80dd645"
+    "confirmed": "1b270508ffcd"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "            await UniTask.Yield();\n\n            // 中身が次の操作を始めていたら",
+    "to": "            // 中身が次の操作を始めていたら",
+    "test": "Cover_is_not_lifted_when_first_show_fails_and_session_ends",
+    "confirmed": "2d99d43370ce"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "Screen_on_layer_is_restored_when_replacement_fails_after_reopen\n            await RestoreScreensAsync(context, session);",
+    "to": "Screen_on_layer_is_restored_when_replacement_fails_after_reopen",
+    "test": "Screen_on_layer_is_restored_when_replacement_fails_after_reopen",
+    "confirmed": "e082276e1d11"
   }
 ]
