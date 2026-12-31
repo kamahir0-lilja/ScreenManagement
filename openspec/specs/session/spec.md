@@ -62,90 +62,13 @@ Session を呼ぶと、下にある Session は覆われる。覆われるとき
 - **THEN** 待っている間、下のビューは破棄され、受け取っていたビューの参照は外れる。上が閉じると、ビューは作り直され、作り直したことが再開のときに分かる。待っていた処理は、待つ前の変数を持ったまま、結果を受け取って続く
 - **検証**: 自動 Unload_below_unloads_and_restores_lower_views
 
-### Requirement: 選ばなければ、下のビューは止まる
-
-呼ばれる Session が下のビューの扱いを選ばなければ、下のビューは止まり（非アクティブになり）、閉じたときに元に戻らなければならない（MUST）。止めずにそのまま動かすことも選べる。開発用に、どの Session を呼んだときも下を降ろす設定を持つ。
-
-止める時期は、次のとおり。
-
-- 止めるのは、呼ばれた Session が見せる物を出し終えたときで、それまでは下を見せたままにする。画面を覆っている間に、ビューを持つ Screen を出すときは、ビューを読み込む前に止める。
-- 呼ばれた Session が Screen を出さなくても、その上に呼ばれた、下を隠す（止める、降ろす）Session が見せる物を出したら、止める。下をそのまま動かす Session が出しても、止めない。
-- 一度止めたら、その Session が閉じるまで、止めたままにする。
-- 先に止めたのに、見せる物が出なかったら（失敗した、読み込んでも何も作らないビューだった）、元に戻す。
-
-#### Scenario: 下の扱いを選ばない
-
-- **WHEN** 下の扱いを選んでいない Session を呼ぶ
-- **THEN** 下のビューは止まるが、破棄はされない。閉じると、同じビューが動き出す
-- **検証**: 自動 Below_is_deactivated_by_default
-
-#### Scenario: 呼ばれた Session が、Screen を出す前に待つ
-
-- **WHEN** 下の扱いを選んでいない Session を呼び、その Session が Screen を出す前に待つ
-- **THEN** 一時停止は、呼んだ時点で下に届く。下のビューは、上が Screen を出し終えるまで見えたままで、出し終えたときに止まる
-- **検証**: 自動 Lower_view_stays_until_upper_session_shows_a_screen
-
-#### Scenario: 画面を覆っている間に、最初の Screen を出す
-
-- **WHEN** 画面を覆う演出があるときに、下の扱いを選んでいない Screen を単独で呼ぶ
-- **THEN** 下のビューは、上のビューを読み込む前に止まる
-- **検証**: 自動 Lower_is_stopped_before_upper_view_loads_when_covered
-
-#### Scenario: 覆っている間に、最初の Screen を出すのに失敗する
-
-- **WHEN** 下の扱いを選んでいない Session が、画面を覆う演出を渡して最初の Screen を出し、ビューの読み込みに失敗して、何も出さずに待つ
-- **THEN** 下のビューは、止めたままにならず、動き出す
-- **検証**: 自動 Failed_first_show_under_cover_does_not_leave_lower_stopped
-
-#### Scenario: 覆っている間に、ビューを持たない Screen を最初に出す
-
-- **WHEN** 画面を覆う演出があるときに、下の扱いを選んでいない Session が、ビューを持たない Screen を最初に出して、待つ
-- **THEN** 下のビューは、入場のフックの間も、出し終えた後も、止まらない
-- **検証**: 自動 Lower_stays_active_when_first_screen_under_cover_has_no_view
-
-#### Scenario: 覆っている間に、読み込んでも何も作らないビューの Screen を最初に出す
-
-- **WHEN** 画面を覆う演出があるときに、下の扱いを選んでいない Session が、読み込んでもルートを作らないビューの Screen を最初に出して、待つ
-- **THEN** 出し終えた後、下のビューは動いている
-- **検証**: 自動 Lower_is_restored_when_first_screen_under_cover_has_no_roots
-
-#### Scenario: Screen を出さない Session が、下を隠す Screen を順に呼ぶ
-
-- **WHEN** ビューを出している Session の上に、Screen を出さない Session を呼び、その Session が、下を止める Screen と、下を降ろす Screen を、間を空けて順に単独で呼ぶ
-- **THEN** 1つ目が閉じてから2つ目が出るまでの間、一番下のビューは止まったままで、作り直されない。全部閉じたときに、1回だけ元に戻る
-- **検証**: 自動 Lower_stays_hidden_between_screens_called_by_session_without_views
-
-#### Scenario: Screen を出さない Session が、下をそのまま動かす Screen を呼ぶ
-
-- **WHEN** ビューを出している Session の上に、Screen を出さない Session を呼び、その Session が、下をそのまま動かす Screen を単独で呼ぶ
-- **THEN** 一番下のビューは、止まらない
-- **検証**: 自動 Lower_stays_active_under_keep_active_screen_called_by_session_without_views
-
-#### Scenario: 元から止めてあった物があるビューを、止めて戻す
-
-- **WHEN** 利用者が最初から止めてある物を含むビューが、上に Session を呼ばれて止まり、戻る
-- **THEN** 基盤が止めた物だけが動き出す。元から止めてあった物は、止まったまま
-- **検証**: 自動 Deactivation_keeps_initially_inactive_objects_inactive
-
-#### Scenario: そのまま動かす、を選ぶ
-
-- **WHEN** 下をそのまま動かす、と選んだ Session を呼ぶ
-- **THEN** 下のビューは止まらない。一時停止は届く
-- **検証**: 自動 Keep_active_leaves_lower_views_active
-
-#### Scenario: 開発用の設定を入れる
-
-- **WHEN** どの Session でも下を降ろす設定を入れて、下の扱いを選んでいない Session を呼ぶ
-- **THEN** 下のビューは降ろされ、閉じると作り直される
-- **検証**: 自動 Always_unload_below_switch_unloads_for_any_session
-
 ### Requirement: 下の Session には、入力が届かない
 
 Session が積まれた時点（呼ぶ操作の中で、下への一時停止と、覆う演出が済んだ後）から、下の Session のビューへの入力は届かなくならなければならない（MUST）。下のビューをそのまま動かす場合も、呼ばれた Session がまだ Screen を出していない場合も同じ。
 
-- 基盤は、先頭でない Session のビューの中にある、当たり判定の部品（uGUI の `GraphicRaycaster`、ビューの中のカメラに付けた `PhysicsRaycaster` など）を切る。先頭に戻ったときに、基盤が切った物だけを戻す。
+- 基盤は、先頭でない Session のシーンの中にある、当たり判定の部品（`GraphicRaycaster`、カメラの `PhysicsRaycaster` など）を切る。Screen のプレハブから生成した物も、シーンに元からある物も含む。先頭に戻ったときに、基盤が切った物だけを戻す。
 - 画面を遮る板は置かない。先頭の Session の入力（カメラに描く UI、3D の物への入力、Layer どうし）は、遮らない。
-- ビューの外にある物と、覆われている間に下のビューが後から作った当たり判定の部品は、切らない。
+- Session のシーンの外にある物と、覆われている間に後から作られた当たり判定の部品は、切らない。
 
 #### Scenario: 下をそのまま動かす Session の、奥の Layer を押す
 
@@ -165,12 +88,18 @@ Session が積まれた時点（呼ぶ操作の中で、下への一時停止と
 - **THEN** 覆われている間は、有効だった2つが切られる。戻ったときに、その2つだけが有効に戻る。利用者が切ってあった物は、切れたまま
 - **検証**: 自動 Covering_disables_enabled_raycasters_and_restores_only_those
 
+#### Scenario: Screen のプレハブの外に、当たり判定と選択できる物があるシーンを、覆って戻す
+
+- **WHEN** シーンに、カメラの当たり判定と、選択中の物を持つ Session の上に、下をそのまま動かす Screen を呼んで、閉じる
+- **THEN** 覆われている間は、Screen のプレハブの外にある当たり判定も切られ、選択も外れる。下は動いたまま。戻ったときに、当たり判定は有効に戻る
+- **検証**: 自動 Covering_cuts_input_of_everything_in_lower_session_scene
+
 ### Requirement: 覆われた Session の物には、選択が残らない
 
-覆われた Session のビューの物が選択されていてはならない（MUST）。キーやパッドの決定は、当たり判定を通らずに、選択中の物へ届くため。
+覆われた Session のシーンの物が選択されていてはならない（MUST）。キーやパッドの決定は、当たり判定を通らずに、選択中の物へ届くため。
 
-- Session が積まれたときに、覆われた Session のビューの物が選択されていたら、選択を外す。
-- Session が2つ以上積まれている間は、選択を毎フレーム見る。覆われた Session のビューの物に選択が移ったら、直前に選択されていた、覆われていない物へ戻す。無ければ、外す。uGUI のキーやパッドでの移動は、当たり判定に関係なく、近くの選べる物へ選択を移すため。
+- Session が積まれたときに、覆われた Session のシーンの物が選択されていたら、選択を外す。
+- Session が2つ以上積まれている間は、選択を毎フレーム見る。覆われた Session のシーンの物に選択が移ったら、直前に選択されていた、覆われていない物へ戻す。無ければ、外す。uGUI のキーやパッドでの移動は、当たり判定に関係なく、近くの選べる物へ選択を移すため。
 - 戻ったときに、覆われる前の選択を戻すことはしない。
 
 #### Scenario: 呼ばれた Session が、Screen を出す前に待つ間に、下を押す
@@ -187,7 +116,7 @@ Session が積まれた時点（呼ぶ操作の中で、下への一時停止と
 
 ### Requirement: 降ろす順と、作り直す順が決まっている
 
-下のビューを降ろすときは、上の Session から、その中では手前の Layer の Screen から順に降ろさなければならない（MUST）。作り直すときは、下の Session から、その中では奥の Layer の Screen から順に作り直し、全部のビューが揃ってから再開を届けなければならない（MUST）。（要件: C5）
+下を降ろすときは、上の Session から、その中では手前の Layer の Screen のプレハブの物から順に破棄し、最後にその Session のシーンを降ろさなければならない（MUST）。作り直すときは、下の Session から、その中ではシーンを先に用意し、奥の Layer の Screen から順に生成し直し、全部が揃ってから再開を届けなければならない（MUST）。（要件: C5）
 
 #### Scenario: 2つの Layer に Screen を出した Session の上に、下を降ろす Session を呼ぶ
 
@@ -200,6 +129,12 @@ Session が積まれた時点（呼ぶ操作の中で、下への一時停止と
 - **WHEN** 下をそのまま動かす Session を重ねて2つの Session のビューが残っている状態で、その上に下を降ろす Session を呼び、それが閉じる
 - **THEN** 降ろすのは上の Session から、作り直すのは下の Session から行われる
 - **検証**: 自動 Sessions_are_unloaded_from_top_and_restored_from_bottom
+
+#### Scenario: シーンのアセットを持つ Session の上に、下を降ろす Session を呼ぶ
+
+- **WHEN** シーンのアセットを持ち、Screen を出している Session の上に、下を降ろす Session を呼び、それが閉じる
+- **THEN** 降ろすときは、Screen のプレハブの物が破棄されてから、シーンが降ろされる。作り直すときは、シーンが読み込み直されてから、Screen のプレハブから生成し直される。作り直した物は、作り直したシーンにいる。再開は、Session に届いてから、Screen に届く
+- **検証**: 自動 Scene_is_unloaded_after_prefabs_and_restored_before_them
 
 ### Requirement: 覆われている Session は操作できない
 
@@ -216,70 +151,6 @@ Session が積まれた時点（呼ぶ操作の中で、下への一時停止と
 - **WHEN** 上に Session を呼んだまま、下の Session の中身が終わる
 - **THEN** 上の Session が開いている間は、下の Session は閉じない。上が閉じた後に、下が閉じて結果が届く
 - **検証**: 自動 Covered_session_finishes_after_upper_closes
-
-### Requirement: キャンセルすると、上から順に閉じる
-
-Session を呼ぶときに渡したトークンをキャンセルすると、その Session の上に呼ばれている Session が上から順に閉じ、最後にその Session が閉じなければならない（MUST）。待っていた側には、キャンセルが届く。これから閉じる Session は、上が閉じても再開させず、降ろしてあったビューは作り直さず、止めてあったビューも動かさない。これは、キャンセルの通知が届く順によらない。別のスレッドでキャンセルされても、閉じる手続きはメインスレッドで行う。
-
-#### Scenario: 上に Session を呼んでいる Session をキャンセルする
-
-- **WHEN** Screen を出して上に Session を呼んでいる Session の、トークンをキャンセルする
-- **THEN** 上の Session が先に閉じ、次に下の Session が閉じる。待っていた側には、キャンセルが届く
-- **検証**: 自動 Canceling_lower_session_closes_upper_sessions_first
-
-#### Scenario: 下の中身が待ちに入った後で上を呼び、下をキャンセルする
-
-- **WHEN** Screen を出して待っている Session の上に、後から、下を降ろす Session を呼び、下の Session のトークンをキャンセルする
-- **THEN** 上が先に閉じ、次に下が閉じる。下の Screen に再開は届かず、下のビューは作り直されない
-- **検証**: 自動 Cancel_does_not_resume_lower_session_when_upper_was_called_later
-
-#### Scenario: 上と下に、同じトークンを渡してキャンセルする
-
-- **WHEN** 下の Session と、その上に呼んだ下を降ろす Session に、同じトークンを渡して、キャンセルする
-- **THEN** 上が先に閉じ、次に下が閉じる。下の Screen に再開は届かず、下のビューは作り直されない
-- **検証**: 自動 Cancel_with_shared_token_does_not_resume_lower_session
-
-#### Scenario: 3つ重ねた Session の、一番下をキャンセルする
-
-- **WHEN** Session を3つ重ね、上の2つにはトークンを渡さず、一番下のトークンをキャンセルする
-- **THEN** 上から順に閉じる。真ん中と一番下の Screen に再開は届かず、ビューは作り直されない
-- **検証**: 自動 Cancel_does_not_resume_middle_session_of_three
-
-#### Scenario: 別のスレッドでキャンセルする
-
-- **WHEN** メインスレッドではないスレッドで、Session のトークンをキャンセルする
-- **THEN** Session は閉じ、Screen の破棄はメインスレッドで行われる
-- **検証**: 自動 Cancel_from_another_thread_closes_on_main_thread
-
-#### Scenario: 中身がトークンを見ていない Session をキャンセルする
-
-- **WHEN** 渡されたトークンを見ずに待ち続けている Session の、トークンをキャンセルする
-- **THEN** Session は閉じ、Screen は破棄され、待っていた側にキャンセルが届く
-- **検証**: 自動 Cancel_closes_session_even_if_its_code_ignores_the_token
-
-#### Scenario: 下のビューが降ろされたまま、まとめて閉じる
-
-- **WHEN** 上に下を降ろす Session を呼んでいる Session の、トークンをキャンセルする
-- **THEN** 下のビューは、作り直されずに閉じる。降ろす直前の通知は重ねて届かず、読み込んだ直後の通知と同じ回数になる
-- **検証**: 自動 Screen_closed_while_unloaded_gets_view_unload_only_once
-
-#### Scenario: 下のビューが降ろされたまま閉じるときの、ビューハンドルの解放
-
-- **WHEN** 上に下を降ろす Session を呼んでいる Session の、トークンをキャンセルする
-- **THEN** 下のビューハンドルの解放は、降ろしたときの1回だけ呼ばれる。閉じるときに、重ねて呼ばれない
-- **検証**: 自動 View_handle_is_released_once_when_closed_while_unloaded
-
-#### Scenario: 下のビューが止められたまま、まとめて閉じる
-
-- **WHEN** 上に、下を止める Session を呼んでいる Session の、トークンをキャンセルする
-- **THEN** 下のビューは、止まったまま破棄される。閉じる前に、もう一度動き出さない
-- **検証**: 自動 Canceled_lower_session_is_not_shown_again_before_closing
-
-#### Scenario: キャンセル済みのトークンで呼ぶ
-
-- **WHEN** すでにキャンセルされているトークンを渡して呼ぶ
-- **THEN** 何も始めずに、キャンセルが届く
-- **検証**: 自動 Canceled_token_before_call_throws_without_opening
 
 ### Requirement: 操作の途中に来た操作は拒む
 
@@ -343,7 +214,7 @@ Session の中身が例外で終わったら、その Session を閉じ、降ろ
 
 ### Requirement: 画面を覆う演出は、呼ぶときに始まり、Screen を出し終えたときに外れる
 
-覆う演出が設定されていれば、Session を呼ぶときに画面を覆い、その Session が Screen を出し終えたときに覆いを外さなければならない（MUST）。複数の Layer にまとめて出したときは、全部の入場が終わってから外す。閉じるときは、Screen に退場を届けてから覆い、覆っている間にビューを破棄する。Screen を出していない Session が先頭の間は、覆ったままにする。
+覆う演出が設定されていれば、Session を呼ぶときに画面を覆い、その Session が Screen を出し終えたときに覆いを外さなければならない（MUST）。複数の Layer にまとめて出したときは、全部の入場が終わってから外す。閉じるときは、Screen に退場を届けてから覆い、覆っている間にビューを破棄する。見せる物を出していない Session が先頭の間は、覆ったままにする。アセットのシーンを持つ Session は、Screen を出さなくても見せる物があるので、中身が最初の待ちに入ったときに覆いを外す。中身が最初に Screen を出しているなら、出し終えたときに外す。出せなかったときは、中身がまだ続いていれば外す。中身が1度も待たずに終わったら、外さずに閉じる。覆いを外している途中に次の覆う演出が要るときは、外し終わるのを待つ。
 
 #### Scenario: 3つの Layer に、まとめて Screen を出す
 
@@ -356,6 +227,42 @@ Session の中身が例外で終わったら、その Session を閉じ、降ろ
 - **WHEN** Screen を出さない Session が、Screen を2つ、順に単独で呼ぶ
 - **THEN** 1つ目が閉じてから2つ目が出るまで、覆いは外れない。全部閉じると、覆いは外れる
 - **検証**: 自動 Cover_stays_while_top_session_shows_nothing
+
+#### Scenario: シーンのアセットを持つ Session が、Screen を出さない
+
+- **WHEN** 覆う演出を設定して、シーンのアセットを持ち、Screen を出さない Session を呼ぶ
+- **THEN** シーンができた後、中身が待ちに入ったときに、覆いが外れる
+- **検証**: 自動 Cover_is_lifted_when_session_with_scene_shows_no_screen
+
+#### Scenario: シーンのアセットを持つ Session が、中身の最初で Screen を出す
+
+- **WHEN** 覆う演出を設定して、シーンのアセットを持つ Session を呼び、その Session が中身の最初で、読み込みに時間のかかる Screen を出す
+- **THEN** Screen を出している途中は、覆ったまま。入場が届いた後に、1回だけ覆いが外れる
+- **検証**: 自動 Cover_stays_until_first_show_ends_when_session_with_scene_shows_a_screen
+
+#### Scenario: シーンのアセットを持つ Session が、中身の最初で出す Screen に失敗する
+
+- **WHEN** 覆う演出を設定して、シーンのアセットを持つ Session を呼び、中身の最初で出す Screen のアセットの読み込みが、待った後に失敗する。中身は、失敗を受け止めて続ける
+- **THEN** 出している途中は、覆ったまま。失敗した後に、覆いが外れる
+- **検証**: 自動 Cover_is_lifted_when_first_show_of_session_with_scene_fails
+
+#### Scenario: シーンのアセットを持つ Session が、中身の最初で出す Screen に失敗して、そのまま終わる
+
+- **WHEN** 覆う演出を設定して、シーンのアセットを持つ Session を呼び、中身の最初で出す Screen のアセットの読み込みが、待った後に失敗する。中身は、失敗を受け止めずに終わる
+- **THEN** 覆う演出も、外す演出も、1回ずつだけ行われる
+- **検証**: 自動 Cover_is_not_lifted_when_first_show_fails_and_session_ends
+
+#### Scenario: シーンのアセットを持つ Session の中身が、1度も待たずに終わる
+
+- **WHEN** 覆う演出を設定して、シーンのアセットを持ち、中身が1度も待たずに終わる Session を呼ぶ
+- **THEN** 覆う演出も、外す演出も、1回ずつだけ行われる
+- **検証**: 自動 Cover_is_not_lifted_when_session_with_scene_ends_without_waiting
+
+#### Scenario: 覆いを外している途中に、覆う演出つきで Screen を出す
+
+- **WHEN** 外すのに時間のかかる覆う演出を設定して、シーンのアセットを持つ Session を呼び、中身が、覆いを外している途中に、同じ演出つきで Screen を出す
+- **THEN** 外し終わるまで、次の覆う演出は始まらない。外し終わってから覆い、Screen が出る
+- **検証**: 自動 Cover_waits_until_uncover_finishes
 
 ### Requirement: 結果の要らない Session と Screen を、短く書ける
 
@@ -372,3 +279,283 @@ Session の中身が例外で終わったら、その Session を閉じ、降ろ
 - **WHEN** 結果の要らない Screen を単独で呼び、Screen が終わりを知らせる
 - **THEN** 待っている側が再開し、Session が閉じる
 - **検証**: 自動 Screen_without_result_can_be_completed
+
+### Requirement: Session は、実行時にシーンを1つ持つ
+
+Session は、呼ばれてから閉じるまで、自分のシーンを1つ持たなければならない（MUST）。シーンの名前を宣言した Session は、そのシーンのアセットを、追加で読み込む。宣言しない Session には、基盤が空のシーンを作る。閉じるときに、シーンは降ろされる。上の Session の都合で降ろされたシーンは、戻るときに、読み込み直す（空のシーンは、作り直す）。この仕様で「ビュー」と書くときは、Session のシーンと、その中の Screen のプレハブから生成した物を指す。（要件: C2）
+
+#### Scenario: シーンを宣言しない Session を呼ぶ
+
+- **WHEN** シーンを宣言しない Session を呼び、閉じる
+- **THEN** 動いている間は、空のシーンを持つ。そのシーンは、アクティブなシーンにはならない。閉じると、シーンは降ろされる
+- **検証**: 自動 Session_without_scene_declaration_gets_an_empty_scene
+
+#### Scenario: 2つのコンテキストで、同時に Session を持つ
+
+- **WHEN** 別々のコンテキストで、同じ型の Screen を、同時に単独で呼ぶ
+- **THEN** どちらも出る。基盤が作るシーンは、コンテキストごとに別で、名前も重ならない
+- **検証**: 自動 Two_contexts_can_hold_sessions_at_the_same_time
+
+#### Scenario: シーンを宣言した Session を呼ぶ
+
+- **WHEN** シーンを宣言した Session を呼び、Screen を出して、閉じる
+- **THEN** 宣言したシーンが読み込まれ、シーンができた直後の通知の後に、Screen のプレハブから生成される。閉じるときは、Screen の物が破棄されてから、シーンを降ろす直前の通知が届き、シーンが降ろされる。シーンの寿命のトークンは、降ろされるとキャンセルされる
+- **検証**: 自動 Session_scene_is_unloaded_when_session_closes
+
+#### Scenario: 同じ名前のシーンが、先に読み込まれている
+
+- **WHEN** 同じ名前のシーンが先に読み込まれている状態で、そのシーンを宣言した Session を呼び、閉じる
+- **THEN** Session は、自分が読み込んだシーンを持ち、アクティブなシーンにする。閉じるときは、自分のシーンだけを降ろす
+- **検証**: 自動 Scene_session_owns_the_scene_it_loaded_even_if_same_name_is_loaded
+
+#### Scenario: シーンの読み込みの途中で、キャンセルする
+
+- **WHEN** シーンを宣言した Session を呼び、読み込みの途中でキャンセルする
+- **THEN** キャンセルの例外が届く。読み込まれたシーンは残らず、Session は積まれず、中身は始まらない
+- **検証**: 自動 Canceling_during_scene_load_does_not_leave_the_scene_loaded
+
+#### Scenario: シーンの読み込みに失敗する
+
+- **WHEN** プレハブの物を出している Session の上に、読み込めないシーンを宣言した Session を呼ぶ
+- **THEN** 原因がそのまま届く。Session は積まれず、シーンができた後の通知も、降ろす前の通知も届かない。下は動いたままで、再開が届く
+- **検証**: 自動 Scene_load_failure_fails_the_call_and_restores_lower
+
+#### Scenario: シーンができた直後の通知で、失敗する
+
+- **WHEN** シーンを宣言した Session を呼び、シーンができた直後の通知の中で、例外が出る
+- **THEN** 原因がそのまま届く。Session は積まれない。読み込んだシーンは、降ろす直前の通知を届けてから、降ろされる
+- **検証**: 自動 Scene_loaded_hook_failure_fails_the_call_and_unloads_the_scene
+
+#### Scenario: 戻るときにシーンを作り直せなかった Session が、次の Screen を出す
+
+- **WHEN** シーンのアセットを持つ Session の上に、下を降ろす Session を呼び、戻るときのシーンの読み直しが失敗する。その後、読み込めるようになってから、下の Session が Screen を出す
+- **THEN** 戻った時点では、シーンは無い。Screen を出すときに、シーンを用意し直し、降ろしてあった Screen の物も作り直す。出した物は、Session のシーンにいる。用意し直したシーンが、アクティブになる
+- **検証**: 自動 Scene_is_reopened_on_next_show_after_failed_restore
+
+#### Scenario: シーンを用意し直した後で、上に Session を呼んで、戻る
+
+- **WHEN** 戻るときにシーンを作り直せなかった Session が、Screen を出してシーンを用意し直す。その後、上に Session を呼んで、戻る
+- **THEN** 上が出ている間、用意し直した Session の物は止まる。戻っても、シーンをもう一度読み込まず、同じシーンのまま。読み込まれているそのシーンは1つだけ。降ろしてあった Screen には、戻ったときの入場で、作り直されたことが届く
+- **検証**: 自動 Reopened_scene_is_not_loaded_again_when_upper_session_returns
+
+#### Scenario: シーンを用意し直すときの入れ替えが、アセットの読み込みで失敗する
+
+- **WHEN** 戻るときにシーンを作り直せなかった Session が、降ろしてあった Screen の載っている Layer に、アセットを読み込めない Screen を出す
+- **THEN** 出す操作は失敗する。載っていた Screen は残り、その物は、用意し直したシーンに作り直されている
+- **検証**: 自動 Screen_on_layer_is_restored_when_replacement_fails_after_reopen
+
+#### Scenario: 開いている間に、シーンの読み込み口を差し替える
+
+- **WHEN** シーンのアセットを持つ Session が開いている間に、コンテキストのシーンの読み込み口を差し替えて、Session を閉じる
+- **THEN** シーンを降ろすのは、読み込んだ読み込み口に頼まれる
+- **検証**: 自動 Scene_is_unloaded_by_the_loader_that_loaded_it
+
+#### Scenario: 空のシーンを持つ Session の上に、下を降ろす Session を呼ぶ
+
+- **WHEN** シーンを宣言しない Session の上に、下を降ろす Session を呼び、それが閉じる
+- **THEN** 基盤が作った空のシーンも、置いてあった物ごと降ろされる。戻ると、空のシーンが作り直され、Screen のプレハブから、そこに生成し直される
+- **検証**: 自動 Empty_scene_is_recreated_after_being_unloaded
+
+### Requirement: 基盤が作った空のシーンは、アクティブにしない
+
+アクティブなシーンは、積まれている Session を上から見て、最初に見つかった、アセットから読み込んだシーンでなければならない（MUST）。基盤が作った空のシーンは、アクティブにしない。アクティブにすると、照明の設定が、そのシーンの物（既定値）に変わる。アセットのシーンを持つ Session が無くなったら、基盤がアクティブなシーンを変える前にアクティブだったシーンに戻す。
+
+#### Scenario: シーンのアセットを持つ Session の上に、シーンを宣言しない Screen を呼ぶ
+
+- **WHEN** シーンのアセットを持つ Session の上に、下をそのまま動かす Screen を、単独で呼ぶ
+- **THEN** 呼んだ Screen の物は、その Screen の Session の空のシーンにいる。アクティブなシーンは、下の Session のシーンのまま
+- **検証**: 自動 Created_scene_is_not_made_active
+
+#### Scenario: シーンのアセットを持つ Session が、全部閉じる
+
+- **WHEN** 一覧の先頭ではないシーンをアクティブにした状態で、シーンのアセットを持つ Session を呼び、閉じる
+- **THEN** 開いている間は、Session のシーンがアクティブ。閉じると、呼ぶ前にアクティブだったシーンに戻る
+- **検証**: 自動 Active_scene_returns_to_original_when_scene_sessions_close
+
+### Requirement: Session 自身に、覆われたことと、戻ったことが届く
+
+上に Session が呼ばれて覆われるときと、上の Session が閉じて先頭に戻るときに、Session 自身にも通知が届かなければならない（MUST）。覆われるときは、中の Screen に一時停止が届いた後に届く。戻るときは、中の Screen に再開が届く前に届き、覆われている間にシーンが作り直されたかどうかを伝える。
+
+#### Scenario: Screen を出している Session の上に、Session を呼んで、閉じる
+
+- **WHEN** Screen を出している Session の上に、Session を呼び、それが閉じる
+- **THEN** 覆われた通知は、Screen の一時停止の後に、1回届く。戻った通知は、Screen の再開の前に、1回届く
+- **検証**: 自動 Session_is_notified_when_covered_and_uncovered
+
+### Requirement: Session のシーンの Canvas は、全部の Layer より奥に描かれる
+
+Session のシーンに元からある Canvas は、その Session のどの Layer の Screen よりも奥に描かれなければならない（MUST）。共通の背景は、シーンに置くだけで、Screen の奥に出せる。（要件: C6）
+
+#### Scenario: Canvas のあるシーンを持つ Session が、Screen を出す
+
+- **WHEN** Canvas を置いたシーンを宣言した Session が、一番奥の Layer に、Canvas を持つプレハブの Screen を出す
+- **THEN** シーンの Canvas は、Screen の Canvas より奥に描かれる
+- **検証**: 自動 Scene_canvases_are_drawn_behind_all_layers
+
+#### Scenario: シーンに、置ける数を超える Canvas がある
+
+- **WHEN** Canvas を41個置いたシーンを宣言した Session を呼ぶ
+- **THEN** 例外になり、Session は積まれず、読み込んだシーンは降ろされる
+- **検証**: 自動 Too_many_canvases_in_scene_fails_the_call
+
+### Requirement: 選ばなければ、下は止まる
+
+呼ばれる Session が下の扱いを選ばなければ、下の Session のシーンは止まり（シーンのルートが非アクティブになり）、閉じたときに元に戻らなければならない（MUST）。止めるのは、止める時点でアクティブだったルートだけで、戻すのも、基盤が止めたルートだけである。止めずにそのまま動かすことも選べる。開発用に、どの Session を呼んだときも下を降ろす設定を持つ。
+
+#### Scenario: 下の扱いを選ばない
+
+- **WHEN** 下の扱いを選んでいない Session を呼ぶ
+- **THEN** 下のビューは止まるが、破棄はされない。閉じると、同じビューが動き出す
+- **検証**: 自動 Below_is_deactivated_by_default
+
+#### Scenario: 元から止めてあった物があるビューを、止めて戻す
+
+- **WHEN** 利用者が最初から止めてある物を含むビューが、上に Session を呼ばれて止まり、戻る
+- **THEN** 基盤が止めた物だけが動き出す。元から止めてあった物は、止まったまま
+- **検証**: 自動 Deactivation_keeps_initially_inactive_objects_inactive
+
+#### Scenario: そのまま動かす、を選ぶ
+
+- **WHEN** 下をそのまま動かす、と選んだ Session を呼ぶ
+- **THEN** 下のビューは止まらない。一時停止は届く
+- **検証**: 自動 Keep_active_leaves_lower_views_active
+
+#### Scenario: 開発用の設定を入れる
+
+- **WHEN** どの Session でも下を降ろす設定を入れて、下の扱いを選んでいない Session を呼ぶ
+- **THEN** 下のビューは降ろされ、閉じると作り直される
+- **検証**: 自動 Always_unload_below_switch_unloads_for_any_session
+
+### Requirement: 下を止めるのは、上が見せる物を出したとき
+
+下を止める時期は、次のとおりでなければならない（MUST）。
+
+- 止めるのは、呼ばれた Session が見せる物を出し終えたときで、それまでは下を見せたままにする。見せる物は、アセットから読み込んだシーンと、Screen のプレハブから生成した物。基盤が作った空のシーンは、数えない。
+- 画面を覆っている間は、見せる物を読み込む前に止める。
+- 呼ばれた Session が何も出さなくても、その上に呼ばれた、下を隠す（止める、降ろす）Session が見せる物を出したら、止める。下をそのまま動かす Session が出しても、止めない。
+- 一度止めたら、その Session が閉じるまで、止めたままにする。
+- 先に止めたのに、読み込みに失敗して見せる物が出なかったら、元に戻す。
+
+#### Scenario: 呼ばれた Session が、Screen を出す前に待つ
+
+- **WHEN** 下の扱いを選んでいない Session を呼び、その Session が Screen を出す前に待つ
+- **THEN** 一時停止は、呼んだ時点で下に届く。下のビューは、上が Screen を出し終えるまで見えたままで、出し終えたときに止まる
+- **検証**: 自動 Lower_view_stays_until_upper_session_shows_a_screen
+
+#### Scenario: 画面を覆っている間に、最初の Screen を出す
+
+- **WHEN** 画面を覆う演出があるときに、下の扱いを選んでいない Screen を単独で呼ぶ
+- **THEN** 下のビューは、上のビューを読み込む前に止まる
+- **検証**: 自動 Lower_is_stopped_before_upper_view_loads_when_covered
+
+#### Scenario: 覆っている間に、最初の Screen を出すのに失敗する
+
+- **WHEN** 下の扱いを選んでいない Session が、画面を覆う演出を渡して最初の Screen を出し、ビューの読み込みに失敗して、何も出さずに待つ
+- **THEN** 下のビューは、止めたままにならず、動き出す
+- **検証**: 自動 Failed_first_show_under_cover_does_not_leave_lower_stopped
+
+#### Scenario: 覆っている間に、ビューを持たない Screen を最初に出す
+
+- **WHEN** 画面を覆う演出があるときに、下の扱いを選んでいない Session が、ビューを持たない Screen を最初に出して、待つ
+- **THEN** 下のビューは、入場のフックの間も、出し終えた後も、止まらない
+- **検証**: 自動 Lower_stays_active_when_first_screen_under_cover_has_no_view
+
+#### Scenario: シーンのアセットを持つ Session を呼ぶ
+
+- **WHEN** プレハブの物を出している Session の上に、シーンのアセットを持ち、Screen を出さない Session を呼ぶ
+- **THEN** 上のシーンが読み込まれた時点で、下は止まる。上が閉じると、下は動き出す
+- **検証**: 自動 Lower_is_stopped_when_upper_scene_is_loaded
+
+#### Scenario: 画面を覆っている間に、シーンのアセットを持つ Session を呼ぶ
+
+- **WHEN** 画面を覆う演出があるときに、シーンのアセットを持つ Session を呼ぶ
+- **THEN** 下は、上のシーンを読み込む前に止まる
+- **検証**: 自動 Lower_is_stopped_before_upper_scene_loads_when_covered
+
+#### Scenario: 覆っている間に、読み込めないシーンの Session を呼ぶ
+
+- **WHEN** プレハブの物を出している Session の上に、Screen を出さない Session をはさみ、画面を覆ったまま、読み込めないシーンを宣言した Session を呼ぶ
+- **THEN** 呼び出しは失敗し、先に止めた一番下は、動き出す
+- **検証**: 自動 Failed_scene_load_under_cover_does_not_leave_lower_stopped
+
+#### Scenario: Screen を出さない Session が、下を隠す Screen を順に呼ぶ
+
+- **WHEN** ビューを出している Session の上に、Screen を出さない Session を呼び、その Session が、下を止める Screen と、下を降ろす Screen を、間を空けて順に単独で呼ぶ
+- **THEN** 1つ目が閉じてから2つ目が出るまでの間、一番下のビューは止まったままで、作り直されない。全部閉じたときに、1回だけ元に戻る
+- **検証**: 自動 Lower_stays_hidden_between_screens_called_by_session_without_views
+
+#### Scenario: Screen を出さない Session が、下をそのまま動かす Screen を呼ぶ
+
+- **WHEN** ビューを出している Session の上に、Screen を出さない Session を呼び、その Session が、下をそのまま動かす Screen を単独で呼ぶ
+- **THEN** 一番下のビューは、止まらない
+- **検証**: 自動 Lower_stays_active_under_keep_active_screen_called_by_session_without_views
+
+### Requirement: キャンセルすると、上の Session から順に閉じる
+
+Session を呼ぶときに渡したトークンをキャンセルすると、その Session の上に呼ばれている Session が上から順に閉じ、最後にその Session が閉じなければならない（MUST）。待っていた側には、キャンセルが届く。これから閉じる Session は、上が閉じても再開させず、降ろしてあったビューは作り直さず、止めてあったビューも動かさない。これは、キャンセルの通知が届く順によらない。別のスレッドでキャンセルされても、閉じる手続きはメインスレッドで行う。
+
+#### Scenario: 上に Session を呼んでいる Session をキャンセルする
+
+- **WHEN** Screen を出して上に Session を呼んでいる Session の、トークンをキャンセルする
+- **THEN** 上の Session が先に閉じ、次に下の Session が閉じる。待っていた側には、キャンセルが届く
+- **検証**: 自動 Canceling_lower_session_closes_upper_sessions_first
+
+#### Scenario: 下の中身が待ちに入った後で上を呼び、下をキャンセルする
+
+- **WHEN** Screen を出して待っている Session の上に、後から、下を降ろす Session を呼び、下の Session のトークンをキャンセルする
+- **THEN** 上が先に閉じ、次に下が閉じる。下の Screen に再開は届かず、下のビューは作り直されない
+- **検証**: 自動 Cancel_does_not_resume_lower_session_when_upper_was_called_later
+
+#### Scenario: 上と下に、同じトークンを渡してキャンセルする
+
+- **WHEN** 下の Session と、その上に呼んだ下を降ろす Session に、同じトークンを渡して、キャンセルする
+- **THEN** 上が先に閉じ、次に下が閉じる。下の Screen に再開は届かず、下のビューは作り直されない
+- **検証**: 自動 Cancel_with_shared_token_does_not_resume_lower_session
+
+#### Scenario: 3つ重ねた Session の、一番下をキャンセルする
+
+- **WHEN** Session を3つ重ね、上の2つにはトークンを渡さず、一番下のトークンをキャンセルする
+- **THEN** 上から順に閉じる。真ん中と一番下の Screen に再開は届かず、ビューは作り直されない
+- **検証**: 自動 Cancel_does_not_resume_middle_session_of_three
+
+#### Scenario: 別のスレッドでキャンセルする
+
+- **WHEN** メインスレッドではないスレッドで、Session のトークンをキャンセルする
+- **THEN** Session は閉じ、Screen の破棄はメインスレッドで行われる
+- **検証**: 自動 Cancel_from_another_thread_closes_on_main_thread
+
+#### Scenario: 中身がトークンを見ていない Session をキャンセルする
+
+- **WHEN** 渡されたトークンを見ずに待ち続けている Session の、トークンをキャンセルする
+- **THEN** Session は閉じ、Screen は破棄され、待っていた側にキャンセルが届く
+- **検証**: 自動 Cancel_closes_session_even_if_its_code_ignores_the_token
+
+#### Scenario: 下のビューが降ろされたまま、まとめて閉じる
+
+- **WHEN** 上に下を降ろす Session を呼んでいる Session の、トークンをキャンセルする
+- **THEN** 下のビューは、作り直されずに閉じる。降ろす直前の通知は重ねて届かず、読み込んだ直後の通知と同じ回数になる
+- **検証**: 自動 Screen_closed_while_unloaded_gets_view_unload_only_once
+
+#### Scenario: 下が降ろされたまま閉じるときの、プレハブのアセットの解放
+
+- **WHEN** 上に下を降ろす Session を呼んでいる Session の、トークンをキャンセルする
+- **THEN** 下の Screen のプレハブのアセットの解放は、降ろしたときの1回だけ頼まれる。閉じるときに、重ねて頼まれない
+- **検証**: 自動 Prefab_asset_is_released_once_when_closed_while_unloaded
+
+#### Scenario: 下のビューが止められたまま、まとめて閉じる
+
+- **WHEN** 上に、下を止める Session を呼んでいる Session の、トークンをキャンセルする
+- **THEN** 下のビューは、止まったまま破棄される。閉じる前に、もう一度動き出さない
+- **検証**: 自動 Canceled_lower_session_is_not_shown_again_before_closing
+
+#### Scenario: キャンセル済みのトークンで呼ぶ
+
+- **WHEN** すでにキャンセルされているトークンを渡して呼ぶ
+- **THEN** 何も始めずに、キャンセルが届く
+- **検証**: 自動 Canceled_token_before_call_throws_without_opening
+
+#### Scenario: 上の Session のシーンの読み込み中に、下の Session をキャンセルする
+
+- **WHEN** Screen を出している Session の上に、シーンのアセットを持つ Session を呼び、そのシーンの読み込みが終わらないうちに、下の Session のトークンをキャンセルする
+- **THEN** 上の呼び出しは、キャンセルで終わる。下の Session には、戻った通知も、Screen への再開も届かず、そのまま閉じる
+- **検証**: 自動 Lower_canceled_during_upper_scene_load_is_not_resumed
