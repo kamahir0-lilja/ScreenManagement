@@ -27,7 +27,7 @@ namespace Lilja.ScreenManagement.Tests
             public SharedService Service { get; }
         }
 
-        /// <summary> 奥の Layer のビューに置くスコープ。Session の中で共有したい物を登録する </summary>
+        /// <summary> 奥の Layer のインスタンスに置くスコープ。Session の中で共有したい物を登録する </summary>
         private sealed class BackScope : LifetimeScope
         {
             protected override void Configure(IContainerBuilder builder)
@@ -122,25 +122,25 @@ namespace Lilja.ScreenManagement.Tests
                     "手前が、奥に登録した物を解決できる"
                 );
 
-                // 上に「下を降ろす」Session を呼んで、戻る
+                // 上に「背後をアンロードする」Session を呼んで、戻る
                 var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
                 var upperTask = upper.CallAsync(session, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
                 Assert.IsTrue(
                     back.Scope == null && front.Scope == null,
-                    "下のビューは降ろされている"
+                    "背後のインスタンスはアンロードされている"
                 );
                 upper.Finish("x");
                 await TestAsync.Result(upperTask, "上の結果");
 
-                // 奥から作り直されるので、作り直した手前は、新しい奥から解決できる
-                Assert.AreSame(back.Scope, front.Scope.Parent, "作り直した後も、親子になる");
+                // 奥から再生成されるので、再生成した手前は、新しい奥から解決できる
+                Assert.AreSame(back.Scope, front.Scope.Parent, "再生成した後も、親子になる");
                 var secondService = back.Scope.Container.Resolve<SharedService>();
-                Assert.AreNotSame(firstService, secondService, "奥は作り直されている");
+                Assert.AreNotSame(firstService, secondService, "奥は再生成されている");
                 Assert.AreSame(
                     secondService,
                     front.Scope.Container.Resolve<Consumer>().Service,
-                    "作り直した手前が、新しい奥から解決できる"
+                    "再生成した手前が、新しい奥から解決できる"
                 );
 
                 release.TrySetResult("end");
@@ -183,22 +183,22 @@ namespace Lilja.ScreenManagement.Tests
                 var firstService = firstParent.Container.Resolve<SharedService>();
                 Assert.AreSame(firstService, front.Scope.Container.Resolve<Consumer>().Service);
 
-                // 上に「下を降ろす」Session を呼んで、戻る
+                // 上に「背後をアンロードする」Session を呼んで、戻る
                 var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
                 var upperTask = upper.CallAsync(session, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
-                Assert.IsTrue(front.Scope == null, "下は降ろされている");
+                Assert.IsTrue(front.Scope == null, "背後はアンロードされている");
                 upper.Finish("x");
                 await TestAsync.Result(upperTask, "上の結果");
 
-                // シーンが先に作り直されるので、作り直した Screen は、新しいシーンのスコープから解決できる
+                // シーンが先に再生成されるので、再生成した Screen は、新しいシーンのスコープから解決できる
                 var secondParent = session.Part<BackScope>();
-                Assert.AreNotSame(firstParent, secondParent, "シーンのスコープは作り直されている");
-                Assert.AreSame(secondParent, front.Scope.Parent, "作り直した後も、親子になる");
+                Assert.AreNotSame(firstParent, secondParent, "シーンのスコープは再生成されている");
+                Assert.AreSame(secondParent, front.Scope.Parent, "再生成した後も、親子になる");
                 Assert.AreSame(
                     secondParent.Container.Resolve<SharedService>(),
                     front.Scope.Container.Resolve<Consumer>().Service,
-                    "作り直した Screen が、新しいシーンのスコープから解決できる"
+                    "再生成した Screen が、新しいシーンのスコープから解決できる"
                 );
 
                 release.TrySetResult("end");

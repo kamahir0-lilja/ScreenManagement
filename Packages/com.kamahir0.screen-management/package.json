@@ -3,7 +3,7 @@
   "displayName": "Lilja Screen Management",
   "version": "0.1.0",
   "unity": "7000.0",
-  "description": "State-driven, declarative screen management system for Unity.",
+  "description": "Call a screen, await its result. Screen management for Unity with stacked sessions, layered screens, and unloadable scenes and prefabs.",
   "keywords": [
     "lilja"
   ],

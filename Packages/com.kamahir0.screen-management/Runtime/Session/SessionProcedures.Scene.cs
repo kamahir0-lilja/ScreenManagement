@@ -244,7 +244,7 @@ namespace Lilja.ScreenManagement
 
         #region 背後の Session の状態
 
-        /// <summary> 最前面の Session から下の全部に、BelowMode.Deactivate を効かせ始める </summary>
+        /// <summary> 最前面の Session の背後の全部に、BelowMode.Deactivate を効かせ始める </summary>
         /// <returns> 新しく効かせ始めた Session </returns>
         // 途中の Session にも効かせる。効かせないと、Screen を出さない Session をはさんだときに、
         // 上で呼んだ Screen が閉じるたびに、一番下が見える
@@ -305,7 +305,7 @@ namespace Lilja.ScreenManagement
                 }
             }
 
-            // アンロードと非アクティブは上の Session から、再生成は下の Session から行う。上が、下の物に頼れるようにするため
+            // アンロードと非アクティブは上の Session から、再生成はスタックの下の Session から行う。上の Session が、背後の物に頼れるようにするため
             // 経緯: session-screen-layer / テスト: Sessions_are_unloaded_from_top_and_restored_when_they_return_to_top
             for (var i = stack.Count - 1; i >= 0; i--)
             {

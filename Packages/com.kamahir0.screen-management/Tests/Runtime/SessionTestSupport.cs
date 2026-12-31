@@ -31,22 +31,22 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary> プレハブのキー </summary>
         public string Key => _prefabKey;
 
-        /// <summary> プレハブから生成した物のルート。無ければ null </summary>
+        /// <summary> プレハブのインスタンスのルート。無ければ null </summary>
         public GameObject Root => PrefabInstance;
 
-        /// <summary> 生成した物の中の <see cref="TestView"/>。生成した物が無ければ null </summary>
+        /// <summary> インスタンスの中の <see cref="TestView"/>。インスタンスが無ければ null </summary>
         public TestView View => PrefabInstance != null ? Require<TestView>() : null;
 
-        /// <summary> 生成した物の中の、名前で探した子 </summary>
+        /// <summary> インスタンスの中の、名前で探した子 </summary>
         public GameObject Child(string childName)
         {
             return PrefabInstance.transform.Find(childName).gameObject;
         }
 
-        /// <summary> 生成した物の中の Canvas。並び順どおり </summary>
+        /// <summary> インスタンスの中の Canvas。並び順どおり </summary>
         public Canvas[] Canvases => PrefabInstance.GetComponentsInChildren<Canvas>(true);
 
-        /// <summary> 部品を型で受け取る（テストから呼べるようにしたもの） </summary>
+        /// <summary> コンポーネントを型で受け取る（テストから呼べるようにしたもの） </summary>
         public T Part<T>()
             where T : class
         {
@@ -80,10 +80,10 @@ namespace Lilja.ScreenManagement.Tests
 
         public int DisposeThreadId { get; private set; }
 
-        /// <summary> 破棄する直前のフックの時点で、生成した物がアクティブだったか </summary>
+        /// <summary> 破棄する直前のフックの時点で、インスタンスがアクティブだったか </summary>
         public bool? ActiveAtUnload { get; private set; }
 
-        /// <summary> 生成した直後のフックの時点で、生成した物がいたシーンの名前 </summary>
+        /// <summary> 生成した直後のフックの時点で、インスタンスがいたシーンの名前 </summary>
         public string SceneAtLoaded { get; private set; }
 
         public void Finish(string result)
@@ -219,7 +219,7 @@ namespace Lilja.ScreenManagement.Tests
             return ShowAsync(assignments);
         }
 
-        /// <summary> 演出を渡して出す（テストから呼べるようにしたもの）。演出が null なら、覆わない </summary>
+        /// <summary> 演出を渡して出す（テストから呼べるようにしたもの）。演出が null なら、隠さない </summary>
         public UniTask ShowWith(ITransition transition, params ScreenAssignment[] assignments)
         {
             return ShowAsync(transition, assignments);
@@ -242,7 +242,7 @@ namespace Lilja.ScreenManagement.Tests
             return CloseScreenAsync(layer, dispose);
         }
 
-        /// <summary> シーンの中の部品を、型で受け取る（テストから呼べるようにしたもの） </summary>
+        /// <summary> シーンの中のコンポーネントを、型で受け取る（テストから呼べるようにしたもの） </summary>
         public T Part<T>()
             where T : class
         {
@@ -344,7 +344,7 @@ namespace Lilja.ScreenManagement.Tests
     }
 
     /// <summary>
-    /// 覆う・外すを記録する演出。
+    /// 隠す・見せるを記録する演出。
     /// </summary>
     public sealed class RecordingTransition : ITransition
     {
@@ -354,7 +354,7 @@ namespace Lilja.ScreenManagement.Tests
             _name = name;
         }
 
-        /// <summary> 今、覆っているか </summary>
+        /// <summary> 今、画面を隠しているか </summary>
         public bool IsCovering { get; private set; }
 
         public UniTask OutAsync(CancellationToken cancellationToken)

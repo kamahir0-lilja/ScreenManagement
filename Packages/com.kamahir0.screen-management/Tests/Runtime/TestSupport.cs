@@ -35,7 +35,7 @@ namespace Lilja.ScreenManagement.Tests
     }
 
     /// <summary>
-    /// テストが残したシーンを降ろす。途中で落ちたテストの Session のシーンが、後のテストに残らないようにする。
+    /// テストが残したシーンをアンロードする。途中で落ちたテストの Session のシーンが、後のテストに残らないようにする。
     /// </summary>
     public static class TestLeftovers
     {
@@ -102,7 +102,7 @@ namespace Lilja.ScreenManagement.Tests
 
     /// <summary>
     /// テスト用の雛形（プレハブの代わり）の置き場。
-    /// 雛形は、非アクティブな親の下に置く。雛形そのものは動かず（Awake も走らない）、生成した物はアクティブになる。
+    /// 雛形は、非アクティブな親の下に置く。雛形そのものは動かず（Awake も走らない）、インスタンスはアクティブになる。
     /// </summary>
     public static class TestPrefabs
     {
@@ -130,7 +130,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary>
-        /// 画面全体を覆う当たり判定を持つ雛形。当たる物（子）の名前が name になる。
+        /// 画面全体でレイキャストを受ける雛形。当たる物（子）の名前が name になる。
         /// camera を渡すと、カメラに描く Canvas になる。
         /// </summary>
         public static string Raycast(string name, bool raycastTarget = true, Camera camera = null)
@@ -343,7 +343,7 @@ namespace Lilja.ScreenManagement.Tests
     }
 
     /// <summary>
-    /// 実行時にシーンを作って返す、シーンの読み込み口。本物のシーンなので、降ろすと中の物が破棄される。
+    /// 実行時にシーンを作って返す、シーンの読み込み口。本物のシーンなので、アンロードすると中の物が破棄される。
     /// </summary>
     public sealed class TestSceneLoader : ISceneLoader
     {
@@ -366,8 +366,8 @@ namespace Lilja.ScreenManagement.Tests
         public int UnloadCount { get; private set; }
 
         /// <summary>
-        /// true にすると、降ろすのを待たずに返る（降ろすこと自体は、行う）。
-        /// 降ろし終わるのを待たない読み込み口を使った場合の動作を、確かめるために使う。
+        /// true にすると、アンロードを待たずに返る（アンロード自体は、行う）。
+        /// アンロードの終わりを待たない読み込み口を使った場合の動作を、確かめるために使う。
         /// </summary>
         public bool InstantUnload { get; set; }
 
@@ -407,7 +407,7 @@ namespace Lilja.ScreenManagement.Tests
                 build(scene);
             }
 
-            // 既定の読み込み口と同じく、読み込みは途中で止めず、キャンセルされていたら、読み込んだシーンを降ろしてから投げる
+            // 既定の読み込み口と同じく、読み込みは途中で止めず、キャンセルされていたら、読み込んだシーンをアンロードしてから投げる
             if (cancellationToken.IsCancellationRequested)
             {
                 await SceneManager.UnloadSceneAsync(scene);
@@ -438,7 +438,7 @@ namespace Lilja.ScreenManagement.Tests
     }
 
     /// <summary>
-    /// 覆う演出が、例外を投げる。
+    /// 画面を隠す演出が、例外を投げる。
     /// </summary>
     public sealed class ThrowingTransition : ITransition
     {
@@ -461,21 +461,21 @@ namespace Lilja.ScreenManagement.Tests
     }
 
     /// <summary>
-    /// 最初の「覆いを外す」が、合図まで終わらない演出。外している途中に「覆う」が呼ばれたら、覚えておく。
+    /// 最初の「見せる」が、合図まで終わらない演出。見せている途中に「隠す」が呼ばれたら、覚えておく。
     /// </summary>
     public sealed class SlowInTransition : ITransition
     {
-        /// <summary> 完了すると、最初の「覆いを外す」が終わる </summary>
+        /// <summary> 完了すると、最初の「見せる」が終わる </summary>
         public UniTaskCompletionSource Gate { get; } = new();
 
         public int OutCount { get; private set; }
 
         public int InCount { get; private set; }
 
-        /// <summary> 覆いを外している途中か </summary>
+        /// <summary> 画面を見せる演出の途中か </summary>
         public bool IsUncovering { get; private set; }
 
-        /// <summary> 覆いを外している途中に、覆う演出が呼ばれたか </summary>
+        /// <summary> 画面を見せる演出の途中に、画面を隠す演出が呼ばれたか </summary>
         public bool OutCalledDuringIn { get; private set; }
 
         public UniTask OutAsync(CancellationToken cancellationToken)
@@ -514,7 +514,7 @@ namespace Lilja.ScreenManagement.Tests
             );
         }
 
-        // テストは、コンテキストの状態（積まれている Session、操作の途中か）を外から読みたいので、
+        // テストは、コンテキストの状態（スタックにある Session、操作の途中か）を外から読みたいので、
         // コンテキストを先に作って、そこでルートを呼ぶ。利用者が使う入口（SessionRoot.RunAsync）は、中でコンテキストを作る
 
         /// <summary> 用意したコンテキストで、Session をルートとして呼ぶ </summary>

@@ -103,7 +103,7 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Until(() => session.Running, "中身の開始");
 
                 Assert.AreEqual(2, CountLoadedTestScenes());
-                Assert.IsTrue(session.View != null, "シーンの中の部品を受け取れていない");
+                Assert.IsTrue(session.View != null, "シーンの中のコンポーネントを受け取れていない");
                 Assert.AreNotEqual(
                     preexisting,
                     session.View.gameObject.scene,
@@ -131,7 +131,7 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         /// <summary>
-        /// シーンを用意した直後のフックは、部品の Start より前に呼ばれる。
+        /// シーンを用意した直後のフックは、コンポーネントの Start より前に呼ばれる。
         /// DI のスコープを、このフックの中で組み立てる書き方が、この順に頼っている。
         /// </summary>
         [UnityTest]
@@ -209,7 +209,7 @@ namespace Lilja.ScreenManagement.Tests
                 _result.TrySetResult(result);
             }
 
-            /// <summary> シーンを用意した直後のフックで、部品の Start が走っていたか </summary>
+            /// <summary> シーンを用意した直後のフックで、コンポーネントの Start が走っていたか </summary>
             public bool WasStartedOnLoaded { get; private set; }
 
             protected override void OnSceneLoaded()

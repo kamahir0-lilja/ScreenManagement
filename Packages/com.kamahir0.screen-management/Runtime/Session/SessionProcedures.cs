@@ -67,7 +67,7 @@ namespace Lilja.ScreenManagement
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            // 下の Session が使っている通し番号の、続きから始める
+            // 背後の Session が使っている通し番号の、続きから始める
             // 経緯: layer-serial-order / テスト: Canvas_order_follows_layer_serial_across_sessions
             var below = context.Top;
             var firstSerial = below == null ? 0 : below.FirstSerial + 1 + below.Layers.Count;
@@ -205,7 +205,7 @@ namespace Lilja.ScreenManagement
                 {
                     await TransitionInAsync(context);
                 }
-                // 下の Session も閉じるなら、再開させない。すぐ閉じる Screen に、入場が届く
+                // 背後の Session も閉じるなら、再開させない。すぐ閉じる Screen に、入場が届く
                 // 経緯: session-screen-layer / テスト: Canceling_lower_session_closes_upper_sessions_first
                 else if (!top.IsEnding)
                 {

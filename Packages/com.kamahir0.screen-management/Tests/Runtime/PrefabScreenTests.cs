@@ -463,7 +463,7 @@ namespace Lilja.ScreenManagement.Tests
 
                 await Run(context, async session =>
                 {
-                    // 覆う演出が、例外を投げる
+                    // 画面を隠す演出が、例外を投げる
                     var transition = new ThrowingTransition(
                         new InvalidOperationException("cover failed")
                     );
@@ -499,7 +499,7 @@ namespace Lilja.ScreenManagement.Tests
                 {
                     var layer = session.NewLayer();
                     await layer.ShowAsync(a, "a");
-                    // A に退場を届けた後で、覆う演出が例外を投げる
+                    // A に退場を届けた後で、画面を隠す演出が例外を投げる
                     var transition = new ThrowingTransition(
                         new InvalidOperationException("cover failed")
                     );

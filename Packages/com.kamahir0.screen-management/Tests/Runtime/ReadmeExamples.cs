@@ -4,251 +4,317 @@ using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 
-// README に載せているコード例のうち、Screen と Session の書き方（2章から5章）を置いたもの。コンパイルできることを確かめる。
-// README では別々に載せている MenuSession の2つの例は、1つのクラスにまとめてある。
-// ルートの呼び方（1章）は、最後に置いてある。DI の例は、置いていない。
-// README を直したら、ここも同じに直す。動かすテストではない
+// README に載せているコード例を置いたもの。コンパイルできることを確かめる。動かすテストではない。
+// README を直したら、ここも同じに直す。DI の例は、VContainer が要るので置いていない
 namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 {
-    #region 例が使う、利用者側の型（README には載せていない）
+    #region 起動する
 
-    public sealed class NameInput : MonoBehaviour
+    public sealed class Bootstrap : MonoBehaviour
     {
-        public Button OkButton;
-
-        public string Name { get; private set; }
-
-        public void SetName(string name)
+        // Unity が呼ぶ。解析には、使っていないように見える
+#pragma warning disable IDE0051
+        private async UniTaskVoid Start()
+#pragma warning restore IDE0051
         {
-            Name = name;
-        }
-    }
-
-    public sealed class BattleDirector : MonoBehaviour
-    {
-        // README の例が呼ぶ形に合わせた、中身の無い見本。引数は使わず、実体のデータにも触らない。
-#pragma warning disable CA1822, IDE0060
-        public UniTask<BattleResult> PlayAsync(BattleArgs args, CancellationToken cancellationToken)
-#pragma warning restore CA1822, IDE0060
-        {
-            return UniTask.FromResult(BattleResult.Win);
-        }
-    }
-
-    public readonly struct MenuArgs { }
-
-    public enum MenuResult
-    {
-        Closed,
-        BackToTitle,
-    }
-
-    public enum MenuTopResult
-    {
-        Close,
-        Character,
-        BackToTitle,
-    }
-
-    public readonly struct BattleArgs
-    {
-        public BattleArgs(int stageId)
-        {
-            StageId = stageId;
-        }
-
-        public int StageId { get; }
-    }
-
-    public enum BattleResult
-    {
-        Win,
-        Lose,
-    }
-
-    public sealed class MenuTopScreen : Screen<ValueTuple, MenuTopResult>
-    {
-        public const string Key = "Screens/MenuTop";
-
-        protected override string GetPrefabKey(ValueTuple args) => Key;
-    }
-
-    public sealed class MenuHeaderScreen : Screen<ValueTuple>
-    {
-        public const string Key = "Screens/MenuHeader";
-
-        protected override string GetPrefabKey(ValueTuple args) => Key;
-    }
-
-    public sealed class MenuCharacterScreen : Screen<ValueTuple>
-    {
-        public const string Key = "Screens/MenuCharacter";
-
-        protected override string GetPrefabKey(ValueTuple args) => Key;
-    }
-
-    public sealed class BattleHudScreen : Screen<ValueTuple>
-    {
-        public const string Key = "Screens/BattleHud";
-
-        protected override string GetPrefabKey(ValueTuple args) => Key;
-    }
-
-    #endregion
-
-    #region 2. Screen を書いて、呼ぶ
-
-    public sealed class NameInputScreen : Screen<string, string>
-    {
-        // プレハブのキー。定数にしておくと、先読みするときに、同じ文字列を指せる
-        public const string Key = "Screens/NameInput";
-
-        protected override string GetPrefabKey(string defaultName) => Key;
-
-        protected override UniTask InitializeAsync(
-            string defaultName,
-            CancellationToken cancellationToken
-        )
-        {
-            _name = defaultName;
-            return UniTask.CompletedTask;
-        }
-
-        protected override void OnPrefabInstantiated()
-        {
-            // インスタンスの中のコンポーネントを、型で受け取る。見つからなければ例外になる
-            _input = Require<NameInput>();
-            _input.SetName(_name);
-            _input.OkButton.onClick.AddListener(OnClickOk);
-        }
-
-        protected override void OnPrefabInstanceDestroy()
-        {
-            _input.OkButton.onClick.RemoveListener(OnClickOk);
-            _input = null;
-        }
-
-        private void OnClickOk()
-        {
-            _name = _input.Name;
-            Complete(_name); // 結果を返す。呼んだ側の await が再開する
-        }
-
-        private string _name;
-        private NameInput _input;
-    }
-
-    #endregion
-
-    #region 3. Session を書く／5. 先に読んでおく
-
-    public sealed class MenuSession : Session<MenuArgs, MenuResult>
-    {
-        // シーンのアセットの名前。共通の背景は、このシーンに置いておけばよい
-        protected override string GetSceneName(MenuArgs args) => "Menu";
-
-        // 呼ばれる側が、自分が使うプレハブのキーを並べておく。呼ぶ側は、中身を知らなくてよい
-        public static readonly string[] PreloadKeys =
-        {
-            MenuTopScreen.Key,
-            MenuHeaderScreen.Key,
-            MenuCharacterScreen.Key,
-        };
-
-        protected override async UniTask<MenuResult> RunAsync(
-            MenuArgs args,
-            CancellationToken cancellationToken
-        )
-        {
-            // Layer を足す。足した順が、奥から手前の順になる。シーンに置いた Canvas は、どの Layer よりも奥に描かれる
-            var content = AddLayer();
-            var header = AddLayer();
-
-            // まとめて出す。奥の Layer から生成し、全部がそろってから入場が届く
-            var top = new MenuTopScreen();
-            await ShowAsync(content.With(top), header.With(new MenuHeaderScreen()));
-
-            while (true)
+            while (!destroyCancellationToken.IsCancellationRequested)
             {
-                // Screen の結果を見て、次を決める
-                switch (await top.WaitForResultAsync(cancellationToken))
-                {
-                    case MenuTopResult.Character:
-                        // 中身の Layer だけを入れ替える。ヘッダーは出たまま
-                        await ShowAndWaitAsync(
-                            content,
-                            new MenuCharacterScreen(),
-                            default,
-                            cancellationToken
-                        );
-                        top = new MenuTopScreen();
-                        await ShowAsync(content, top);
-                        break;
-
-                    case MenuTopResult.BackToTitle:
-                        return MenuResult.BackToTitle;
-
-                    default:
-                        return MenuResult.Closed;
-                }
+                // AppSession が終わったら、最初からやり直す
+                await SessionRoot.RunAsync(
+                    new AppSession(),
+                    cancellationToken: destroyCancellationToken
+                );
             }
         }
     }
 
-    public sealed class BattleSession : Session<BattleArgs, BattleResult>
-    {
-        // 引数でシーンを選べる
-        protected override string GetSceneName(BattleArgs args) => $"Battle{args.StageId}";
-
-        // メモリを空けるため、背後の Session をアンロードする。閉じると、背後は再生成される
-        protected override BelowMode BelowMode => BelowMode.Unload;
-
-        protected override async UniTask<BattleResult> RunAsync(
-            BattleArgs args,
-            CancellationToken cancellationToken
-        )
-        {
-            // シーンの中のコンポーネントを、型で受け取る
-            var battle = Require<BattleDirector>();
-            await ShowAsync(AddLayer(), new BattleHudScreen());
-            return await battle.PlayAsync(args, cancellationToken);
-        }
-    }
-
-    /// <summary>
-    /// 呼ぶ側の例（探索の Session）。README の、呼ぶ行と、先読みの行をまとめた。
-    /// </summary>
-    public sealed class ExploreSession : Session<ValueTuple>
+    // アプリ全体の流れ。引数と結果が要らないので、引数の型は ValueTuple にする
+    public sealed class AppSession : Session<ValueTuple>
     {
         protected override async UniTask RunAsync(
             ValueTuple args,
             CancellationToken cancellationToken
         )
         {
-            // メニューを開く前に、メニューが使うプレハブを読んでおく
-            PreloadPrefabs(MenuSession.PreloadKeys);
-
-            // Screen を1つだけ読んでおく
-            var preload = PreloadPrefabs(MenuCharacterScreen.Key);
-
-            var name = await CallAsync(new NameInputScreen(), "ななし", cancellationToken);
-            var menu = await CallAsync(new MenuSession(), default, cancellationToken);
-            var battle = await CallAsync(new BattleSession(), new BattleArgs(3), cancellationToken);
-            preload.Dispose();
-            Debug.Log($"{name} {menu} {battle}");
+            // TitleScreen は、次の節で書く
+            var stageId = await CallAsync(new TitleScreen(), "はじめる", cancellationToken);
+            Debug.Log($"ステージ {stageId} を始める");
         }
     }
 
     #endregion
 
-    #region 4. 背後の Session の扱いを選ぶ
+    #region プレハブだけの画面
 
-    public static class DebugSwitches
+    public sealed class TitleScreen : Screen<string, int>
     {
-        public static bool AlwaysUnloadBelow { get; set; }
+        protected override string GetPrefabKey(string label) => "Screens/Title";
+
+        protected override UniTask InitializeAsync(
+            string label,
+            CancellationToken cancellationToken
+        )
+        {
+            _label = label;
+            return UniTask.CompletedTask;
+        }
+
+        // インスタンスができた直後
+        protected override void OnPrefabInstantiated()
+        {
+            var view = Require<TitleView>();
+            view.Label.text = _label;
+            // 結果を返す。この画面が閉じて、呼んだ側の await が再開する
+            view.StartButton.onClick.AddListener(() => Complete(3));
+        }
+
+        private string _label;
     }
 
-    // 自分のプロジェクトの Session は、これを継承する
+    // TitleView.cs に書く。画面の流れは知らない
+    public sealed class TitleView : MonoBehaviour
+    {
+        public Text Label;
+        public Button StartButton;
+    }
+
+    public sealed class HomeScreen : Screen<ValueTuple>
+    {
+        protected override string GetPrefabKey(ValueTuple args) => "Screens/Home";
+
+        protected override void OnPrefabInstantiated()
+        {
+            var view = Require<HomeView>();
+            view.MenuButton.onClick.AddListener(() => OpenMenuAsync().Forget());
+        }
+
+        private async UniTaskVoid OpenMenuAsync()
+        {
+            await CallAsync(new MenuSession(), default, LifetimeToken);
+        }
+    }
+
+    #endregion
+
+    #region シーンを持つ画面
+
+    public sealed class BattleSession : Session<int, bool>
+    {
+        // Build Profiles のシーンの一覧に登録しておく
+        protected override string GetSceneName(int stageId) => $"Battle{stageId}";
+
+        protected override async UniTask<bool> RunAsync(
+            int stageId,
+            CancellationToken cancellationToken
+        )
+        {
+            await ShowAsync(AddLayer(), new BattleHudScreen(), stageId);
+            // Session の Require は、シーンの中から探す
+            return await Require<BattleDirector>().PlayAsync(cancellationToken);
+        }
+    }
+
+    public sealed class BattleHudScreen : Screen<int>
+    {
+        protected override string GetPrefabKey(int stageId) => "Screens/BattleHud";
+    }
+
+    // シーンに置くコンポーネント
+    public sealed class BattleDirector : MonoBehaviour
+    {
+        // 中身の無い見本なので、実体のデータに触らない
+#pragma warning disable CA1822
+        public async UniTask<bool> PlayAsync(CancellationToken cancellationToken)
+#pragma warning restore CA1822
+        {
+            await UniTask.Delay(3000, cancellationToken: cancellationToken);
+            return true;
+        }
+    }
+
+    public sealed class AppSessionWithBattle : Session<ValueTuple>
+    {
+        protected override async UniTask RunAsync(
+            ValueTuple args,
+            CancellationToken cancellationToken
+        )
+        {
+            var stageId = await CallAsync(new TitleScreen(), "はじめる", cancellationToken);
+            var won = await CallAsync(new BattleSession(), stageId, cancellationToken);
+            Debug.Log(won);
+        }
+    }
+
+    #endregion
+
+    #region Layer を重ねる画面
+
+    public enum MenuChoice
+    {
+        Character,
+        Quit,
+    }
+
+    public sealed class MenuSession : Session<ValueTuple>
+    {
+        protected override async UniTask RunAsync(
+            ValueTuple args,
+            CancellationToken cancellationToken
+        )
+        {
+            // 足した順に、奥から手前へ重なる
+            var content = AddLayer();
+            var header = AddLayer();
+            var popup = AddLayer();
+
+            // 2つの Layer に、まとめて出す
+            var top = new MenuTopScreen();
+            await ShowAsync(content.With(top), header.With(new MenuHeaderScreen(), "メニュー"));
+
+            while (true)
+            {
+                switch (await top.WaitForResultAsync(cancellationToken))
+                {
+                    case MenuChoice.Character:
+                        // content だけを入れ替える。ヘッダーは出たまま
+                        var character = new CharacterScreen();
+                        await ShowAsync(content, character);
+                        await character.WaitForResultAsync(cancellationToken);
+                        break;
+
+                    case MenuChoice.Quit:
+                        // 一番手前に出して答えを待つ。答えが出ると閉じる
+                        var question = "やめますか？";
+                        if (
+                            await ShowAndWaitAsync(
+                                popup,
+                                new ConfirmScreen(),
+                                question,
+                                cancellationToken
+                            )
+                        )
+                        {
+                            return;
+                        }
+                        break;
+                }
+
+                top = new MenuTopScreen();
+                await ShowAsync(content, top);
+            }
+        }
+    }
+
+    #endregion
+
+    #region 残る物と消える物
+
+    public sealed class FieldSession : Session<ValueTuple>
+    {
+        protected override string GetSceneName(ValueTuple args) => "Field";
+
+        // 最初と、再生成のたびに呼ばれる
+        protected override void OnSceneLoaded()
+        {
+            var director = Require<FieldDirector>();
+            director.ShowWinCount(_winCount);
+            // MonoBehaviour は、敵に当たったことを知らせるだけ
+            director.EnemyTouched += stageId => _encounter.TrySetResult(stageId);
+        }
+
+        protected override async UniTask RunAsync(
+            ValueTuple args,
+            CancellationToken cancellationToken
+        )
+        {
+            while (true)
+            {
+                var stageId = await _encounter.Task.AttachExternalCancellation(cancellationToken);
+                _encounter = new UniTaskCompletionSource<int>();
+
+                // この間に Field のシーンがアンロードされても、ここから再開する
+                if (!await CallAsync(new BattleSession(), stageId, cancellationToken))
+                {
+                    return;
+                }
+                _winCount++;
+                Require<FieldDirector>().ShowWinCount(_winCount);
+            }
+        }
+
+        private int _winCount;
+        private UniTaskCompletionSource<int> _encounter = new();
+    }
+
+    #endregion
+
+    #region 背後の Session の扱い、先読み、画面を隠す演出
+
+    public sealed class HeavyMovieSession : Session<ValueTuple>
+    {
+        protected override BelowMode BelowMode => BelowMode.Unload;
+
+        protected override UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
+        {
+            var preload = PreloadPrefabs("Screens/MenuTop", "Screens/MenuHeader");
+            preload.Dispose();
+            return UniTask.CompletedTask;
+        }
+    }
+
+    public sealed class HeavyMovieScreen : Screen<ValueTuple>
+    {
+        protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
+    }
+
+    public sealed class FadeBootstrap : MonoBehaviour
+    {
+        public async UniTask RunAsync(ITransition fade)
+        {
+            var options = new SessionOptions { Transition = fade };
+            await SessionRoot.RunAsync(
+                new AppSession(),
+                options: options,
+                cancellationToken: destroyCancellationToken
+            );
+        }
+    }
+
+    #endregion
+
+    #region 知っておくこと
+
+    public sealed class AppSessionWithToTitle : Session<ValueTuple>
+    {
+        protected override async UniTask RunAsync(
+            ValueTuple args,
+            CancellationToken cancellationToken
+        )
+        {
+            using var toTitle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            try
+            {
+                await CallAsync(new FieldSession(), default, toTitle.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // FieldSession と、その上の Session が全部閉じた
+            }
+        }
+    }
+
+    public abstract class ReasonScreen : Screen<ValueTuple>
+    {
+        protected override UniTask EnterAsync(
+            ScreenEnterContext context,
+            CancellationToken cancellationToken
+        )
+        {
+            Debug.Log(context.Reason == ScreenEnterReason.Resumed && context.IsReloaded);
+            return UniTask.CompletedTask;
+        }
+    }
+
     public abstract class GameSession<TArgs, TResult> : Session<TArgs, TResult>
     {
         protected sealed override BelowMode BelowMode =>
@@ -259,48 +325,47 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     #endregion
 
-    #region 1. ルートを呼ぶ
+    #region 例が使う、利用者側の型（README には載せていない）
 
-    public sealed class MyFade : ITransition
+    public sealed class MenuTopScreen : Screen<ValueTuple, MenuChoice>
     {
-        public UniTask OutAsync(CancellationToken cancellationToken) => UniTask.CompletedTask;
-
-        public UniTask InAsync(CancellationToken cancellationToken) => UniTask.CompletedTask;
+        protected override string GetPrefabKey(ValueTuple args) => "Screens/MenuTop";
     }
 
-    public sealed class AppSession : Session<ValueTuple>
+    public sealed class MenuHeaderScreen : Screen<string>
     {
-        protected override async UniTask RunAsync(
-            ValueTuple args,
-            CancellationToken cancellationToken
-        )
-        {
-            // 呼べるのは、Session と Screen の中からだけ
-            var name = await CallAsync(new NameInputScreen(), "ななし", cancellationToken);
-            Debug.Log(name);
-        }
+        protected override string GetPrefabKey(string title) => "Screens/MenuHeader";
     }
 
-    public static class Bootstrap
+    public sealed class CharacterScreen : Screen<ValueTuple>
     {
-        public static async UniTask RunAsync(CancellationToken token)
-        {
-            var options = new SessionOptions { Transition = new MyFade() };
+        protected override string GetPrefabKey(ValueTuple args) => "Screens/Character";
+    }
 
-            while (!token.IsCancellationRequested)
-            {
-                // アプリ全体を表す Session。例外は、ここまで届く
-                await SessionRoot.RunAsync(new AppSession(), default, options, token);
-                // 終わったら、もう一度呼ぶ（再起動）。呼ぶたびに、まっさらな状態から始まる
-            }
-        }
+    public sealed class ConfirmScreen : Screen<string, bool>
+    {
+        protected override string GetPrefabKey(string question) => "Screens/Confirm";
+    }
 
-        public static async UniTask RunSingleScreenAsync()
-        {
-            // Screen 1つだけのアプリなら、ルートとして呼ぶこともできる
-            var name2 = await SessionRoot.RunAsync(new NameInputScreen(), "ななし");
-            Debug.Log(name2);
-        }
+    public sealed class HomeView : MonoBehaviour
+    {
+        public Button MenuButton;
+    }
+
+    public sealed class FieldDirector : MonoBehaviour
+    {
+        public event Action<int> EnemyTouched;
+
+        public Text WinCount;
+
+        public void ShowWinCount(int count) => WinCount.text = $"{count}";
+
+        public void OnTriggerEnter(Collider other) => EnemyTouched?.Invoke(other.gameObject.layer);
+    }
+
+    public static class DebugSwitches
+    {
+        public static bool AlwaysUnloadBelow { get; set; }
     }
 
     #endregion
