@@ -98,13 +98,13 @@ namespace Lilja.ScreenManagement
         /// <summary> 複数の Layer に、まとめて Screen を出す。全部がそろってから入場が届く </summary>
         /// <param name="assignments"><see cref="SessionLayer.With{TArgs, TResult}"/> で作る</param>
         protected UniTask ShowAsync(params ScreenAssignment[] assignments) =>
-            SessionProcedures.ShowAsync(Core, assignments, null);
+            ScreenProcedures.ShowAsync(Core, assignments, null);
 
         /// <summary> 演出で画面を隠している間に、Screen を出す </summary>
         protected UniTask ShowAsync(
             ITransition transition,
             params ScreenAssignment[] assignments
-        ) => SessionProcedures.ShowAsync(Core, assignments, transition);
+        ) => ScreenProcedures.ShowAsync(Core, assignments, transition);
 
         /// <summary> Layer に Screen を出し、結果を待って閉じる </summary>
         protected async UniTask<TResult> ShowAndWaitAsync<TArgs, TResult>(
@@ -122,7 +122,7 @@ namespace Lilja.ScreenManagement
             }
             finally
             {
-                await SessionProcedures.CloseScreenIfShownAsync(slot, screen.Core);
+                await ScreenProcedures.CloseScreenIfShownAsync(slot, screen.Core);
             }
         }
 
@@ -131,7 +131,7 @@ namespace Lilja.ScreenManagement
         /// <param name="dispose">false なら破棄せずに残し、後でもう一度出せる</param>
         protected async UniTask CloseScreenAsync(SessionLayer layer, bool dispose = true)
         {
-            await SessionProcedures.CloseLayerAsync(Core.RequireOwnLayer(layer), dispose);
+            await ScreenProcedures.CloseLayerAsync(Core.RequireOwnLayer(layer), dispose);
         }
 
         /// <summary> 別の Session を呼び、結果を待つ </summary>

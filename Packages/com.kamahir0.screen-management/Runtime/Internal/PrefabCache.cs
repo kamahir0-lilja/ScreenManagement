@@ -107,7 +107,7 @@ namespace Lilja.ScreenManagement
                 else
                 {
                     // 待っている側がいないので、例外は誰にも届かない
-                    SessionProcedures.Log($"プレハブ '{entry.Key}' の読み込み", exception);
+                    ExceptionGuard.Log($"プレハブ '{entry.Key}' の読み込み", exception);
                     entry.Loaded.TrySetCanceled();
                 }
 
@@ -139,7 +139,7 @@ namespace Lilja.ScreenManagement
             }
             catch (Exception exception)
             {
-                SessionProcedures.Log($"プレハブ '{entry.Key}' の解放", exception);
+                ExceptionGuard.Log($"プレハブ '{entry.Key}' の解放", exception);
             }
         }
 

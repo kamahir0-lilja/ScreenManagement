@@ -122,12 +122,12 @@ namespace Lilja.ScreenManagement
             }
             catch (Exception exception)
             {
-                SessionProcedures.Log($"{Label} の OnPrefabInstanceDestroy", exception);
+                ExceptionGuard.Log($"{Label} の OnPrefabInstanceDestroy", exception);
             }
 
             var lifetime = _instanceLifetime;
             _instanceLifetime = null;
-            SessionProcedures.CancelSafely(lifetime, $"{Label} のインスタンスの寿命の通知");
+            ExceptionGuard.CancelSafely(lifetime, $"{Label} のインスタンスの寿命の通知");
             lifetime.Dispose();
         }
 
@@ -146,12 +146,12 @@ namespace Lilja.ScreenManagement
             }
             catch (Exception exception)
             {
-                SessionProcedures.Log($"{Label} の破棄", exception);
+                ExceptionGuard.Log($"{Label} の破棄", exception);
             }
 
             // 登録された処理が例外を投げても、閉じる手続きを止めない。止めると、Session がスタックに残る
             // 経緯: session-screen-layer / テスト: Exception_in_lifetime_callback_does_not_leave_session_stacked
-            SessionProcedures.CancelSafely(_lifetime, $"{Label} の寿命の通知");
+            ExceptionGuard.CancelSafely(_lifetime, $"{Label} の寿命の通知");
         }
     }
 }

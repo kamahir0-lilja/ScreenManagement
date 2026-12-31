@@ -145,7 +145,7 @@ namespace Lilja.ScreenManagement
         }
 
         public void CancelLifetime() =>
-            SessionProcedures.CancelSafely(_lifetime, "Session の終了の通知");
+            ExceptionGuard.CancelSafely(_lifetime, "Session の終了の通知");
 
         public void SetScene(Scene scene, ISceneLoader loader)
         {
@@ -181,20 +181,49 @@ namespace Lilja.ScreenManagement
             }
             catch (Exception exception)
             {
-                SessionProcedures.Log($"{Owner.Label} の OnSceneUnload", exception);
+                ExceptionGuard.Log($"{Owner.Label} の OnSceneUnload", exception);
             }
 
             var lifetime = _sceneLifetime;
             _sceneLifetime = null;
-            SessionProcedures.CancelSafely(lifetime, $"{Owner.Label} のシーンの寿命の通知");
+            ExceptionGuard.CancelSafely(lifetime, $"{Owner.Label} のシーンの寿命の通知");
             lifetime.Dispose();
+        }
+
+        /// <summary> 走っているかを確かめる。背後にいてもよい </summary>
+        public void RequireRunning(string operation)
+        {
+            if (State == SessionState.Running)
+            {
+                return;
+            }
+
+            var isBefore = State == SessionState.Created || State == SessionState.Opening;
+            throw new ScreenOperationException(
+                isBefore
+                    ? $"まだ呼ばれていない Session では、「{operation}」はできません。RunAsync の中で行ってください。"
+                    : $"閉じた（または閉じている途中の）Session では、「{operation}」はできません。"
+            );
+        }
+
+        /// <summary> 走っていて、最前面にいるかを確かめる </summary>
+        // 経緯: session-screen-layer / テスト: Covered_session_rejects_operations
+        public void RequireOperable(string operation)
+        {
+            RequireRunning(operation);
+            if (!IsTop)
+            {
+                throw new ScreenOperationException(
+                    $"背後の Session では、「{operation}」はできません。上に呼んだ Session が閉じてから行ってください。"
+                );
+            }
         }
 
         public SessionLayer AddLayer()
         {
-            SessionProcedures.RequireOperable(this, "Layer を足す");
+            RequireOperable("Layer を足す");
             // 経緯: layer-serial-order / テスト: Session_can_add_layers_up_to_the_total_limit
-            SessionProcedures.RequireSerial(FirstSerial + 1 + Layers.Count);
+            CanvasOrder.RequireSerial(FirstSerial + 1 + Layers.Count);
 
             var layer = new ScreenLayer(this, Layers.Count);
             Layers.Add(layer);
@@ -271,7 +300,7 @@ namespace Lilja.ScreenManagement
                 }
             }
 
-            SessionProcedures.RequireRunning(this, "先読み");
+            RequireRunning("先読み");
             var preload = new Preload(this, prefabKeys);
             _preloads.Add(preload);
             return preload;
@@ -336,7 +365,7 @@ namespace Lilja.ScreenManagement
                 }
                 catch (Exception exception)
                 {
-                    SessionProcedures.Log($"プレハブ '{key}' の先読み", exception);
+                    ExceptionGuard.Log($"プレハブ '{key}' の先読み", exception);
                 }
             }
         }
