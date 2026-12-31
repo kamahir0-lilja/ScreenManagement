@@ -19,10 +19,7 @@ namespace Lilja.ScreenManagement.Tests
     {
         public string SceneAtAwake { get; private set; }
 
-        // Unity が名前で呼ぶ。コードからは呼ばれないので、使っていないように見える。
-#pragma warning disable IDE0051
         private void Awake()
-#pragma warning restore IDE0051
         {
             SceneAtAwake = gameObject.scene.name;
         }

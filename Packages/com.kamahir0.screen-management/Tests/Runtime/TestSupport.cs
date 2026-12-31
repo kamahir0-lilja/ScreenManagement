@@ -17,11 +17,8 @@ namespace Lilja.ScreenManagement.Tests
     /// </summary>
     public abstract class ScreenManagementTestBase
     {
-        // テストの枠組みが、テストクラスの実体を通して呼ぶ。static にしない。
-#pragma warning disable CA1822
         [UnityTearDown]
         public IEnumerator TearDown()
-#pragma warning restore CA1822
         {
             // 観測されなかった例外の報告が、後続のテストに紛れ込まないよう、ここで吐き出させる
             GC.Collect();

@@ -10,10 +10,7 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary> Start が走ったか </summary>
         public bool IsStarted { get; private set; }
 
-        // Unity が、名前で呼ぶ
-#pragma warning disable IDE0051
         private void Start()
-#pragma warning restore IDE0051
         {
             IsStarted = true;
         }

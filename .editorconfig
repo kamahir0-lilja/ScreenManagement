@@ -1,5 +1,5 @@
 # 書式と、解析の重大度の設定。IDE（Rider、Visual Studio）と、scripts/analyze.sh（npm run verify が呼ぶ）の両方が読む。
-# 経緯は openspec/changes の format-and-analysis-checks（しまった後は changes/archive）にある。
+# 経緯は openspec/changes の format-and-analysis-checks と remove-pragma-warnings（しまった後は changes/archive）にある。
 root = true
 
 # 整形は CSharpier が行う。CSharpier は、ここの幅と字下げを読む。
@@ -48,6 +48,11 @@ dotnet_diagnostic.IDE1006.severity = error
 dotnet_diagnostic.CS1591.severity = none
 # アセンブリに版を付ける。Unity のアセンブリは版を付けない（版はパッケージの定義ファイルに書く）
 dotnet_diagnostic.CA1016.severity = none
+# CancellationTokenSource を持つのに IDisposable でない型（CA1001）。CancellationTokenSource だけを外し、ほかの型は今までどおり調べる。
+# タイマーも連結も使っていない CancellationTokenSource は、破棄しなくても漏れない。
+# 破棄すると、閉じた後に LifetimeToken を読んだところで例外になる。
+# タイマーか連結を使う物をフィールドに持っても、指摘は出なくなる。そのときは、自分で破棄する
+dotnet_code_quality.CA1001.excluded_symbol_names = T:System.Threading.CancellationTokenSource
 
 # 名前の規則: 今のコードの書き方をそのまま決まりにする。
 # 定数のフィールドは、大文字で始める
@@ -91,3 +96,7 @@ dotnet_diagnostic.CA2016.severity = none
 dotnet_diagnostic.CA1861.severity = none
 # System.Exception を直接投げる。テストの補助が、型を問わない失敗を表すのに使う
 dotnet_diagnostic.CA2201.severity = none
+# 使っていない private のメンバー。Unity が名前で呼ぶメソッド（Awake、Start）を、使っていないとみなす
+dotnet_diagnostic.IDE0051.severity = none
+# static にできるメンバー。テストの枠組みが呼ぶメソッドや、中身の無い見本を、static にする意味が無い
+dotnet_diagnostic.CA1822.severity = none

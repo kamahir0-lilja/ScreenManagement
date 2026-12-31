@@ -12,10 +12,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class Bootstrap : MonoBehaviour
     {
-        // Unity が呼ぶ。解析には、使っていないように見える
-#pragma warning disable IDE0051
         private async UniTaskVoid Start()
-#pragma warning restore IDE0051
         {
             while (!destroyCancellationToken.IsCancellationRequested)
             {
@@ -122,10 +119,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
     // シーンに置くコンポーネント
     public sealed class BattleDirector : MonoBehaviour
     {
-        // 中身の無い見本なので、実体のデータに触らない
-#pragma warning disable CA1822
         public async UniTask<bool> PlayAsync(CancellationToken cancellationToken)
-#pragma warning restore CA1822
         {
             await UniTask.Delay(3000, cancellationToken: cancellationToken);
             return true;

@@ -6,11 +6,9 @@ using UnityEngine;
 namespace Lilja.ScreenManagement
 {
     /// <summary> Screen の内部の状態。利用者が継承する <see cref="ScreenBase"/> から分けて持つ </summary>
-    // キャンセルの元は、破棄した後もトークンを読めるように、破棄しないで残す
-#pragma warning disable CA1001
     internal sealed class ScreenCore
-#pragma warning restore CA1001
     {
+        // _lifetime は、Screen を破棄した後もトークンを読めるように、破棄しないで残す
         private readonly CancellationTokenSource _lifetime = new();
         private CancellationTokenSource _instanceLifetime;
         private bool _isPrefabKeyResolved;

@@ -64,11 +64,8 @@ namespace Lilja.ScreenManagement.Tests
 
         #endregion
 
-        // テストの枠組みが、テストクラスの実体を通して呼ぶ。static にしない。
-#pragma warning disable CA1822
         [UnityTearDown]
         public IEnumerator UnloadTestScenes() =>
-#pragma warning restore CA1822
             UniTask.ToCoroutine(async () =>
             {
                 // テストが途中で失敗しても、ロードしたテスト用シーンを次のテストに残さない

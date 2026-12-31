@@ -9,10 +9,7 @@ using UnityEngine.SceneManagement;
 namespace Lilja.ScreenManagement
 {
     /// <summary> Session の内部の状態。利用者が継承する <see cref="SessionBase"/> から分けて持つ </summary>
-    // キャンセルの元は、閉じた後もトークンを読めるように、破棄しないで残す
-#pragma warning disable CA1001
     internal sealed class SessionCore
-#pragma warning restore CA1001
     {
         private readonly List<SessionLayer> _layerValues = new();
         private readonly List<Preload> _preloads = new();
@@ -21,6 +18,7 @@ namespace Lilja.ScreenManagement
         // 破棄を頼んだインスタンス。フレームの終わりまでは、シーンに残っている
         private readonly List<GameObject> _dyingInstances = new();
 
+        // _lifetime は、Session を閉じた後もトークンを読めるように、破棄しないで残す
         private CancellationTokenSource _lifetime;
         private CancellationTokenSource _sceneLifetime;
         private CancellationToken _callerToken;
