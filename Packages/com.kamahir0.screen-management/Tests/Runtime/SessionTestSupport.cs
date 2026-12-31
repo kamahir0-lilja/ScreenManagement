@@ -185,9 +185,32 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary> Layer を足す（テストから呼べるようにしたもの） </summary>
-        public ScreenLayer NewLayer()
+        public SessionLayer NewLayer()
         {
             return AddLayer();
+        }
+
+        /// <summary> 演出を渡して出す（テストから呼べるようにしたもの）。演出が null なら、覆わない </summary>
+        public UniTask ShowWith(ITransition transition, params ScreenAssignment[] assignments)
+        {
+            return ShowAsync(transition, assignments);
+        }
+
+        /// <summary> 出して、結果を待って、閉じる（テストから呼べるようにしたもの） </summary>
+        public UniTask<TResult> ShowAndWait<TArgs, TResult>(
+            SessionLayer layer,
+            Screen<TArgs, TResult> screen,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return ShowAndWaitAsync(layer, screen, args, cancellationToken);
+        }
+
+        /// <summary> Layer の Screen を閉じる（テストから呼べるようにしたもの） </summary>
+        public UniTask Close(SessionLayer layer, bool dispose = true)
+        {
+            return CloseAsync(layer, dispose);
         }
 
         /// <summary> まとめて出す（テストから呼べるようにしたもの） </summary>
@@ -208,6 +231,44 @@ namespace Lilja.ScreenManagement.Tests
         private readonly Func<ScriptSession, string, CancellationToken, UniTask<string>> _run;
         private readonly BelowMode _below;
         private readonly ITransition _transition;
+    }
+
+    /// <summary>
+    /// テストの中で、Session の操作を、Layer を主語にして書くための補助。
+    /// 操作そのものは、Layer の持ち主の <see cref="ScriptSession"/> が、自分のメソッドで行う。
+    /// </summary>
+    public static class SessionLayerTestExtensions
+    {
+        public static UniTask ShowAsync<TArgs, TResult>(
+            this SessionLayer layer,
+            Screen<TArgs, TResult> screen,
+            TArgs args = default,
+            ITransition transition = null,
+            bool disposePrevious = true
+        )
+        {
+            return Owner(layer).ShowWith(transition, layer.With(screen, args, disposePrevious));
+        }
+
+        public static UniTask<TResult> CallAsync<TArgs, TResult>(
+            this SessionLayer layer,
+            Screen<TArgs, TResult> screen,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Owner(layer).ShowAndWait(layer, screen, args, cancellationToken);
+        }
+
+        public static UniTask CloseAsync(this SessionLayer layer, bool dispose = true)
+        {
+            return Owner(layer).Close(layer, dispose);
+        }
+
+        private static ScriptSession Owner(SessionLayer layer)
+        {
+            return (ScriptSession)layer.Session;
+        }
     }
 
     /// <summary>

@@ -46,7 +46,7 @@
     "from": "if (!session.IsTop)",
     "to": "if (false)",
     "test": "Covered_session_rejects_operations",
-    "confirmed": "1cd14b9a4584"
+    "confirmed": "c29cedcec224"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
@@ -109,14 +109,14 @@
     "from": "if (_operation != null)",
     "to": "if (false)",
     "test": "Operation_during_operation_is_rejected",
-    "confirmed": "c12fa8b8e01b"
+    "confirmed": "2fb50ba6fd64"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionContext.cs",
     "from": "if (_operation != null)",
     "to": "if (false)",
     "test": "Operation_from_hook_is_rejected_instead_of_hanging",
-    "confirmed": "d82b50581cf9"
+    "confirmed": "1ac2d0f82872"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
@@ -256,7 +256,7 @@
     "from": "startSerial != 0 && context != null && context.OperationSerial == startSerial;",
     "to": "startSerial != 0;",
     "test": "Wait_started_in_hook_resumes_after_later_operation",
-    "confirmed": "24597038abcf"
+    "confirmed": "16a28a177363"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
@@ -288,10 +288,10 @@
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
-    "from": "if (stoppedEarly != null && !HasVisibleView(session))",
-    "to": "if (false)",
+    "from": "\n                    if (stoppedEarly != null && !HasVisibleView(session))",
+    "to": "\n                    if (false)",
     "test": "Failed_first_show_under_cover_does_not_leave_lower_stopped",
-    "confirmed": "a6fed12bad7e"
+    "confirmed": "a039fadb7e89"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
@@ -323,10 +323,10 @@
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
-    "from": "await CloseScreenAsync(screen.Layer, !kept.Contains(screen));",
-    "to": "await CloseScreenAsync(screen.Layer, true);",
+    "from": "await CloseScreenAsync(screen.Slot, !kept.Contains(screen));",
+    "to": "await CloseScreenAsync(screen.Slot, true);",
     "test": "Kept_screen_survives_view_load_failure_in_batch",
-    "confirmed": "f3c0914fe2a7"
+    "confirmed": "7429d2050364"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",

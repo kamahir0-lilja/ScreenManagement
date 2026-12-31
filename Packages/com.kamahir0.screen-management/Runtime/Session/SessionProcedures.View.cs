@@ -94,7 +94,7 @@ namespace Lilja.ScreenManagement
             try
             {
                 var roots = handle.RootObjects;
-                var session = screen.Layer.Owner;
+                var session = screen.Slot.Owner;
                 var depth = context.Stack.IndexOf(session);
 
                 ApplyCanvasOrder(screen, roots, depth);
@@ -216,7 +216,7 @@ namespace Lilja.ScreenManagement
 
                 // 元の順を保ったまま、この Screen に割り振られた範囲に並べ直す
                 _canvasBuffer.Sort((a, b) => a.sortingOrder.CompareTo(b.sortingOrder));
-                var baseOrder = depth * OrdersPerSession + screen.Layer.Index * OrdersPerLayer;
+                var baseOrder = depth * OrdersPerSession + screen.Slot.Index * OrdersPerLayer;
                 for (var i = 0; i < _canvasBuffer.Count; i++)
                 {
                     var canvas = _canvasBuffer[i];

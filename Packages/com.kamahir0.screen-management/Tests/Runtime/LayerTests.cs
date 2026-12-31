@@ -31,6 +31,185 @@ namespace Lilja.ScreenManagement.Tests
             return session.CallAsync(context, "args");
         }
 
+        [Test]
+        public void Layer_value_exposes_no_operations()
+        {
+            const System.Reflection.BindingFlags all =
+                System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.Static
+                | System.Reflection.BindingFlags.Public
+                | System.Reflection.BindingFlags.NonPublic;
+            var operations = new[] { "ShowAsync", "ShowAndWaitAsync", "CloseAsync", "CallAsync", "AddLayer" };
+
+            // Layer の値には、Screen を動かす口が無い
+            foreach (var method in typeof(SessionLayer).GetMethods(all))
+            {
+                if (method.IsPublic)
+                {
+                    CollectionAssert.DoesNotContain(operations, method.Name, "Layer の値から、Screen を動かせてはいけない");
+                }
+            }
+
+            // Session の、Screen を動かす口は、外から呼べない
+            var found = 0;
+            foreach (var method in typeof(SessionBase).GetMethods(all))
+            {
+                if (Array.IndexOf(operations, method.Name) < 0)
+                {
+                    continue;
+                }
+                found++;
+                Assert.IsTrue(method.IsFamily, $"{method.Name} は、Session の中からだけ呼べるようにする");
+            }
+            Assert.AreEqual(5, found, "出す（2つ）、出して待つ、閉じる、Layer を足す、の5つを見ている");
+        }
+
+        [UnityTest]
+        public IEnumerator Layer_values_are_equal_when_they_point_to_same_layer() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var screen = new ProbeScreen("S", log);
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        var back = session.NewLayer();
+                        var front = session.NewLayer();
+
+                        Assert.AreEqual(0, back.Index);
+                        Assert.AreEqual(1, front.Index);
+                        Assert.AreSame(session, back.Session);
+                        Assert.IsTrue(back == session.Layers[0], "同じ Layer を指す値は、等しい");
+                        Assert.IsTrue(back.Equals((object)session.Layers[0]));
+                        Assert.AreEqual(back.GetHashCode(), session.Layers[0].GetHashCode());
+                        Assert.IsTrue(back != front, "別の Layer を指す値は、等しくない");
+
+                        Assert.IsNull(back.Current);
+                        await back.ShowAsync(screen, "a");
+                        Assert.AreSame(screen, back.Current, "値から、今載っている Screen を読める");
+                        Assert.AreEqual(back, screen.Layer, "Screen からも、載っている Layer を同じ値で読める");
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+
+                Assert.IsNull(screen.Layer, "出ていない間は、Layer は無い");
+            });
+
+        [UnityTest]
+        public IEnumerator Default_layer_value_is_rejected() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var none = default(SessionLayer);
+
+                Assert.IsFalse(none.IsValid);
+                Assert.IsNull(none.Session);
+                Assert.IsNull(none.Current);
+                Assert.Throws<ScreenOperationException>(() => none.With(new ProbeScreen("S", log)));
+
+                Exception onClose = null;
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        Assert.IsTrue(session.NewLayer().IsValid);
+                        onClose = await TestAsync.Settle(session.Close(none), "閉じる");
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+
+                Assert.IsInstanceOf<ScreenOperationException>(onClose, "どの Layer も指していない値は、操作に使えない");
+            });
+
+        [UnityTest]
+        public IEnumerator Layer_of_other_session_is_rejected() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = SessionContext.Create();
+                var kept = new ProbeScreen("Kept", log);
+                var intruder = new ProbeScreen("Intruder", log);
+                Exception onClose = null;
+                Exception onShow = null;
+                Exception onWait = null;
+
+                var task = Run(
+                    context,
+                    async (lower, cancellationToken) =>
+                    {
+                        var lowerLayer = lower.NewLayer();
+                        await lowerLayer.ShowAsync(kept, "a");
+
+                        var upper = new ScriptSession(
+                            async (session, _, _) =>
+                            {
+                                onClose = await TestAsync.Settle(session.Close(lowerLayer), "閉じる");
+                                onShow = await TestAsync.Settle(
+                                    session.ShowAll(lowerLayer.With(intruder, "b")),
+                                    "出す"
+                                );
+                                onWait = await TestAsync.Settle(
+                                    session.ShowAndWait(lowerLayer, intruder, "b"),
+                                    "出して待つ"
+                                );
+                                return "end";
+                            },
+                            BelowMode.KeepActive
+                        );
+                        await upper.CallAsync(lower, "args", cancellationToken);
+
+                        Assert.AreSame(kept, lowerLayer.Current, "持ち主の Screen は、載ったまま");
+                        Assert.IsFalse(kept.IsDisposedProbe);
+                    }
+                );
+                await TestAsync.Result(task, "結果");
+
+                Assert.IsInstanceOf<ScreenOperationException>(onClose);
+                Assert.IsInstanceOf<ScreenOperationException>(onShow);
+                Assert.IsInstanceOf<ScreenOperationException>(onWait);
+                Assert.IsFalse(log.Contains("Intruder:Initialize(b)"), "別の Session の Layer には、何も出ない");
+            });
+
+        /// <summary>
+        /// 結果を持たない Screen。
+        /// </summary>
+        private sealed class NoResultScreen : Screen<string>
+        {
+            public string Args { get; private set; }
+
+            public void Finish()
+            {
+                Complete();
+            }
+
+            protected override UniTask InitializeAsync(string args, CancellationToken cancellationToken)
+            {
+                Args = args;
+                return UniTask.CompletedTask;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Screen_without_result_can_be_completed() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var context = SessionContext.Create();
+                var screen = new NoResultScreen();
+
+                var task = screen.CallAsync(context, "a");
+                await TestAsync.Until(() => screen.Layer != null && !context.IsOperating, "出る");
+                Assert.AreEqual("a", screen.Args);
+
+                screen.Finish();
+                await TestAsync.Result(task, "終わり");
+
+                Assert.AreEqual(0, context.Sessions.Count, "終わりを知らせると、待っている側が再開して、閉じる");
+            });
+
         [UnityTest]
         public IEnumerator Screen_lifecycle_runs_in_order() =>
             UniTask.ToCoroutine(async () =>
@@ -254,7 +433,7 @@ namespace Lilja.ScreenManagement.Tests
                 var context = SessionContext.Create();
                 var screen = new ProbeScreen("S", log);
                 string received = null;
-                ScreenLayer layer = null;
+                SessionLayer layer = default;
 
                 var task = Run(
                     context,
@@ -406,7 +585,7 @@ namespace Lilja.ScreenManagement.Tests
                 var next = new ProbeScreen("Next", log);
                 var release = new UniTaskCompletionSource();
                 ScriptSession lower = null;
-                ScreenLayer nextLayer = null;
+                SessionLayer nextLayer = default;
                 Exception watchFailure = null;
 
                 // 入場のフックの中から、待たずに、別の Screen の結果を見張り始める

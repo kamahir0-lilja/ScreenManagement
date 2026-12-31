@@ -28,17 +28,17 @@ namespace Lilja.ScreenManagement
         private protected ScreenBase() { }
 
         /// <inheritdoc />
-        public ScreenLayer Layer { get; private set; }
+        public SessionLayer? Layer => Slot?.Value;
 
         /// <summary>
         /// 載っている Session。Layer に出ていなければ null。
         /// </summary>
-        public ISession Session => Layer?.Owner;
+        public ISession Session => Slot?.Owner;
 
         /// <summary>
         /// 属しているコンテキスト。Layer に出ていなければ null。
         /// </summary>
-        public SessionContext Context => Layer?.Owner.Context;
+        public SessionContext Context => Slot?.Owner.Context;
 
         /// <inheritdoc />
         public bool IsViewLoaded => ViewState == ScreenViewState.Loaded && _viewHandle != null;
@@ -154,9 +154,12 @@ namespace Lilja.ScreenManagement
 
         internal ITransition GetTransitionWhenCalledAlone() => TransitionWhenCalledAlone;
 
+        /// <summary> 載っている置き場。出ていなければ null </summary>
+        internal ScreenLayer Slot { get; private set; }
+
         internal void AttachTo(ScreenLayer layer)
         {
-            Layer = layer;
+            Slot = layer;
             layer.CurrentScreen = this;
             LastContext = layer.Owner.Context;
         }
@@ -182,11 +185,11 @@ namespace Lilja.ScreenManagement
 
         internal void Detach()
         {
-            if (Layer != null && Layer.CurrentScreen == this)
+            if (Slot != null && Slot.CurrentScreen == this)
             {
-                Layer.CurrentScreen = null;
+                Slot.CurrentScreen = null;
             }
-            Layer = null;
+            Slot = null;
         }
 
         internal IDisposable InvokeOnViewLoading() => OnViewLoading();
@@ -286,7 +289,7 @@ namespace Lilja.ScreenManagement
 
         SessionContext ISessionCallerInternal.CallerContext => Context;
 
-        SessionBase ISessionCallerInternal.CallerSession => Layer?.Owner;
+        SessionBase ISessionCallerInternal.CallerSession => Slot?.Owner;
 
         ScreenBase ISessionCallerInternal.CallerScreen => this;
 
@@ -302,8 +305,8 @@ namespace Lilja.ScreenManagement
     /// Session の Layer に出す画面。本体は pure C# で、ビュー（シーンかプレハブ）より長生きする。
     /// 単独で呼ぶこともできる（<see cref="CallAsync"/>）。
     /// </summary>
-    /// <typeparam name="TArgs">引数の型</typeparam>
-    /// <typeparam name="TResult">結果の型</typeparam>
+    /// <typeparam name="TArgs">引数の型。要らなければ <see cref="ValueTuple"/></typeparam>
+    /// <typeparam name="TResult">結果の型。要らなければ <see cref="Screen{TArgs}"/> を使う</typeparam>
     public abstract class Screen<TArgs, TResult> : ScreenBase
     {
         /// <summary>
@@ -425,5 +428,20 @@ namespace Lilja.ScreenManagement
         }
 
         private UniTaskCompletionSource<TResult> _completion = new();
+    }
+
+    /// <summary>
+    /// 結果を持たない Screen。終わりを知らせるだけのときに使う。
+    /// </summary>
+    /// <typeparam name="TArgs">引数の型。要らなければ <see cref="ValueTuple"/></typeparam>
+    public abstract class Screen<TArgs> : Screen<TArgs, ValueTuple>
+    {
+        /// <summary>
+        /// 終わりを知らせる。待っている側（<see cref="Screen{TArgs, TResult}.WaitForResultAsync"/>）が再開する。
+        /// </summary>
+        protected void Complete()
+        {
+            Complete(default);
+        }
     }
 }

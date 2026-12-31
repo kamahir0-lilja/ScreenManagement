@@ -67,7 +67,7 @@ using Lilja.ScreenManagement;
 | `SessionContext` | Session を積む場所と、共通の設定（既定の演出、アセットの読み込み方） |
 | `Session<TArgs, TResult>` | 呼んで結果を待つ単位。中で Layer を足し、Screen を出し、結果を決める |
 | `Screen<TArgs, TResult>` | Layer に出す画面。単独で呼ぶこともできる |
-| `ScreenLayer` | Session の中の Screen の置き場。1つの Layer に載る Screen は1つ |
+| `SessionLayer` | Session の中の Screen の置き場を指す値。1つの Layer に載る Screen は1つ |
 | `IViewHandle` | ビューの実体。`PrefabViewHandle` と `SceneViewHandle` を同梱 |
 | `ITransition` | 画面を覆う演出（フェードなど） |
 
@@ -161,9 +161,9 @@ public sealed class MenuSession : Session<MenuArgs, MenuResult>
             {
                 case MenuTopResult.Character:
                     // 中身の Layer だけを入れ替える。背景とヘッダーは出たまま
-                    await content.CallAsync(new MenuCharacterScreen(), default, cancellationToken);
+                    await ShowAndWaitAsync(content, new MenuCharacterScreen(), default, cancellationToken);
                     top = new MenuTopScreen();
-                    await content.ShowAsync(top);
+                    await ShowAsync(content.With(top));
                     break;
 
                 case MenuTopResult.BackToTitle:
@@ -182,9 +182,12 @@ var result = await new MenuSession().CallAsync(this, args, cancellationToken);
 ```
 
 - Session の中身は `RunAsync` に書きます。戻り値が、Session の結果になります。
-- `layer.ShowAsync(screen)` は、Layer に Screen を出します。別の Screen が載っていれば、入れ替えます。
-- `layer.CallAsync(screen)` は、出して、結果を待って、閉じて破棄するまでを1つにまとめたものです。
-- 入れ替えで出ていく Screen は、既定では破棄されます。`disposePrevious: false` を渡すと、閉じるだけで残り、後でもう一度出せます。
+- **Screen を動かせるのは、Session の中だけです。** `AddLayer` が返すのは、置き場を指すだけの値（`SessionLayer`）です。外へ渡しても、渡された側は中の Screen を動かせません。
+- `ShowAsync(layer.With(screen))` は、Layer に Screen を出します。別の Screen が載っていれば、入れ替えます。割り当てを複数渡すと、まとめて出します。
+- `ShowAndWaitAsync(layer, screen)` は、出して、結果を待って、閉じて破棄するまでを1つにまとめたものです。
+- `CloseAsync(layer)` は、Layer の Screen を閉じます。
+- 入れ替えで出ていく Screen は、既定では破棄されます。`layer.With(screen, disposePrevious: false)` で出すと、前の Screen は閉じるだけで残り、後でもう一度出せます。
+- 結果の要らない Session と Screen は、`Session<TArgs>`、`Screen<TArgs>` と書けます。引数も要らなければ、`Screen<ValueTuple>` です。
 - Screen を出さず、ほかの Session を順に呼ぶだけの Session も書けます。
 
 ### 4. 下のビューの扱いを選ぶ

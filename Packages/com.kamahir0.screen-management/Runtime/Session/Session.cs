@@ -25,7 +25,7 @@ namespace Lilja.ScreenManagement
     }
 
     /// <summary>
-    /// Session の、引数と結果の型によらない部分。直接は継承せず、<see cref="Session{TArgs, TResult}"/> を継承する。
+    /// Session の、引数と結果の型によらない部分。直接は継承せず、<see cref="Session{TArgs, TResult}"/> か <see cref="Session{TArgs}"/> を継承する。
     /// </summary>
     public abstract class SessionBase : ISession, ISessionCallerInternal
     {
@@ -43,7 +43,7 @@ namespace Lilja.ScreenManagement
         public SessionContext Context { get; private set; }
 
         /// <inheritdoc />
-        public IReadOnlyList<ScreenLayer> Layers => _layers;
+        public IReadOnlyList<SessionLayer> Layers => _layerValues;
 
         /// <inheritdoc />
         public bool IsTop => Context != null && Context.Top == this;
@@ -67,7 +67,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// Layer を足す。足した順が、奥から手前の順になる。
         /// </summary>
-        protected ScreenLayer AddLayer()
+        protected SessionLayer AddLayer()
         {
             SessionProcedures.RequireOperable(this, "Layer を足す");
             if (_layers.Count >= MaxLayerCount)
@@ -77,29 +77,81 @@ namespace Lilja.ScreenManagement
                 );
             }
 
-            var layer = new ScreenLayer(this, _layers.Count);
-            _layers.Add(layer);
-            return layer;
+            var slot = new ScreenLayer(this, _layers.Count);
+            _layers.Add(slot);
+            _layerValues.Add(slot.Value);
+            return slot.Value;
         }
 
         /// <summary>
-        /// 複数の Layer に、まとめて Screen を出す。渡した順に関係なく、奥の Layer から読み込み、全部が揃ってから入場が届く。
+        /// Layer に Screen を出す。すでに別の Screen が載っている Layer に出すと、それを閉じてから出す（入れ替え）。
+        /// 複数の割り当てを渡すと、まとめて出す。渡した順に関係なく、奥の Layer から読み込み、全部が揃ってから入場が届く。
         /// 画面が覆われていれば、出し終えたときに覆いが外れる。
         /// </summary>
-        /// <param name="assignments"><see cref="ScreenLayer.With{TArgs, TResult}"/> で作った割り当て</param>
+        /// <param name="assignments"><see cref="SessionLayer.With{TArgs, TResult}"/> で作った割り当て</param>
         protected UniTask ShowAsync(params ScreenAssignment[] assignments)
         {
             return SessionProcedures.ShowAsync(this, assignments, null);
         }
 
         /// <summary>
-        /// 画面を覆う演出を使って、複数の Layer に、まとめて Screen を出す。
+        /// 画面を覆う演出を使って、Layer に Screen を出す。
         /// </summary>
         /// <param name="transition">出す前に画面を覆う演出</param>
-        /// <param name="assignments"><see cref="ScreenLayer.With{TArgs, TResult}"/> で作った割り当て</param>
+        /// <param name="assignments"><see cref="SessionLayer.With{TArgs, TResult}"/> で作った割り当て</param>
         protected UniTask ShowAsync(ITransition transition, params ScreenAssignment[] assignments)
         {
             return SessionProcedures.ShowAsync(this, assignments, transition);
+        }
+
+        /// <summary>
+        /// Layer に Screen を出し、Screen が結果を返すのを待ち、閉じて破棄してから、結果を返す。
+        /// </summary>
+        /// <param name="layer">出す先の Layer</param>
+        /// <param name="screen">出す Screen</param>
+        /// <param name="args">Screen に渡す引数</param>
+        /// <param name="cancellationToken">待つのをやめるためのトークン</param>
+        protected async UniTask<TResult> ShowAndWaitAsync<TArgs, TResult>(
+            SessionLayer layer,
+            Screen<TArgs, TResult> screen,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        )
+        {
+            var slot = RequireOwnLayer(layer);
+            await ShowAsync(layer.With(screen, args));
+            try
+            {
+                return await screen.WaitForResultAsync(cancellationToken);
+            }
+            finally
+            {
+                await SessionProcedures.CloseScreenIfShownAsync(slot, screen);
+            }
+        }
+
+        /// <summary>
+        /// Layer に載っている Screen を閉じる。載っていなければ何もしない。
+        /// </summary>
+        /// <param name="layer">閉じる Layer</param>
+        /// <param name="dispose">閉じた Screen を破棄するか。false なら、閉じるだけで残し、後でもう一度出せる</param>
+        protected async UniTask CloseAsync(SessionLayer layer, bool dispose = true)
+        {
+            // 渡された Layer が使えないときの例外も、ほかの操作と同じく、待ったときに届くようにする
+            await SessionProcedures.CloseLayerAsync(RequireOwnLayer(layer), dispose);
+        }
+
+        // 自分が足した Layer だけを動かせる。ここで拒まなくても、持ち主の Session は先頭にいないので、後の検査で拒まれる。
+        // ここで拒むのは、理由（別の Session の Layer だから）を、そのまま伝えるため
+        private ScreenLayer RequireOwnLayer(SessionLayer layer)
+        {
+            var slot = layer.Slot;
+            if (slot.Owner != this)
+            {
+                throw new ScreenOperationException("別の Session の Layer は、動かせません。");
+            }
+
+            return slot;
         }
 
         internal SessionState State { get; set; }
@@ -186,6 +238,7 @@ namespace Lilja.ScreenManagement
         #endregion
 
         private readonly List<ScreenLayer> _layers = new();
+        private readonly List<SessionLayer> _layerValues = new();
         private CancellationTokenSource _lifetime;
         private CancellationTokenRegistration _callerRegistration;
         private CancellationTokenRegistration _lowerRegistration;
@@ -194,21 +247,15 @@ namespace Lilja.ScreenManagement
     }
 
     /// <summary>
-    /// 呼んで結果を待つ単位。引数と結果を持つ。
-    /// 中で Layer を足して Screen を出し、Screen の結果を見て次を決め、結果を返す。
-    /// 呼ぶと、下にある Session は覆われる。
+    /// 引数を受け取って、結果を返す Session の、呼ぶ口。直接は継承せず、
+    /// <see cref="Session{TArgs, TResult}"/> か <see cref="Session{TArgs}"/> を継承する。
     /// </summary>
     /// <typeparam name="TArgs">引数の型</typeparam>
     /// <typeparam name="TResult">結果の型</typeparam>
-    public abstract class Session<TArgs, TResult> : SessionBase
+    public abstract class SessionBase<TArgs, TResult> : SessionBase
     {
-        /// <summary>
-        /// Session の中身。戻り値が、この Session の結果になる。
-        /// 待つ処理には、渡されたトークンを渡す。Session が閉じられると、キャンセルされる。
-        /// </summary>
-        /// <param name="args">呼ぶときに渡された引数</param>
-        /// <param name="cancellationToken">この Session が閉じ始めるとキャンセルされるトークン</param>
-        protected abstract UniTask<TResult> RunAsync(TArgs args, CancellationToken cancellationToken);
+        // 外のアセンブリから、この型を直接継承させない
+        private protected SessionBase() { }
 
         /// <summary>
         /// この Session を呼び、結果を待つ。同じ実体を2回呼ぶことはできない。
@@ -225,9 +272,69 @@ namespace Lilja.ScreenManagement
             return SessionProcedures.CallAsync(this, caller, args, cancellationToken);
         }
 
-        internal UniTask<TResult> InvokeRunAsync(TArgs args, CancellationToken cancellationToken)
+        internal abstract UniTask<TResult> InvokeRunAsync(TArgs args, CancellationToken cancellationToken);
+    }
+
+    /// <summary>
+    /// 呼んで結果を待つ単位。中身（どの Layer に、どの Screen を、いつ出すか。何を結果にするか）を <see cref="RunAsync"/> に書く。
+    /// </summary>
+    /// <typeparam name="TArgs">引数の型。要らなければ <see cref="ValueTuple"/></typeparam>
+    /// <typeparam name="TResult">結果の型。要らなければ <see cref="Session{TArgs}"/> を使う</typeparam>
+    public abstract class Session<TArgs, TResult> : SessionBase<TArgs, TResult>
+    {
+        /// <summary>
+        /// Session の中身。戻り値が、この Session の結果になる。
+        /// 待つ処理には、渡されたトークンを渡す。Session が閉じられると、キャンセルされる。
+        /// </summary>
+        /// <param name="args">呼ぶときに渡された引数</param>
+        /// <param name="cancellationToken">この Session が閉じ始めるとキャンセルされるトークン</param>
+        protected abstract UniTask<TResult> RunAsync(TArgs args, CancellationToken cancellationToken);
+
+        internal sealed override UniTask<TResult> InvokeRunAsync(
+            TArgs args,
+            CancellationToken cancellationToken
+        )
         {
             return RunAsync(args, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// 結果を返さない Session。<see cref="RunAsync"/> が終わると、閉じる。
+    /// </summary>
+    /// <typeparam name="TArgs">引数の型。要らなければ <see cref="ValueTuple"/></typeparam>
+    public abstract class Session<TArgs> : SessionBase<TArgs, ValueTuple>
+    {
+        /// <summary>
+        /// Session の中身。終わると、この Session が閉じる。
+        /// 待つ処理には、渡されたトークンを渡す。Session が閉じられると、キャンセルされる。
+        /// </summary>
+        /// <param name="args">呼ぶときに渡された引数</param>
+        /// <param name="cancellationToken">この Session が閉じ始めるとキャンセルされるトークン</param>
+        protected abstract UniTask RunAsync(TArgs args, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// この Session を呼び、閉じるのを待つ。同じ実体を2回呼ぶことはできない。
+        /// </summary>
+        /// <param name="caller">呼ぶ側。コンテキスト、Session、Screen のどれか。Session と Screen の中からは <c>this</c> を渡す</param>
+        /// <param name="args">引数</param>
+        /// <param name="cancellationToken">キャンセルすると、この Session と、その上に呼ばれた Session が閉じる</param>
+        public new UniTask CallAsync(
+            ISessionCaller caller,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return base.CallAsync(caller, args, cancellationToken).AsUniTask();
+        }
+
+        internal sealed override async UniTask<ValueTuple> InvokeRunAsync(
+            TArgs args,
+            CancellationToken cancellationToken
+        )
+        {
+            await RunAsync(args, cancellationToken);
+            return default;
         }
     }
 
@@ -251,7 +358,7 @@ namespace Lilja.ScreenManagement
         )
         {
             // 閉じるのは、Session を閉じる手続きに任せる。退場してから覆う、の順にするため
-            await AddLayer().ShowAsync(_screen, args);
+            await ShowAsync(AddLayer().With(_screen, args));
             return await _screen.WaitForResultAsync(cancellationToken);
         }
 

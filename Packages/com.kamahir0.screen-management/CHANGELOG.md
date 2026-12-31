@@ -12,7 +12,9 @@
 - **呼んで待つ画面、グループ、フローを、Session にまとめました。**
   - `Session<TArgs, TResult>` は、呼んで結果を待つ単位です。中身を `RunAsync` に書き、その戻り値が結果になります。
   - `Screen<TArgs, TResult>` は、Session の Layer に出す画面です。単独で呼ぶこともできます。
-  - `ScreenLayer` は、Session の中の Screen の置き場です。Session が自由に足します。共通の背景やヘッダーは、別の Layer に出します。
+  - `SessionLayer` は、Session の中の Screen の置き場を指す値です。Session が自由に足します。共通の背景やヘッダーは、別の Layer に出します。
+  - Screen を出す、閉じる、出して待つ、の操作は、Session のメソッド（`ShowAsync`、`CloseAsync`、`ShowAndWaitAsync`）です。Session の中からだけ呼べます。
+  - 結果の要らない Session と Screen は、`Session<TArgs>`、`Screen<TArgs>` と書けます。
   - `AwaitableGameScreen`、`GameScreen`、`GameScreenGroup`、`GameFlow`、`GameScreenContext` は無くなりました。
 - **誰が呼んだかを、呼ぶときに渡します。** `CallAsync` の最初の引数に、コンテキスト、Session、Screen のどれかを渡します。Session と Screen の中からは `this` を渡します。
 - **下のビューの扱いは、呼ばれる側が選びます。** 止める（既定）、降ろす、そのまま、の3つです。以前は、ビューの種類（シーンは降ろす、プレハブは残す）で決まっていました。ビューハンドルの `unloadsAncestors` は無くなりました。

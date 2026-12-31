@@ -22,7 +22,7 @@ namespace Lilja.ScreenManagement.Tests
         private static ScriptSession OpenLower(
             ProbeScreen screen,
             UniTaskCompletionSource<string> release,
-            Action<ScreenLayer> onLayer = null
+            Action<SessionLayer> onLayer = null
         )
         {
             return new ScriptSession(
@@ -51,6 +51,37 @@ namespace Lilja.ScreenManagement.Tests
             EventSystem.current.RaycastAll(pointer, hits);
             return hits.ConvertAll(hit => hit.gameObject.name);
         }
+
+        /// <summary>
+        /// 結果を返さない Session。
+        /// </summary>
+        private sealed class NoResultSession : Session<string>
+        {
+            public string Args { get; private set; }
+
+            public bool Finished { get; private set; }
+
+            protected override async UniTask RunAsync(string args, CancellationToken cancellationToken)
+            {
+                Args = args;
+                await UniTask.Yield(cancellationToken);
+                Finished = true;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Session_without_result_can_be_called() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var context = SessionContext.Create();
+                var session = new NoResultSession();
+
+                await TestAsync.Done(session.CallAsync(context, "x"), "終わり");
+
+                Assert.AreEqual("x", session.Args, "引数が届く");
+                Assert.IsTrue(session.Finished, "中身が終わるまで待つ");
+                Assert.AreEqual(0, context.Sessions.Count, "中身が終わると、閉じる");
+            });
 
         [UnityTest]
         public IEnumerator Call_returns_result_of_session() =>
@@ -412,7 +443,7 @@ namespace Lilja.ScreenManagement.Tests
                 var context = SessionContext.Create();
                 var a = new ProbeScreen("A", log);
                 var release = new UniTaskCompletionSource<string>();
-                ScreenLayer layer = null;
+                SessionLayer layer = default;
                 var lower = OpenLower(a, release, l => layer = l);
                 var lowerTask = lower.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
@@ -1297,8 +1328,8 @@ namespace Lilja.ScreenManagement.Tests
                 var gate = new UniTaskCompletionSource();
                 var slow = new ProbeScreen("S", log) { EnterGate = gate };
                 var release = new UniTaskCompletionSource<string>();
-                ScreenLayer first = null;
-                ScreenLayer second = null;
+                SessionLayer first = default;
+                SessionLayer second = default;
                 var session = new ScriptSession(
                     async (s, _, cancellationToken) =>
                     {
@@ -1337,7 +1368,7 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = SessionContext.Create();
-                ScreenLayer other = null;
+                SessionLayer other = default;
                 var screen = new ProbeScreen("H", log);
                 // 入場のフックの中から、別の Screen を出そうとする
                 screen.OnEnter = () => other.ShowAsync(new ProbeScreen("I", log), "i");

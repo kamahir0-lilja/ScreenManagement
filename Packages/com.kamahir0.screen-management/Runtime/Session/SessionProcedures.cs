@@ -17,7 +17,7 @@ namespace Lilja.ScreenManagement
         #region Session を呼ぶ・閉じる
 
         public static async UniTask<TResult> CallAsync<TArgs, TResult>(
-            Session<TArgs, TResult> session,
+            SessionBase<TArgs, TResult> session,
             ISessionCaller caller,
             TArgs args,
             CancellationToken cancellationToken
@@ -374,10 +374,10 @@ namespace Lilja.ScreenManagement
                     for (var i = opened.Count - 1; i >= 0; i--)
                     {
                         var screen = opened[i];
-                        if (screen.Layer != null)
+                        if (screen.Slot != null)
                         {
                             // 経緯: session-screen-layer / テスト: Kept_screen_survives_view_load_failure_in_batch
-                            await CloseScreenAsync(screen.Layer, !kept.Contains(screen));
+                            await CloseScreenAsync(screen.Slot, !kept.Contains(screen));
                         }
                     }
                     await DiscardUnshownAsync(session, ordered, kept);
@@ -485,7 +485,7 @@ namespace Lilja.ScreenManagement
             foreach (var assignment in ordered)
             {
                 var screen = assignment.Screen;
-                if (screen.Layer != null || screen.IsDisposed)
+                if (screen.Slot != null || screen.IsDisposed)
                 {
                     continue;
                 }
@@ -517,7 +517,7 @@ namespace Lilja.ScreenManagement
                 if (layer == null || screen == null)
                 {
                     throw new ArgumentException(
-                        "[Lilja.ScreenManagement] 割り当てが空です。ScreenLayer.With で作ってください。"
+                        "[Lilja.ScreenManagement] 割り当てが空です。SessionLayer.With で作ってください。"
                     );
                 }
                 if (layer.Owner != session)
@@ -530,7 +530,7 @@ namespace Lilja.ScreenManagement
                         $"破棄済みの Screen（{screen.GetType().Name}）は、出せません。"
                     );
                 }
-                if (screen.Layer != null && screen.Layer != layer)
+                if (screen.Slot != null && screen.Slot != layer)
                 {
                     throw new ScreenOperationException(
                         $"{screen.GetType().Name} は、すでに別の Layer に出ています。先に閉じてください。"

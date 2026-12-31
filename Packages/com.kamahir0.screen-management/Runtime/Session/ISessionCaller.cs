@@ -29,7 +29,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// この Session が足した Layer。奥から手前の順。
         /// </summary>
-        System.Collections.Generic.IReadOnlyList<ScreenLayer> Layers { get; }
+        System.Collections.Generic.IReadOnlyList<SessionLayer> Layers { get; }
 
         /// <summary>
         /// 先頭の Session（覆われていない Session）かどうか。
@@ -45,7 +45,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// 載っている Layer。出ていなければ null。
         /// </summary>
-        ScreenLayer Layer { get; }
+        SessionLayer? Layer { get; }
 
         /// <summary>
         /// ビューが読み込まれているかどうか。降ろされている間は false。
