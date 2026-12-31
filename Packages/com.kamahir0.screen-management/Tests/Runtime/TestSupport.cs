@@ -283,7 +283,7 @@ namespace Lilja.ScreenManagement.Tests
 
         #region IPrefabProvider
 
-public async UniTask<PrefabLoad> LoadAsync(string key, CancellationToken cancellationToken)
+        public async UniTask<PrefabLoad> LoadAsync(string key, CancellationToken cancellationToken)
         {
             LoadCount++;
             _loadCounts[key] = LoadCountOf(key) + 1;

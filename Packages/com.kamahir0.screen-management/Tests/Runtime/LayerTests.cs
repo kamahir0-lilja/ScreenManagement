@@ -452,10 +452,10 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 Exception caught = null;
+                var stacked = -1;
 
-                var task = Run(
-                    context,
-                    async (session, cancellationToken) =>
+                var outer = new ScriptSession(
+                    async (session, _, cancellationToken) =>
                     {
                         for (var i = 0; i < 326; i++)
                         {
@@ -466,12 +466,18 @@ namespace Lilja.ScreenManagement.Tests
                         // 上の Session は、Layer を足さない（足す所の検査ではなく、呼ぶ所の検査で止まることを見る）
                         var upper = new ScriptSession((_, _, _) => UniTask.FromResult("end"));
                         caught = await TestAsync.Settle(upper.CallAsync(session, "u", cancellationToken), "上の呼び出し");
-                    }
+                        stacked = context.Sessions.Count;
+                        // 断るのは、下を止めたり、覆ったりする前。下の Session には、何も届いていない
+                        Assert.IsFalse(log.Contains("Outer:Covered"));
+                        return "end";
+                    },
+                    log: log,
+                    name: "Outer"
                 );
 
-                await TestAsync.Result(task, "結果");
+                await TestAsync.Result(outer.CallAsync(context, "args"), "結果");
                 Assert.IsInstanceOf<ScreenOperationException>(caught);
-                Assert.AreEqual(0, context.Sessions.Count);
+                Assert.AreEqual(1, stacked, "呼んだ Session は、積まれていない");
             });
 
         [UnityTest]

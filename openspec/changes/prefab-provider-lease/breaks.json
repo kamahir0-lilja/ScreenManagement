@@ -18,7 +18,7 @@
     "from": "                // 経緯: prefab-provider-lease / テスト: Canceled_load_does_not_leave_a_handle\n                ReleaseHandle(handle);\n                throw;",
     "to": "                // 経緯: prefab-provider-lease / テスト: Canceled_load_does_not_leave_a_handle\n                throw;",
     "test": "Canceled_load_does_not_leave_a_handle",
-    "confirmed": "534fd9a61374"
+    "confirmed": "a349204f4005"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Loading/IPrefabProvider.cs",

@@ -8,10 +8,10 @@
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
-    "from": "session.LayerBase = lower == null ? 0 : lower.LayerBase + 1 + lower.LayerList.Count;",
-    "to": "session.LayerBase = lower == null ? 0 : lower.LayerBase + 1;",
+    "from": "var layerBase = below == null ? 0 : below.LayerBase + 1 + below.LayerList.Count;",
+    "to": "var layerBase = below == null ? 0 : below.LayerBase + 1;",
     "test": "Canvas_order_follows_layer_serial_across_sessions",
-    "confirmed": "686381ebd34b"
+    "confirmed": "9c1181b1a0dd"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
@@ -21,11 +21,11 @@
     "confirmed": "f60a9d68350c"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
-    "from": "if (session.LayerBase > MaxLayerSerial)",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "if (layerBase > MaxLayerSerial)",
     "to": "if (false)",
     "test": "Session_cannot_be_called_when_no_layer_serial_is_left",
-    "confirmed": "8f22f7ff51d2"
+    "confirmed": "ca0204d293fa"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",

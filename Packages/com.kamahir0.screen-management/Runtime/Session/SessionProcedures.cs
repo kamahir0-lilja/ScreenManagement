@@ -49,9 +49,25 @@ namespace Lilja.ScreenManagement
             RequireCallable(context, callerInternal);
             cancellationToken.ThrowIfCancellationRequested();
 
+            // Layer の通し番号の、この Session の最初の番号。下の Session が使っている番号の続きから始める。
+            // 覆われている Session は Layer を足せないので、上の Session が開いている間、下の番号は増えない
+            // 経緯: layer-serial-order / テスト: Canvas_order_follows_layer_serial_across_sessions
+            var below = context.Top;
+            var layerBase = below == null ? 0 : below.LayerBase + 1 + below.LayerList.Count;
+
+            // Session のシーンにも、通し番号が1つ要る。使い切っていたら、呼べない。下を止めたり、覆ったりする前に、断る
+            // 経緯: layer-serial-order / テスト: Session_cannot_be_called_when_no_layer_serial_is_left
+            if (layerBase > MaxLayerSerial)
+            {
+                throw new ScreenOperationException(
+                    $"Layer の通し番号を使い切りました。積まれている Session のシーンと Layer は、合わせて {MaxLayerSerial + 1} までです。"
+                );
+            }
+
             using (context.BeginOperation("Session を呼ぶ"))
             {
                 var lower = context.Top;
+                session.LayerBase = layerBase;
                 session.Attach(
                     context,
                     cancellationToken,
@@ -67,10 +83,6 @@ namespace Lilja.ScreenManagement
                     }
                     await CoverAsync(context, session.GetTransition() ?? context.Transition);
                     context.Stack.Add(session);
-                    // Layer の通し番号の、この Session の最初の番号。下の Session が使っている番号の続きから始める。
-                    // 覆われている Session は Layer を足せないので、上の Session が開いている間、下の番号は増えない
-                    // 経緯: layer-serial-order / テスト: Canvas_order_follows_layer_serial_across_sessions
-                    session.LayerBase = lower == null ? 0 : lower.LayerBase + 1 + lower.LayerList.Count;
                     await ReconcileAsync(context);
                     // Session のシーンを用意する。Screen のプレハブから生成した物の置き場になる
                     await OpenFirstSceneAsync(context, session);

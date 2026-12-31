@@ -81,15 +81,6 @@ namespace Lilja.ScreenManagement
             CancellationToken cancellationToken
         )
         {
-            // Session のシーンにも、通し番号が1つ要る。使い切っていたら、呼べない
-            // 経緯: layer-serial-order / テスト: Session_cannot_be_called_when_no_layer_serial_is_left
-            if (session.LayerBase > MaxLayerSerial)
-            {
-                throw new ScreenOperationException(
-                    $"Layer の通し番号を使い切りました。積まれている Session のシーンと Layer は、合わせて {MaxLayerSerial + 1} までです。"
-                );
-            }
-
             var loading = session.InvokeOnSceneLoading();
             try
             {

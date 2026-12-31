@@ -388,7 +388,7 @@ protected override IDisposable OnPrefabLoading() => LifetimeScope.EnqueueParent(
 - **一緒に見える入れ子は1段です。** Session と、その Layer に出した Screen までです。それより深い階層は、Session が Session を呼ぶ形（上が覆う）で作ります。
 - **途中から再開する仕組みはありません。** 待っている処理の続きは、メモリの上にしかありません。
 - **描画の順は、Layer の通し番号で決まります。** Session のシーンと、足した Layer に、下の Session から順に通し番号が付きます。Session のシーンが、その Session の最初の番号で、一番奥です。上に呼んだ Session は、下の続きの番号から始まります。Canvas の `sortingOrder` は「通し番号 × 100 + その中での順」になります。`SessionLayer.Index` は、Session の中の番号のままです。
-- **積まれている Session のシーンと Layer は、合わせて327まで、1つのシーンと1つの Screen のプレハブに置ける Canvas は、それぞれ100までです。** `sortingOrder` の数値の上限のためです。Session ごとの Layer の数と、重ねる Session の数には、これとは別の上限はありません。
+- **積まれている Session のシーンと Layer は、合わせて327まで、1つのシーンと1つの Screen のプレハブに置ける Canvas は、それぞれ100までです。** `sortingOrder` の数値の上限のためです。Session ごとの Layer の数と、重ねる Session の数には、これとは別の上限はありません。Screen を単独で呼ぶと、番号を2つ使います（シーンと、Screen を載せる Layer）。
 - **アクティブなシーンは、一番上の、アセットのシーンを持つ Session のシーンになります。** 照明の設定は、アクティブなシーンに従います。下を見せたまま、UI だけのシーンを持つ Session を重ねると、見えている下のシーンの照明が、上のシーンの設定に変わります。その場合は、上の Session にシーンを宣言せず、プレハブの Screen だけにしてください。アセットのシーンを持つ Session が、そのコンテキストから無くなると、呼ぶ前にアクティブだったシーンに戻します。Session が開いている間に、アクティブなシーンを自分で変えても、基盤が上書きします。コンテキストを2つ以上使い、どちらにもアセットのシーンを持つ Session があるときに、どれがアクティブになるかは、決めていません。
 - **描画の順を付けるのは Canvas だけです。** 3D の物やカメラの前後は、利用する側で決めます。順を付けるのは、読み込んだ時点にあった Canvas だけです。
 - **入力を遮るのは、Session のシーンの中にある当たり判定の部品（`BaseRaycaster` を継承した物）と、uGUI の選択だけです。** それ以外の入力（キーやパッドを直接読む処理、`OnMouseDown`、UI Toolkit など）は、`ExitAsync(Paused)` や `OnCoveredAsync` で止めてください。

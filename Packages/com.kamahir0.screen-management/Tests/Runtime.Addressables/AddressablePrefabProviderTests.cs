@@ -31,17 +31,19 @@ namespace Lilja.ScreenManagement.Tests
 
         #region IPrebuildSetup / IPostBuildCleanup
 
-        public void Setup()
+public void Setup()
         {
 #if UNITY_EDITOR
-            // 設定が無ければ作る。作った場合は、後で消す（フォルダの有無で見分ける）
+            // 元から Addressables の設定があるプロジェクトには、触らない（設定や、読み込み方の選択を、変えてしまうため）。
+            // その場合は、準備をせず、テストは飛ばす
+            if (AddressableAssetSettingsDefaultObject.SettingsExists || AssetDatabase.IsValidFolder(SettingsFolder))
+            {
+                return;
+            }
+
             if (!AssetDatabase.IsValidFolder(Folder))
             {
                 AssetDatabase.CreateFolder("Assets", "LiljaScreenManagementAddressablesTest");
-            }
-            if (!AssetDatabase.IsValidFolder(SettingsFolder))
-            {
-                System.IO.File.WriteAllText($"{Folder}/CreatedSettings.txt", "テストが Addressables の設定を作った印");
             }
 
             var root = new GameObject("AddressableProbe", typeof(RectTransform));
@@ -64,21 +66,15 @@ namespace Lilja.ScreenManagement.Tests
         public void Cleanup()
         {
 #if UNITY_EDITOR
-            var createdSettings = System.IO.File.Exists($"{Folder}/CreatedSettings.txt");
-            var settings = AddressableAssetSettingsDefaultObject.GetSettings(false);
-            if (settings != null)
+            // 準備で作ったフォルダがあるときだけ、片付ける。作った設定は、プロジェクトの設定（EditorBuildSettings）にも登録されるので、両方消す
+            if (!AssetDatabase.IsValidFolder(Folder))
             {
-                settings.RemoveAssetEntry(AssetDatabase.AssetPathToGUID($"{Folder}/Probe.prefab"));
+                return;
             }
 
+            EditorBuildSettings.RemoveConfigObject(AddressableAssetSettingsDefaultObject.kDefaultConfigObjectName);
+            AssetDatabase.DeleteAsset(SettingsFolder);
             AssetDatabase.DeleteAsset(Folder);
-            if (createdSettings)
-            {
-                // 作った設定は、プロジェクトの設定（EditorBuildSettings）にも登録される。両方消す
-                EditorBuildSettings.RemoveConfigObject(AddressableAssetSettingsDefaultObject.kDefaultConfigObjectName);
-                AssetDatabase.DeleteAsset(SettingsFolder);
-            }
-
             AssetDatabase.SaveAssets();
 #endif
         }
@@ -90,6 +86,8 @@ namespace Lilja.ScreenManagement.Tests
         /// </summary>
         private static async UniTask<AsyncOperationHandle<GameObject>> Probe()
         {
+            await Ready();
+
             // 先に、Addressables の初期化を済ませる。初期化の前に読み込むと、初期化を待つ別の処理に包まれたハンドルが返り、
             // その参照の数は、アセットを握っている数にならない
             var initialize = Addressables.InitializeAsync(false);
@@ -100,6 +98,21 @@ namespace Lilja.ScreenManagement.Tests
             await handle.ToUniTask();
             Assert.AreEqual(AsyncOperationStatus.Succeeded, handle.Status, "テスト用のアセットを読み込めること");
             return handle;
+        }
+
+        /// <summary>
+        /// テスト用のアセットが登録されていなければ、テストを飛ばす。元から Addressables の設定があるプロジェクトでは、準備をしていない。
+        /// </summary>
+        private static async UniTask Ready()
+        {
+            var locations = Addressables.LoadResourceLocationsAsync(Key, typeof(GameObject));
+            await locations.ToUniTask();
+            var found = locations.Status == AsyncOperationStatus.Succeeded && locations.Result.Count > 0;
+            Addressables.Release(locations);
+            if (!found)
+            {
+                Assert.Ignore("プロジェクトに、元から Addressables の設定がある。設定を変えないために、このテストは動かさない。");
+            }
         }
 
         /// <summary>
@@ -169,6 +182,7 @@ namespace Lilja.ScreenManagement.Tests
         public IEnumerator Canceled_load_does_not_leave_a_handle() =>
             UniTask.ToCoroutine(async () =>
             {
+                await Ready();
                 var provider = new AddressablePrefabProvider();
                 using var cancellation = new CancellationTokenSource();
 
@@ -195,6 +209,7 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 // Addressables が、見つからないキーをエラーとしてログに出す
+                await Ready();
                 LogAssert.ignoreFailingMessages = true;
                 try
                 {
