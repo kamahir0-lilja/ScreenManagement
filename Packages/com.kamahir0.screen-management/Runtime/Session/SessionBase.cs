@@ -11,7 +11,10 @@ namespace Lilja.ScreenManagement
     /// <summary>
     /// Session の、引数と結果の型によらない部分。直接は継承せず、<see cref="Session{TArgs, TResult}"/> か <see cref="Session{TArgs}"/> を継承する。
     /// </summary>
+    // 持っている IDisposable（キャンセルの元）は、Session を閉じる手続きが片付ける。IDisposable にすると、公開の形が変わる。
+#pragma warning disable CA1001
     public abstract class SessionBase : ISession, ISessionCallerInternal
+#pragma warning restore CA1001
     {
         // 外のアセンブリから、この型を直接継承させない
         private protected SessionBase() { }
@@ -165,15 +168,15 @@ namespace Lilja.ScreenManagement
         /// <param name="prefabKeys">プレハブのキー。同じキーが重なっていても、1回だけ読む</param>
         protected IDisposable Preload(params string[] prefabKeys)
         {
-            if (prefabKeys == null)
-            {
-                throw new ArgumentNullException(nameof(prefabKeys));
-            }
+            ArgumentNullException.ThrowIfNull(prefabKeys);
             foreach (var key in prefabKeys)
             {
                 if (string.IsNullOrEmpty(key))
                 {
-                    throw new ArgumentException("[Lilja.ScreenManagement] プレハブのキーが空です。", nameof(prefabKeys));
+                    throw new ArgumentException(
+                        "[Lilja.ScreenManagement] プレハブのキーが空です。",
+                        nameof(prefabKeys)
+                    );
                 }
             }
 
@@ -453,11 +456,7 @@ namespace Lilja.ScreenManagement
 
         internal ITransition GetTransition() => Transition;
 
-        internal void Attach(
-            SessionContext context,
-            CancellationToken callerToken,
-            CancellationToken lowerToken
-        )
+        internal void Attach(SessionContext context, CancellationToken callerToken, CancellationToken lowerToken)
         {
             Context = context;
             _callerToken = callerToken;
@@ -573,6 +572,7 @@ namespace Lilja.ScreenManagement
             private readonly List<PrefabReference> _references = new();
             private bool _disposed;
         }
+
         private readonly List<GameObject> _requireRoots = new();
         private Scene _scene;
         private CancellationTokenSource _sceneLifetime;

@@ -20,10 +20,7 @@ namespace Lilja.ScreenManagement
 
         internal override string SceneLabel => _screen.GetType().Name;
 
-        protected override async UniTask<TResult> RunAsync(
-            TArgs args,
-            CancellationToken cancellationToken
-        )
+        protected override async UniTask<TResult> RunAsync(TArgs args, CancellationToken cancellationToken)
         {
             // 閉じるのは、Session を閉じる手続きに任せる。退場してから覆う、の順にするため
             await ShowAsync(AddLayer().With(_screen, args));

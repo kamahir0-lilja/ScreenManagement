@@ -14,10 +14,7 @@ namespace Lilja.ScreenManagement.Tests
     /// </summary>
     public sealed class SessionFailureTests : ScreenManagementTestBase
     {
-        private static UniTask<string> Run(
-            SessionContext context,
-            Func<ScriptSession, CancellationToken, UniTask> body
-        )
+        private static UniTask<string> Run(SessionContext context, Func<ScriptSession, CancellationToken, UniTask> body)
         {
             var session = new ScriptSession(
                 async (s, _, cancellationToken) =>
@@ -40,35 +37,35 @@ namespace Lilja.ScreenManagement.Tests
                 var next = new ProbeScreen("Next", log);
                 Exception caught = null;
 
-                var task = Run(
-                    context,
-                    async (session, _) =>
+                var task = Run(context, async (session, _) =>
+                {
+                    var layer = session.NewLayer();
+                    try
                     {
-                        var layer = session.NewLayer();
-                        try
-                        {
-                            await layer.ShowAsync(broken, "b");
-                        }
-                        catch (Exception exception)
-                        {
-                            caught = exception;
-                        }
-
-                        Assert.IsNull(layer.Current, "出せなかった Screen は、Layer に残らない");
-                        Assert.IsFalse(context.IsOperating);
-
-                        // Session は続けられる
-                        await layer.ShowAsync(next, "n");
-                        Assert.AreSame(next, layer.Current);
+                        await layer.ShowAsync(broken, "b");
                     }
-                );
+                    catch (Exception exception)
+                    {
+                        caught = exception;
+                    }
+
+                    Assert.IsNull(layer.Current, "出せなかった Screen は、Layer に残らない");
+                    Assert.IsFalse(context.IsOperating);
+
+                    // Session は続けられる
+                    await layer.ShowAsync(next, "n");
+                    Assert.AreSame(next, layer.Current);
+                });
                 await TestAsync.Result(task, "結果");
 
                 Assert.IsInstanceOf<InvalidOperationException>(caught);
                 Assert.AreEqual("load failed", caught.Message, "原因が、そのまま届く");
                 Assert.IsTrue(broken.IsDisposedProbe);
                 Assert.IsFalse(log.Contains("Broken:PrefabLoaded"));
-                Assert.IsFalse(log.Contains("Broken:PrefabUnload"), "読み込みの後のフックを呼んでいなければ、対のフックも呼ばない");
+                Assert.IsFalse(
+                    log.Contains("Broken:PrefabUnload"),
+                    "読み込みの後のフックを呼んでいなければ、対のフックも呼ばない"
+                );
             });
 
         [UnityTest]
@@ -88,27 +85,28 @@ namespace Lilja.ScreenManagement.Tests
                 );
                 Exception caught = null;
 
-                var task = Run(
-                    context,
-                    async (session, _) =>
+                var task = Run(context, async (session, _) =>
+                {
+                    var back = session.NewLayer();
+                    var front = session.NewLayer();
+                    await back.ShowAsync(previous, "p");
+                    try
                     {
-                        var back = session.NewLayer();
-                        var front = session.NewLayer();
-                        await back.ShowAsync(previous, "p");
-                        try
-                        {
-                            await session.ShowAll(back.With(good, "g"), front.With(broken, "b"));
-                        }
-                        catch (Exception exception)
-                        {
-                            caught = exception;
-                        }
-
-                        Assert.AreSame(previous, back.Current, "アセットの読み込みで失敗したら、載っていた Screen はそのまま");
-                        Assert.IsNull(front.Current);
-                        Assert.IsFalse(context.IsOperating);
+                        await session.ShowAll(back.With(good, "g"), front.With(broken, "b"));
                     }
-                );
+                    catch (Exception exception)
+                    {
+                        caught = exception;
+                    }
+
+                    Assert.AreSame(
+                        previous,
+                        back.Current,
+                        "アセットの読み込みで失敗したら、載っていた Screen はそのまま"
+                    );
+                    Assert.IsNull(front.Current);
+                    Assert.IsFalse(context.IsOperating);
+                });
                 await TestAsync.Result(task, "結果");
 
                 Assert.AreEqual("preload failed", caught?.Message, "原因が、そのまま届く");
@@ -133,20 +131,17 @@ namespace Lilja.ScreenManagement.Tests
                 };
                 Exception caught = null;
 
-                var task = Run(
-                    context,
-                    async (session, _) =>
+                var task = Run(context, async (session, _) =>
+                {
+                    try
                     {
-                        try
-                        {
-                            await session.NewLayer().ShowAsync(broken, "b");
-                        }
-                        catch (Exception exception)
-                        {
-                            caught = exception;
-                        }
+                        await session.NewLayer().ShowAsync(broken, "b");
                     }
-                );
+                    catch (Exception exception)
+                    {
+                        caught = exception;
+                    }
+                });
                 await TestAsync.Result(task, "結果");
 
                 Assert.AreEqual("initialize failed", caught?.Message);
@@ -168,31 +163,28 @@ namespace Lilja.ScreenManagement.Tests
                     TestPrefabs.Failing(new InvalidOperationException("preload failed"))
                 );
 
-                var task = Run(
-                    context,
-                    async (session, _) =>
+                var task = Run(context, async (session, _) =>
+                {
+                    var back = session.NewLayer();
+                    var front = session.NewLayer();
+                    await back.ShowAsync(kept, "k");
+                    // 閉じるだけで残す
+                    await back.CloseAsync(dispose: false);
+
+                    // 残してあった Screen を、失敗する Screen とまとめて出す
+                    try
                     {
-                        var back = session.NewLayer();
-                        var front = session.NewLayer();
-                        await back.ShowAsync(kept, "k");
-                        // 閉じるだけで残す
-                        await back.CloseAsync(dispose: false);
-
-                        // 残してあった Screen を、失敗する Screen とまとめて出す
-                        try
-                        {
-                            await session.ShowAll(back.With(kept), front.With(broken, "b"));
-                        }
-                        catch (InvalidOperationException) { }
-
-                        Assert.IsFalse(kept.IsDisposedProbe, "残してあった Screen は、ほかの Screen の失敗で破棄されない");
-                        Assert.IsTrue(broken.IsDisposedProbe, "この操作で初めて出そうとした Screen は、破棄される");
-
-                        // 残してあった Screen は、もう一度出せる
-                        await back.ShowAsync(kept);
-                        Assert.AreSame(kept, back.Current);
+                        await session.ShowAll(back.With(kept), front.With(broken, "b"));
                     }
-                );
+                    catch (InvalidOperationException) { }
+
+                    Assert.IsFalse(kept.IsDisposedProbe, "残してあった Screen は、ほかの Screen の失敗で破棄されない");
+                    Assert.IsTrue(broken.IsDisposedProbe, "この操作で初めて出そうとした Screen は、破棄される");
+
+                    // 残してあった Screen は、もう一度出せる
+                    await back.ShowAsync(kept);
+                    Assert.AreSame(kept, back.Current);
+                });
                 await TestAsync.Result(task, "結果");
             });
 
@@ -206,33 +198,30 @@ namespace Lilja.ScreenManagement.Tests
                 var broken = new ProbeScreen("Broken", log);
                 broken.LoadException = new InvalidOperationException("load failed");
 
-                var task = Run(
-                    context,
-                    async (session, _) =>
+                var task = Run(context, async (session, _) =>
+                {
+                    var back = session.NewLayer();
+                    var front = session.NewLayer();
+                    await back.ShowAsync(kept, "k");
+                    // 閉じるだけで残す
+                    await back.CloseAsync(dispose: false);
+
+                    // 残してあった Screen のビューを読み込んだ後で、もう1つの Screen のビューの読み込みが失敗する
+                    try
                     {
-                        var back = session.NewLayer();
-                        var front = session.NewLayer();
-                        await back.ShowAsync(kept, "k");
-                        // 閉じるだけで残す
-                        await back.CloseAsync(dispose: false);
-
-                        // 残してあった Screen のビューを読み込んだ後で、もう1つの Screen のビューの読み込みが失敗する
-                        try
-                        {
-                            await session.ShowAll(back.With(kept), front.With(broken, "b"));
-                        }
-                        catch (InvalidOperationException) { }
-
-                        Assert.IsFalse(kept.IsDisposedProbe, "残してあった Screen は、読み込みの後の失敗でも破棄されない");
-                        Assert.IsNull(back.Current, "残してあった Screen は、閉じた状態に戻る");
-                        Assert.IsFalse(kept.IsPrefabLoaded, "ビューは降ろされる");
-                        Assert.IsTrue(broken.IsDisposedProbe);
-
-                        // 残してあった Screen は、もう一度出せる
-                        await back.ShowAsync(kept);
-                        Assert.AreSame(kept, back.Current);
+                        await session.ShowAll(back.With(kept), front.With(broken, "b"));
                     }
-                );
+                    catch (InvalidOperationException) { }
+
+                    Assert.IsFalse(kept.IsDisposedProbe, "残してあった Screen は、読み込みの後の失敗でも破棄されない");
+                    Assert.IsNull(back.Current, "残してあった Screen は、閉じた状態に戻る");
+                    Assert.IsFalse(kept.IsPrefabLoaded, "ビューは降ろされる");
+                    Assert.IsTrue(broken.IsDisposedProbe);
+
+                    // 残してあった Screen は、もう一度出せる
+                    await back.ShowAsync(kept);
+                    Assert.AreSame(kept, back.Current);
+                });
                 await TestAsync.Result(task, "結果");
             });
 
@@ -247,21 +236,18 @@ namespace Lilja.ScreenManagement.Tests
                 var broken = new ProbeScreen("Broken", log);
                 broken.LoadException = new InvalidOperationException("load failed");
 
-                var task = Run(
-                    context,
-                    async (session, _) =>
+                var task = Run(context, async (session, _) =>
+                {
+                    var layer = session.NewLayer();
+                    await layer.ShowAsync(a, "a");
+                    try
                     {
-                        var layer = session.NewLayer();
-                        await layer.ShowAsync(a, "a");
-                        try
-                        {
-                            await layer.ShowAsync(broken, "b", transition: swap);
-                        }
-                        catch (InvalidOperationException) { }
-
-                        Assert.IsFalse(swap.IsCovering, "出すのに失敗しても、この操作で覆った分は外れる");
+                        await layer.ShowAsync(broken, "b", transition: swap);
                     }
-                );
+                    catch (InvalidOperationException) { }
+
+                    Assert.IsFalse(swap.IsCovering, "出すのに失敗しても、この操作で覆った分は外れる");
+                });
                 await TestAsync.Result(task, "結果");
             });
 
@@ -275,16 +261,13 @@ namespace Lilja.ScreenManagement.Tests
                 var front = new ProbeScreen("Front", log);
                 var release = new UniTaskCompletionSource();
 
-                var task = Run(
-                    context,
-                    async (session, cancellationToken) =>
-                    {
-                        var backLayer = session.NewLayer();
-                        var frontLayer = session.NewLayer();
-                        await session.ShowAll(backLayer.With(back, "b"), frontLayer.With(front, "f"));
-                        await release.Task.AttachExternalCancellation(cancellationToken);
-                    }
-                );
+                var task = Run(context, async (session, cancellationToken) =>
+                {
+                    var backLayer = session.NewLayer();
+                    var frontLayer = session.NewLayer();
+                    await session.ShowAll(backLayer.With(back, "b"), frontLayer.With(front, "f"));
+                    await release.Task.AttachExternalCancellation(cancellationToken);
+                });
                 await TestAsync.Until(() => log.Contains("Front:Enter(Opened)"), "入場");
                 // 手前の Screen の寿命のトークンに登録した処理が、例外を投げる
                 front.LifetimeToken.Register(() => throw new InvalidOperationException("callback failed"));
@@ -308,22 +291,19 @@ namespace Lilja.ScreenManagement.Tests
                 };
                 Exception caught = null;
 
-                var task = Run(
-                    context,
-                    async (session, _) =>
+                var task = Run(context, async (session, _) =>
+                {
+                    var layer = session.NewLayer();
+                    try
                     {
-                        var layer = session.NewLayer();
-                        try
-                        {
-                            await layer.ShowAsync(broken, "b");
-                        }
-                        catch (Exception exception)
-                        {
-                            caught = exception;
-                        }
-                        Assert.IsNull(layer.Current);
+                        await layer.ShowAsync(broken, "b");
                     }
-                );
+                    catch (Exception exception)
+                    {
+                        caught = exception;
+                    }
+                    Assert.IsNull(layer.Current);
+                });
                 await TestAsync.Result(task, "結果");
 
                 Assert.AreEqual("enter failed", caught?.Message);
@@ -341,22 +321,19 @@ namespace Lilja.ScreenManagement.Tests
                 var crowded = new ProbeScreen("Crowded", log, TestPrefabs.Canvases(101));
                 Exception caught = null;
 
-                var task = Run(
-                    context,
-                    async (session, _) =>
+                var task = Run(context, async (session, _) =>
+                {
+                    var layer = session.NewLayer();
+                    try
                     {
-                        var layer = session.NewLayer();
-                        try
-                        {
-                            await layer.ShowAsync(crowded, "c");
-                        }
-                        catch (Exception exception)
-                        {
-                            caught = exception;
-                        }
-                        Assert.IsNull(layer.Current);
+                        await layer.ShowAsync(crowded, "c");
                     }
-                );
+                    catch (Exception exception)
+                    {
+                        caught = exception;
+                    }
+                    Assert.IsNull(layer.Current);
+                });
                 await TestAsync.Result(task, "結果");
 
                 Assert.IsInstanceOf<ScreenOperationException>(caught, "描画の順を付けられないビューは、出せない");
@@ -376,24 +353,24 @@ namespace Lilja.ScreenManagement.Tests
                 broken.LoadException = new InvalidOperationException("load failed");
                 Exception caught = null;
 
-                var task = Run(
-                    context,
-                    async (session, _) =>
+                var task = Run(context, async (session, _) =>
+                {
+                    var back = session.NewLayer();
+                    var front = session.NewLayer();
+                    try
                     {
-                        var back = session.NewLayer();
-                        var front = session.NewLayer();
-                        try
-                        {
-                            await session.ShowAll(back.With(good, "g"), front.With(broken, "b"));
-                        }
-                        catch (Exception exception)
-                        {
-                            caught = exception;
-                        }
-                        Assert.IsNull(back.Current, "まとめて出す操作が失敗したら、その操作で出そうとした Screen は全部片付く");
-                        Assert.IsNull(front.Current);
+                        await session.ShowAll(back.With(good, "g"), front.With(broken, "b"));
                     }
-                );
+                    catch (Exception exception)
+                    {
+                        caught = exception;
+                    }
+                    Assert.IsNull(
+                        back.Current,
+                        "まとめて出す操作が失敗したら、その操作で出そうとした Screen は全部片付く"
+                    );
+                    Assert.IsNull(front.Current);
+                });
                 await TestAsync.Result(task, "結果");
 
                 Assert.AreEqual("load failed", caught?.Message);
@@ -415,14 +392,11 @@ namespace Lilja.ScreenManagement.Tests
                     ExitException = new InvalidOperationException("exit failed"),
                 };
                 var release = new UniTaskCompletionSource();
-                var task = Run(
-                    context,
-                    async (session, cancellationToken) =>
-                    {
-                        await session.NewLayer().ShowAsync(a, "a");
-                        await release.Task.AttachExternalCancellation(cancellationToken);
-                    }
-                );
+                var task = Run(context, async (session, cancellationToken) =>
+                {
+                    await session.NewLayer().ShowAsync(a, "a");
+                    await release.Task.AttachExternalCancellation(cancellationToken);
+                });
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
                 var upperTask = upper.CallAsync(a, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
@@ -448,14 +422,11 @@ namespace Lilja.ScreenManagement.Tests
                 var a = new ProbeScreen("A", log);
                 var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
                 var release = new UniTaskCompletionSource();
-                var task = Run(
-                    context,
-                    async (session, cancellationToken) =>
-                    {
-                        await session.NewLayer().ShowAsync(a, "a");
-                        await release.Task.AttachExternalCancellation(cancellationToken);
-                    }
-                );
+                var task = Run(context, async (session, cancellationToken) =>
+                {
+                    await session.NewLayer().ShowAsync(a, "a");
+                    await release.Task.AttachExternalCancellation(cancellationToken);
+                });
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
                 var upperTask = upper.CallAsync(a, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
@@ -485,14 +456,11 @@ namespace Lilja.ScreenManagement.Tests
                 var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
                 upper.LoadException = new InvalidOperationException("load failed");
                 var release = new UniTaskCompletionSource();
-                var task = Run(
-                    context,
-                    async (session, cancellationToken) =>
-                    {
-                        await session.NewLayer().ShowAsync(a, "a");
-                        await release.Task.AttachExternalCancellation(cancellationToken);
-                    }
-                );
+                var task = Run(context, async (session, cancellationToken) =>
+                {
+                    await session.NewLayer().ShowAsync(a, "a");
+                    await release.Task.AttachExternalCancellation(cancellationToken);
+                });
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
 
                 var exception = await TestAsync.Settle(upper.CallAsync(a, "u"), "上の呼び出し");
@@ -535,8 +503,16 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(0, context.Sessions.Count);
                 Assert.IsTrue(a.IsDisposedProbe);
                 Assert.AreEqual(1, log.CountOf("A:PrefabUnload"), "降ろす直前の通知は、重ねて届かない");
-                Assert.AreEqual(log.CountOf("A:PrefabLoaded"), log.CountOf("A:PrefabUnload"), "読み込んだ直後と、降ろす直前の通知は、対で届く");
-                Assert.AreEqual(1, context.Scenes().LoadCountOf("Lower"), "すぐ閉じる Session のシーンは、読み込み直さない");
+                Assert.AreEqual(
+                    log.CountOf("A:PrefabLoaded"),
+                    log.CountOf("A:PrefabUnload"),
+                    "読み込んだ直後と、降ろす直前の通知は、対で届く"
+                );
+                Assert.AreEqual(
+                    1,
+                    context.Scenes().LoadCountOf("Lower"),
+                    "すぐ閉じる Session のシーンは、読み込み直さない"
+                );
             });
 
         [UnityTest]

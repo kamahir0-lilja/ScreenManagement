@@ -1,6 +1,4 @@
 using System;
-using System.Threading;
-using Cysharp.Threading.Tasks;
 
 namespace Lilja.ScreenManagement
 {
@@ -56,10 +54,7 @@ namespace Lilja.ScreenManagement
             bool disposePrevious = true
         )
         {
-            if (screen == null)
-            {
-                throw new ArgumentNullException(nameof(screen));
-            }
+            ArgumentNullException.ThrowIfNull(screen);
 
             return new ScreenAssignment(
                 Slot,

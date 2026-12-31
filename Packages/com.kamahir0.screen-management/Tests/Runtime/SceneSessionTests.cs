@@ -9,6 +9,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 #if UNITY_EDITOR
 using UnityEditor;
+using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 #endif
 
 namespace Lilja.ScreenManagement.Tests
@@ -18,10 +19,7 @@ namespace Lilja.ScreenManagement.Tests
     /// テスト用のシーンは、このパッケージの Tests フォルダに同梱している。
     /// 名前でロードできるよう、テストの間だけ Build Settings に登録する。
     /// </summary>
-    public sealed class SceneSessionTests
-        : ScreenManagementTestBase,
-            IPrebuildSetup,
-            IPostBuildCleanup
+    public sealed class SceneSessionTests : ScreenManagementTestBase, IPrebuildSetup, IPostBuildCleanup
     {
         private const string SceneName = "LiljaScreenManagementTestScene";
 
@@ -56,17 +54,18 @@ namespace Lilja.ScreenManagement.Tests
         private static string GetScenePath()
         {
             // パッケージの導入方法（埋め込み、パス、Git URL）によらず、このテストが属するパッケージから解決する
-            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(
-                typeof(SceneSessionTests).Assembly
-            );
+            var package = PackageInfo.FindForAssembly(typeof(SceneSessionTests).Assembly);
             return $"{package.assetPath}/Tests/Runtime/Scenes/{SceneName}.unity";
         }
 #endif
 
         #endregion
 
+        // テストの枠組みが、テストクラスの実体を通して呼ぶ。static にしない。
+#pragma warning disable CA1822
         [UnityTearDown]
         public IEnumerator UnloadTestScenes() =>
+#pragma warning restore CA1822
             UniTask.ToCoroutine(async () =>
             {
                 // テストが途中で失敗しても、ロードしたテスト用シーンを次のテストに残さない
@@ -107,7 +106,11 @@ namespace Lilja.ScreenManagement.Tests
                     session.View.gameObject.scene,
                     "先にロードしてあった同名のシーンを掴んでいる"
                 );
-                Assert.AreEqual(session.Scene, session.View.gameObject.scene, "Session のシーンは、自分がロードしたシーン");
+                Assert.AreEqual(
+                    session.Scene,
+                    session.View.gameObject.scene,
+                    "Session のシーンは、自分がロードしたシーン"
+                );
                 Assert.AreEqual(
                     session.Scene,
                     SceneManager.GetActiveScene(),

@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using UnityEngine;
 
 namespace Lilja.ScreenManagement
 {
@@ -59,13 +57,9 @@ namespace Lilja.ScreenManagement
             // 待つと、操作はフックの終わりを待ち、フックは操作の終わりを待って、止まる
             // 経緯: session-screen-layer / テスト: Waiting_for_result_inside_hook_does_not_hang
             var startContext = Context ?? LastContext;
-            var startSerial =
-                startContext != null && startContext.IsOperating ? startContext.OperationSerial : 0;
+            var startSerial = startContext != null && startContext.IsOperating ? startContext.OperationSerial : 0;
 
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken,
-                LifetimeToken
-            );
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, LifetimeToken);
             try
             {
                 return await _completion.Task.AttachExternalCancellation(linked.Token);
@@ -74,7 +68,7 @@ namespace Lilja.ScreenManagement
             {
                 // 別のスレッドでキャンセルされても、続きはメインスレッドで走らせる
                 // 経緯: session-screen-layer / テスト: Waiter_resumes_on_main_thread_when_canceled_from_another_thread
-                await UniTask.SwitchToMainThread();
+                await UniTask.SwitchToMainThread(CancellationToken.None);
 
                 // 結果（成功、失敗、キャンセル）が、操作の途中（フックの中など）で出たときは、操作が終わるまで待ってから続きを走らせる。
                 // 待たないと、待っていた側の続きが操作の途中に走り、次の操作が「別の操作の途中」として拒まれる。
@@ -87,8 +81,7 @@ namespace Lilja.ScreenManagement
                 // 待ち始めたときと同じ操作の途中なら、待たない（上のとおり）。別の操作の途中なら、待つ。
                 // 「操作の途中に待ち始めたら、いつも待たない」にすると、フックの中から見張り始めた処理が、後の操作の途中に走る
                 // 経緯: session-screen-layer / テスト: Wait_started_in_hook_resumes_after_later_operation
-                var sameOperation =
-                    startSerial != 0 && context != null && context.OperationSerial == startSerial;
+                var sameOperation = startSerial != 0 && context != null && context.OperationSerial == startSerial;
                 if (!sameOperation)
                 {
                     while (context != null && context.IsOperating)

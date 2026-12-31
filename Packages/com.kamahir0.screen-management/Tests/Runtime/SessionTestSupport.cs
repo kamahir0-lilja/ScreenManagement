@@ -1,9 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace Lilja.ScreenManagement.Tests
 {
@@ -109,9 +108,7 @@ namespace Lilja.ScreenManagement.Tests
         {
             Args = args;
             _log.Add($"{Name}:Initialize({args})");
-            return InitializeException != null
-                ? UniTask.FromException(InitializeException)
-                : UniTask.CompletedTask;
+            return InitializeException != null ? UniTask.FromException(InitializeException) : UniTask.CompletedTask;
         }
 
         protected override IDisposable OnPrefabLoading()
@@ -134,15 +131,10 @@ namespace Lilja.ScreenManagement.Tests
             }
         }
 
-        protected override async UniTask EnterAsync(
-            ScreenEnterContext context,
-            CancellationToken cancellationToken
-        )
+        protected override async UniTask EnterAsync(ScreenEnterContext context, CancellationToken cancellationToken)
         {
             _log.Add(
-                context.IsReloaded
-                    ? $"{Name}:Enter({context.Reason},reloaded)"
-                    : $"{Name}:Enter({context.Reason})"
+                context.IsReloaded ? $"{Name}:Enter({context.Reason},reloaded)" : $"{Name}:Enter({context.Reason})"
             );
             if (EnterGate != null)
             {
@@ -158,15 +150,10 @@ namespace Lilja.ScreenManagement.Tests
             }
         }
 
-        protected override UniTask ExitAsync(
-            ScreenExitContext context,
-            CancellationToken cancellationToken
-        )
+        protected override UniTask ExitAsync(ScreenExitContext context, CancellationToken cancellationToken)
         {
             _log.Add($"{Name}:Exit({context.Reason})");
-            return ExitException != null
-                ? UniTask.FromException(ExitException)
-                : UniTask.CompletedTask;
+            return ExitException != null ? UniTask.FromException(ExitException) : UniTask.CompletedTask;
         }
 
         protected override void OnPrefabUnload()
@@ -181,7 +168,7 @@ namespace Lilja.ScreenManagement.Tests
         protected override void DisposeCore()
         {
             IsDisposedProbe = true;
-            DisposeThreadId = Thread.CurrentThread.ManagedThreadId;
+            DisposeThreadId = Environment.CurrentManagedThreadId;
             _log.Add($"{Name}:Dispose");
             if (DisposeException != null)
             {
@@ -440,7 +427,7 @@ namespace Lilja.ScreenManagement.Tests
                 }
                 if (found < 0)
                 {
-                    NUnit.Framework.Assert.Fail(
+                    Assert.Fail(
                         $"「{entry}」が、期待した順で出てきません。期待: {string.Join(", ", entries)}\n実際: {log}"
                     );
                 }

@@ -41,7 +41,12 @@ namespace Lilja.ScreenManagement
             CancellationToken cancellationToken = default
         )
         {
-            return RunAsync(SessionContext.Create(options), (SessionBase<TArgs, ValueTuple>)session, args, cancellationToken)
+            return RunAsync(
+                    SessionContext.Create(options),
+                    (SessionBase<TArgs, ValueTuple>)session,
+                    args,
+                    cancellationToken
+                )
                 .AsUniTask();
         }
 

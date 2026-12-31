@@ -25,7 +25,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// 演出を行わないデフォルトのトランジション。
         /// </summary>
-        public static readonly ITransition None = new NoneTransition();
+        static readonly ITransition None = new NoneTransition();
 
         private sealed class NoneTransition : ITransition
         {

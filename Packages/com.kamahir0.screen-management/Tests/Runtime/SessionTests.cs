@@ -1,13 +1,14 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
+using Object = UnityEngine.Object;
 
 namespace Lilja.ScreenManagement.Tests
 {
@@ -664,7 +665,10 @@ namespace Lilja.ScreenManagement.Tests
                 foreach (var name in new[] { "A", "B" })
                 {
                     Assert.IsFalse(log.Contains($"{name}:Enter(Resumed)"), $"すぐ閉じる {name} に、再開は届かない");
-                    Assert.IsFalse(log.Contains($"{name}:Enter(Resumed,reloaded)"), $"すぐ閉じる {name} に、再開は届かない");
+                    Assert.IsFalse(
+                        log.Contains($"{name}:Enter(Resumed,reloaded)"),
+                        $"すぐ閉じる {name} に、再開は届かない"
+                    );
                 }
             });
 
@@ -674,7 +678,7 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                var mainThread = Thread.CurrentThread.ManagedThreadId;
+                var mainThread = Environment.CurrentManagedThreadId;
                 var a = new ProbeScreen("A", log);
                 var release = new UniTaskCompletionSource<string>();
                 var lower = OpenLower(a, release);
@@ -769,7 +773,11 @@ namespace Lilja.ScreenManagement.Tests
                     var report = string.Join(", ", names);
 
                     Assert.Greater(names.Count, 0, "当たり判定が1つも取れていない");
-                    Assert.AreEqual("Back", names[0], $"入力は、手前の Layer を抜けて、奥の Layer に届く。実際: {report}");
+                    Assert.AreEqual(
+                        "Back",
+                        names[0],
+                        $"入力は、手前の Layer を抜けて、奥の Layer に届く。実際: {report}"
+                    );
                     Assert.IsFalse(names.Contains("Lower"), $"下の Session のビューには、当たらない。実際: {report}");
 
                     upperRelease.TrySetResult("x");
@@ -779,7 +787,7 @@ namespace Lilja.ScreenManagement.Tests
                 }
                 finally
                 {
-                    UnityEngine.Object.Destroy(eventSystemObject);
+                    Object.Destroy(eventSystemObject);
                 }
             });
 
@@ -820,8 +828,8 @@ namespace Lilja.ScreenManagement.Tests
                 }
                 finally
                 {
-                    UnityEngine.Object.Destroy(eventSystemObject);
-                    UnityEngine.Object.Destroy(cameraObject);
+                    Object.Destroy(eventSystemObject);
+                    Object.Destroy(cameraObject);
                 }
             });
 
@@ -869,7 +877,7 @@ namespace Lilja.ScreenManagement.Tests
                 }
                 finally
                 {
-                    UnityEngine.Object.Destroy(eventSystemObject);
+                    Object.Destroy(eventSystemObject);
                 }
             });
 
@@ -892,7 +900,10 @@ namespace Lilja.ScreenManagement.Tests
                     lowerTarget.AddComponent<Button>().onClick.AddListener(() => lowerClicks++);
 
                     // 下をそのまま動かすポップアップを重ねる。ポップアップのボタンは上、下の Session のボタンは下に置く
-                    var popup = new ProbeScreen("P", log, TestPrefabs.Raycast("Popup")) { AloneMode = BelowMode.KeepActive };
+                    var popup = new ProbeScreen("P", log, TestPrefabs.Raycast("Popup"))
+                    {
+                        AloneMode = BelowMode.KeepActive,
+                    };
                     var popupTask = popup.CallAsync(lower, "p");
                     await TestAsync.Until(() => log.Contains("P:Enter(Opened)"), "ポップアップの表示");
                     var popupTarget = popup.Child("Popup");
@@ -943,7 +954,7 @@ namespace Lilja.ScreenManagement.Tests
                 }
                 finally
                 {
-                    UnityEngine.Object.Destroy(eventSystemObject);
+                    Object.Destroy(eventSystemObject);
                 }
 
                 static void Place(GameObject target, float bottom, float top)
@@ -973,7 +984,12 @@ namespace Lilja.ScreenManagement.Tests
                 var cameraObject = new GameObject("ViewCamera", typeof(Camera), typeof(PhysicsRaycaster));
                 cameraObject.transform.SetParent(root.transform, false);
                 var physics = cameraObject.GetComponent<PhysicsRaycaster>();
-                var offObject = new GameObject("OffCanvas", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster));
+                var offObject = new GameObject(
+                    "OffCanvas",
+                    typeof(RectTransform),
+                    typeof(Canvas),
+                    typeof(GraphicRaycaster)
+                );
                 offObject.transform.SetParent(root.transform, false);
                 var off = offObject.GetComponent<GraphicRaycaster>();
                 off.enabled = false;
@@ -1099,8 +1115,7 @@ namespace Lilja.ScreenManagement.Tests
                 // Screen を出さない Session（既定は「止める」）が、下をそのまま重ねる Screen を呼ぶ
                 var popup = new ProbeScreen("P", log) { AloneMode = BelowMode.KeepActive };
                 var flow = new ScriptSession(
-                    async (session, _, cancellationToken) =>
-                        await popup.CallAsync(session, "p", cancellationToken)
+                    async (session, _, cancellationToken) => await popup.CallAsync(session, "p", cancellationToken)
                 );
                 var flowTask = flow.CallAsync(lower, "f");
                 await TestAsync.Until(() => log.Contains("P:Enter(Opened)"), "ポップアップの表示");
@@ -1248,7 +1263,11 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.IsTrue(a.IsDisposedProbe);
                 Assert.AreEqual(1, context.Prefabs().LoadCountOf(key));
-                Assert.AreEqual(1, context.Prefabs().UnloadCountOf(key), "降ろしてある間に閉じても、解放を重ねて頼まない");
+                Assert.AreEqual(
+                    1,
+                    context.Prefabs().UnloadCountOf(key),
+                    "降ろしてある間に閉じても、解放を重ねて頼まない"
+                );
             });
 
         [UnityTest]
@@ -1261,10 +1280,7 @@ namespace Lilja.ScreenManagement.Tests
                 cancellation.Cancel();
                 var screen = new ProbeScreen("S", log);
 
-                var exception = await TestAsync.Settle(
-                    screen.CallAsync(context, "a", cancellation.Token),
-                    "呼び出し"
-                );
+                var exception = await TestAsync.Settle(screen.CallAsync(context, "a", cancellation.Token), "呼び出し");
 
                 Assert.IsInstanceOf<OperationCanceledException>(exception);
                 Assert.AreEqual(0, log.Entries.Count, "何も始まっていない");
@@ -1661,7 +1677,10 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var property = typeof(SessionOptions).GetProperty(name);
                 Assert.IsNotNull(property, name);
-                Assert.IsTrue(property.SetMethod != null && property.SetMethod.IsPublic, $"{name} は、外から設定できる");
+                Assert.IsTrue(
+                    property.SetMethod != null && property.SetMethod.IsPublic,
+                    $"{name} は、外から設定できる"
+                );
             }
         }
 
@@ -1672,11 +1691,7 @@ namespace Lilja.ScreenManagement.Tests
                 typeof(ISessionCaller).IsAssignableFrom(typeof(SessionContext)),
                 "コンテキストは、Session を呼ぶ側になれない"
             );
-            Assert.AreEqual(
-                0,
-                typeof(SessionContext).GetConstructors().Length,
-                "コンテキストは、外から作れない"
-            );
+            Assert.AreEqual(0, typeof(SessionContext).GetConstructors().Length, "コンテキストは、外から作れない");
             foreach (var method in typeof(SessionContext).GetMethods())
             {
                 Assert.IsFalse(
@@ -1685,7 +1700,7 @@ namespace Lilja.ScreenManagement.Tests
                 );
             }
             Assert.IsFalse(
-                TestContext.Create().Sessions is System.Collections.Generic.IList<SessionBase> { IsReadOnly: false },
+                TestContext.Create().Sessions is IList<SessionBase> { IsReadOnly: false },
                 "積まれている Session の一覧は、書き込める型に戻せない"
             );
             foreach (var property in typeof(SessionContext).GetProperties())

@@ -1,5 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Lilja.ScreenManagement
 {
@@ -70,10 +75,10 @@ namespace Lilja.ScreenManagement
         internal SessionBase Top => _stack.Count > 0 ? _stack[^1] : null;
 
         /// <summary> 覆いを外している途中なら、その終わりを知らせる合図。途中でなければ null </summary>
-        internal Cysharp.Threading.Tasks.UniTaskCompletionSource Uncovering { get; set; }
+        internal UniTaskCompletionSource Uncovering { get; set; }
 
         /// <summary> 基盤がアクティブなシーンを変える前に、アクティブだったシーン。シーンを持つ Session が無くなったら、ここへ戻す </summary>
-        internal UnityEngine.SceneManagement.Scene OriginalActiveScene { get; set; }
+        internal Scene OriginalActiveScene { get; set; }
 
         internal bool HasOriginalActiveScene { get; set; }
 
@@ -81,12 +86,12 @@ namespace Lilja.ScreenManagement
         internal PrefabCache PrefabCache { get; }
 
         /// <summary> 基盤が作るシーンの名前。同じ名前では作れないので、通し番号を付ける </summary>
-        internal string NextSceneName(SessionBase session)
+        internal static string NextSceneName(SessionBase session)
         {
             // 通し番号は、コンテキストをまたいで数える。コンテキストごとに数えると、コンテキストを2つ使ったときに、同じ名前になって作れない。
             // static だが、増えるだけの番号で、Play をまたいで残っても困らない
             // 経緯: session-scene / テスト: Two_contexts_can_hold_sessions_at_the_same_time
-            var serial = System.Threading.Interlocked.Increment(ref _sceneSerial);
+            var serial = Interlocked.Increment(ref _sceneSerial);
             return $"{session.SceneLabel}#{serial}";
         }
 
@@ -94,7 +99,7 @@ namespace Lilja.ScreenManagement
         internal bool IsGuardingSelection { get; set; }
 
         /// <summary> 見張りが最後に見た、覆われていない物への選択。覆われた物に選択が移ったときに、ここへ戻す </summary>
-        internal UnityEngine.GameObject LastAllowedSelection { get; set; }
+        internal GameObject LastAllowedSelection { get; set; }
 
         /// <summary> 始まった操作の通し番号。同じ操作の途中かどうかを見分けるために使う </summary>
         internal int OperationSerial { get; private set; }
@@ -141,7 +146,7 @@ namespace Lilja.ScreenManagement
         private readonly List<SessionBase> _stack = new();
 
         // 中のリストを、そのまま外に渡さない（書き込める型に戻せてしまう）
-        private System.Collections.ObjectModel.ReadOnlyCollection<SessionBase> _sessions;
+        private ReadOnlyCollection<SessionBase> _sessions;
         private string _operation;
         private static int _sceneSerial;
         private IPrefabProvider _prefabProvider;

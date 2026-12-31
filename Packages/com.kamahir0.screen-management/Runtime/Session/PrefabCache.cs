@@ -80,7 +80,7 @@ namespace Lilja.ScreenManagement
             {
                 // 別のスレッドでキャンセルされると、ここへはそのスレッドで来る。参照を数える所と、この後の片付けは、メインスレッドで行う
                 // 経緯: session-scene / テスト: Show_canceled_from_another_thread_cleans_up_on_main_thread
-                await UniTask.SwitchToMainThread();
+                await UniTask.SwitchToMainThread(CancellationToken.None);
                 reference.Dispose();
                 throw;
             }

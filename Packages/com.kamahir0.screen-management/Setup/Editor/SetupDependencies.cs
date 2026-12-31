@@ -1,5 +1,5 @@
-#if UNITY_EDITOR
-using System;
+// UniTask が入っているプロジェクトでは、入れるメニューが要らないので、丸ごとコンパイルしない。
+#if UNITY_EDITOR && !LILJA_DEPENDENCY_UNITASK_PRESENT
 using UnityEditor;
 using UnityEditor.PackageManager;
 using UnityEditor.PackageManager.Requests;
@@ -13,19 +13,22 @@ namespace Lilja.ScreenManagement.Setup.Editor
         private static AddRequest _activeRequest;
         private static string _activePackageName;
 
-#if !LILJA_DEPENDENCY_UNITASK_PRESENT
+        // Unity がメニューから呼ぶ。コードからは呼ばれないので、使っていないように見える。
+#pragma warning disable IDE0051
         [MenuItem("Lilja/Dependencies/ScreenManagement/Install UniTask")]
         private static void InstallUniTask()
+#pragma warning restore IDE0051
         {
             InstallPackage("https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask", "UniTask");
         }
-#endif
 
         private static void InstallPackage(string gitUrl, string packageName)
         {
             if (_activeRequest != null && !_activeRequest.IsCompleted)
             {
-                Debug.LogWarning($"[Lilja.ScreenManagement] Package installation ({_activePackageName}) is already in progress.");
+                Debug.LogWarning(
+                    $"[Lilja.ScreenManagement] Package installation ({_activePackageName}) is already in progress."
+                );
                 return;
             }
 
@@ -46,12 +49,16 @@ namespace Lilja.ScreenManagement.Setup.Editor
 
             if (_activeRequest.Status == StatusCode.Success)
             {
-                Debug.Log($"[Lilja.ScreenManagement] Successfully installed {_activePackageName} ({_activeRequest.Result.packageId}).");
+                Debug.Log(
+                    $"[Lilja.ScreenManagement] Successfully installed {_activePackageName} ({_activeRequest.Result.packageId})."
+                );
                 AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
             }
             else if (_activeRequest.Status >= StatusCode.Failure)
             {
-                Debug.LogError($"[Lilja.ScreenManagement] Failed to install {_activePackageName}: {_activeRequest.Error.message}");
+                Debug.LogError(
+                    $"[Lilja.ScreenManagement] Failed to install {_activePackageName}: {_activeRequest.Error.message}"
+                );
             }
 
             _activeRequest = null;

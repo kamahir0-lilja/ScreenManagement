@@ -61,3 +61,32 @@ test("package_targets_unity_7", () => {
     );
   }
 });
+
+test("format_and_analysis_checks_are_enforced", () => {
+  const root = join(packageRoot, "..", "..");
+  const readText = (path) => readFileSync(join(root, path), "utf8");
+
+  // 書式の検査と解析の検査は、npm run verify（コミットのときの検査）に入っている
+  const verify = JSON.parse(readText("workflow.config.json")).verify.flat();
+  assert.ok(
+    verify.some((command) => command.includes("csharpier check")),
+    "verify に、書式の検査（csharpier check）が要る",
+  );
+  assert.ok(
+    verify.some((command) => command.includes("scripts/analyze.sh")),
+    "verify に、解析の検査（scripts/analyze.sh）が要る",
+  );
+
+  // CSharpier は、リポジトリ単位の dotnet tool として、版を決めて入れる
+  const tools = JSON.parse(readText(".config/dotnet-tools.json")).tools;
+  assert.match(tools.csharpier?.version ?? "", /^\d+\.\d+\.\d+$/, "CSharpier の版を決めて書く");
+
+  // IDE が出す種類の指摘は、検査で落ちる強さにしておく。弱めると、直されないまま通る
+  const editorconfig = readText(".editorconfig");
+  for (const id of ["CA1822", "IDE0001", "IDE0002", "IDE0005", "IDE0051", "IDE0052", "IDE0060", "IDE0059", "IDE0044", "IDE0040", "IDE1006"]) {
+    assert.match(editorconfig, new RegExp(`^dotnet_diagnostic\\.${id}\\.severity = error$`, "m"), `${id} を error にする`);
+  }
+
+  // 解析は、警告を1件も残さない設定で動かす
+  assert.match(readText("scripts/analysis.props"), /<TreatWarningsAsErrors>true<\/TreatWarningsAsErrors>/);
+});

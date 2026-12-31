@@ -444,6 +444,33 @@ Unity のエディタは、`TestProject/ProjectSettings/ProjectVersion.txt` と�
 
 ほかのプロジェクトでテストを動かすときは、`Packages/manifest.json` の `testables` に `com.kamahir0.screen-management` を足します。
 
+### 書式と解析
+
+コードの書式は [CSharpier](https://csharpier.com/) でそろえます。IDE が出す種類の指摘（static にできるメンバー、短く書ける名前、使っていない using など）は、解析の検査で調べます。どちらも `npm run verify` に入っていて、崩れた書式や指摘が残っていると、コミットできません。
+
+CSharpier は、リポジトリ単位の dotnet tool です。最初に1回、入れます。
+
+```bash
+./scripts/dotnet.sh tool restore
+```
+
+`scripts/dotnet.sh` は、Unity に付いている dotnet を動かします。PC に入れた `dotnet` をそのまま使わないのは、Unity 7 がプロジェクトの直下に作る `global.json` が、Unity に付いている版の SDK を名指しするためです。その版が PC に無いと、そのフォルダでは `dotnet` のコマンドが動きません。
+
+```bash
+# 整形する（キャッシュを使うと、直し残しがあっても整形済みとみなされることがある）
+./scripts/dotnet.sh csharpier format --no-cache Packages/com.kamahir0.screen-management
+
+# 書式が崩れていないかを調べる（直さない）
+./scripts/dotnet.sh csharpier check Packages/com.kamahir0.screen-management
+
+# 解析の指摘が残っていないかを調べる
+./scripts/analyze.sh
+```
+
+`scripts/analyze.sh` は、Unity 7 がアセンブリ定義から作るプロジェクト（`.gen.csproj`）を、Unity の外から調べます。using を足せば短く書ける名前（`System.Threading.Interlocked` など）も、「名前を簡素化できます」（IDE0001、IDE0002）として出ます。プロジェクトのファイルが無いか古いときは、先に Unity を1回動かして作ります。Unity と同時には動かせません。調べるのは、テスト用のプロジェクトでコンパイルされるコードだけです（`#if` で外れている部分は調べません）。
+
+何を指摘にするかは、直下の `.editorconfig` に書いてあります。Rider や Visual Studio も同じファイルを読むので、エディタの上でも同じ指摘が出ます。指摘を外すときは、理由を添えて、`.editorconfig` か、その場所の `#pragma warning disable` に書きます。
+
 ### 進め方
 
 このリポジトリは、要件を人間が決め、仕様とコードを AI が決める進め方で開発しています。決まりは `docs/workflow.md`、要件は `REQUIREMENTS.md`、仕様は `openspec/specs/` にあります。

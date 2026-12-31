@@ -7,10 +7,10 @@ using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
 using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
 #if UNITY_EDITOR
 using UnityEditor;
 using UnityEditor.AddressableAssets;
-using UnityEditor.AddressableAssets.Settings;
 #endif
 
 namespace Lilja.ScreenManagement.Tests
@@ -20,10 +20,7 @@ namespace Lilja.ScreenManagement.Tests
     /// テストの間だけ、プレハブのアセットを作って、Addressables に登録する。
     /// ハンドルが持たれている数は、同じキーを自分でも読み込んでおいて、そのハンドルの参照の数で見る。
     /// </summary>
-    public sealed class AddressablePrefabProviderTests
-        : ScreenManagementTestBase,
-            IPrebuildSetup,
-            IPostBuildCleanup
+    public sealed class AddressablePrefabProviderTests : ScreenManagementTestBase, IPrebuildSetup, IPostBuildCleanup
     {
         private const string Key = "LiljaScreenManagementTests/Probe";
         private const string Folder = "Assets/LiljaScreenManagementAddressablesTest";
@@ -31,7 +28,7 @@ namespace Lilja.ScreenManagement.Tests
 
         #region IPrebuildSetup / IPostBuildCleanup
 
-public void Setup()
+        public void Setup()
         {
 #if UNITY_EDITOR
             // 元から Addressables の設定があるプロジェクトには、触らない（設定や、読み込み方の選択を、変えてしまうため）。
@@ -50,7 +47,7 @@ public void Setup()
             root.AddComponent<TestView>();
             var path = $"{Folder}/Probe.prefab";
             PrefabUtility.SaveAsPrefabAsset(root, path);
-            UnityEngine.Object.DestroyImmediate(root);
+            Object.DestroyImmediate(root);
             AssetDatabase.Refresh();
 
             var settings = AddressableAssetSettingsDefaultObject.GetSettings(true);
@@ -111,7 +108,9 @@ public void Setup()
             Addressables.Release(locations);
             if (!found)
             {
-                Assert.Ignore("プロジェクトに、元から Addressables の設定がある。設定を変えないために、このテストは動かさない。");
+                Assert.Ignore(
+                    "プロジェクトに、元から Addressables の設定がある。設定を変えないために、このテストは動かさない。"
+                );
             }
         }
 
@@ -165,7 +164,11 @@ public void Setup()
 
                     var first = await provider.LoadAsync(Key, CancellationToken.None);
                     var second = await provider.LoadAsync(Key, CancellationToken.None);
-                    Assert.AreEqual(before + 2, await Count(probe), "読み込み口は、まとめない。数えるのは Addressables");
+                    Assert.AreEqual(
+                        before + 2,
+                        await Count(probe),
+                        "読み込み口は、まとめない。数えるのは Addressables"
+                    );
 
                     first.Release.Dispose();
                     Assert.AreEqual(before + 1, await Count(probe));
@@ -261,7 +264,11 @@ public void Setup()
                     );
                     await TestAsync.Result(SessionRoot.RunAsync(session, "args", options), "結果");
 
-                    Assert.AreEqual(before + 1, whileShown, "基盤は、1つのキーにつき、読み込み口のハンドルを1つだけ持つ");
+                    Assert.AreEqual(
+                        before + 1,
+                        whileShown,
+                        "基盤は、1つのキーにつき、読み込み口のハンドルを1つだけ持つ"
+                    );
                     Assert.AreEqual(before, afterClose, "最後の1つが閉じたら、解放する");
                 }
                 finally

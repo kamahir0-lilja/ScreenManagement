@@ -1,10 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.SceneManagement;
 
 namespace Lilja.ScreenManagement
 {
@@ -23,10 +19,7 @@ namespace Lilja.ScreenManagement
         /// <param name="cancellationToken">この Session が閉じ始めるとキャンセルされるトークン</param>
         protected abstract UniTask<TResult> RunAsync(TArgs args, CancellationToken cancellationToken);
 
-        internal sealed override UniTask<TResult> InvokeRunAsync(
-            TArgs args,
-            CancellationToken cancellationToken
-        )
+        internal sealed override UniTask<TResult> InvokeRunAsync(TArgs args, CancellationToken cancellationToken)
         {
             return RunAsync(args, cancellationToken);
         }

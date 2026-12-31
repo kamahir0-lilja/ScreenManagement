@@ -1,0 +1,91 @@
+# 書式と、解析の重大度の設定。IDE（Rider、Visual Studio）と、scripts/analyze.sh（npm run verify が呼ぶ）の両方が読む。
+# 経緯は openspec/changes の format-and-analysis-checks（しまった後は changes/archive）にある。
+root = true
+
+# 整形は CSharpier が行う。CSharpier は、ここの幅と字下げを読む。
+[*.cs]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+max_line_length = 120
+
+# 解析の重大度は、このパッケージのコードにだけ効かせる。
+# [*.cs] に書くと、TestProject/Library/PackageCache にある、ほかのパッケージのコードにも効いてしまう。
+[Packages/com.kamahir0.screen-management/**.cs]
+
+# scripts/analyze.sh は、ここで none にした物を除き、警告を1件でも残すと落ちる（警告をすべてエラーとして扱う）。
+# 下の error は、既定では警告より弱い（IDE の中のヒントにしかならない）指摘を、検査で落ちる強さに上げている。
+
+# static にできるメンバー
+dotnet_diagnostic.CA1822.severity = error
+# 名前を短く書ける（省略できる名前空間や型名）。ビルドでは出ず、dotnet format が調べる。
+# IDE では using がもうある名前にだけ出る。scripts/analyze.sh では、using を足せば短く書ける名前にも出る
+dotnet_diagnostic.IDE0001.severity = error
+dotnet_diagnostic.IDE0002.severity = error
+# 使っていない using
+dotnet_diagnostic.IDE0005.severity = error
+# 使っていない private のメンバー、読まれない private のメンバー
+dotnet_diagnostic.IDE0051.severity = error
+dotnet_diagnostic.IDE0052.severity = error
+# 使っていない引数、使われない代入
+dotnet_diagnostic.IDE0060.severity = error
+dotnet_diagnostic.IDE0059.severity = error
+# readonly にできるフィールド
+dotnet_diagnostic.IDE0044.severity = error
+# アクセス修飾子の書き忘れ（インターフェースのメンバーには書かない）
+dotnet_diagnostic.IDE0040.severity = error
+dotnet_style_require_accessibility_modifiers = for_non_interface_members
+# 名前の規則（下で決める）
+dotnet_diagnostic.IDE1006.severity = error
+
+# 外す物。理由を書く。
+# 文書コメントの無い公開メンバー。文書コメントの出力は、IDE0005 を出すためだけに有効にしていて、
+# 文書コメントをそろえることは、この検査の目的ではない。テストの公開クラスにも出る
+dotnet_diagnostic.CS1591.severity = none
+# アセンブリに版を付ける。Unity のアセンブリは版を付けない（版はパッケージの定義ファイルに書く）
+dotnet_diagnostic.CA1016.severity = none
+# 公開のフィールド。Unity では、MonoBehaviour の公開のフィールドが、インスペクターに出る保存先になる
+dotnet_diagnostic.CA1051.severity = none
+
+# 名前の規則: 今のコードの書き方をそのまま決まりにする。
+# 定数のフィールドは、大文字で始める
+dotnet_naming_rule.constant_fields_are_pascal.symbols = constant_fields
+dotnet_naming_rule.constant_fields_are_pascal.style = pascal
+dotnet_naming_rule.constant_fields_are_pascal.severity = error
+dotnet_naming_symbols.constant_fields.applicable_kinds = field
+dotnet_naming_symbols.constant_fields.required_modifiers = const
+dotnet_naming_style.pascal.capitalization = pascal_case
+# private のフィールドは _ で始める（定数は、上の規則が先に当たる）
+dotnet_naming_rule.private_fields_start_with_underscore.symbols = private_fields
+dotnet_naming_rule.private_fields_start_with_underscore.style = underscore_camel
+dotnet_naming_rule.private_fields_start_with_underscore.severity = error
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.underscore_camel.required_prefix = _
+dotnet_naming_style.underscore_camel.capitalization = camel_case
+# インターフェースは I で、型引数は T で始める
+dotnet_naming_rule.interfaces_start_with_i.symbols = interfaces
+dotnet_naming_rule.interfaces_start_with_i.style = i_pascal
+dotnet_naming_rule.interfaces_start_with_i.severity = error
+dotnet_naming_symbols.interfaces.applicable_kinds = interface
+dotnet_naming_style.i_pascal.required_prefix = I
+dotnet_naming_style.i_pascal.capitalization = pascal_case
+dotnet_naming_rule.type_parameters_start_with_t.symbols = type_parameters
+dotnet_naming_rule.type_parameters_start_with_t.style = t_pascal
+dotnet_naming_rule.type_parameters_start_with_t.severity = error
+dotnet_naming_symbols.type_parameters.applicable_kinds = type_parameter
+dotnet_naming_style.t_pascal.required_prefix = T
+dotnet_naming_style.t_pascal.capitalization = pascal_case
+
+# テストのコードでだけ外す物。
+[Packages/com.kamahir0.screen-management/Tests/**.cs]
+# 名前の下線。テストの名前は、下線で区切って書く（変更記録と仕様が、この名前でテストを指す）
+dotnet_diagnostic.CA1707.severity = none
+# キャンセルのトークンを渡していない呼び出し。テストは、渡さない呼び方もわざと通す
+dotnet_diagnostic.CA2016.severity = none
+# 引数に直接書いた配列を static readonly にする。速さのための指摘で、テストでは、期待する値をその場に書くほうが読みやすい
+dotnet_diagnostic.CA1861.severity = none
+# System.Exception を直接投げる。テストの補助が、型を問わない失敗を表すのに使う
+dotnet_diagnostic.CA2201.severity = none

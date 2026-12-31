@@ -26,7 +26,10 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class BattleDirector : MonoBehaviour
     {
+        // README の例が呼ぶ形に合わせた、中身の無い見本。引数は使わず、実体のデータにも触らない。
+#pragma warning disable CA1822, IDE0060
         public UniTask<BattleResult> PlayAsync(BattleArgs args, CancellationToken cancellationToken)
+#pragma warning restore CA1822, IDE0060
         {
             return UniTask.FromResult(BattleResult.Win);
         }

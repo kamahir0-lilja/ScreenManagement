@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using UnityEngine.SceneManagement;
+
 namespace Lilja.ScreenManagement
 {
     /// <summary>
@@ -8,7 +11,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// この Session が足した Layer。奥から手前の順。
         /// </summary>
-        System.Collections.Generic.IReadOnlyList<SessionLayer> Layers { get; }
+        IReadOnlyList<SessionLayer> Layers { get; }
 
         /// <summary>
         /// 先頭の Session（覆われていない Session）かどうか。
@@ -19,6 +22,6 @@ namespace Lilja.ScreenManagement
         /// この Session のシーン。Screen のプレハブから生成した物も、ここに置かれる。
         /// シーンができる前と、上の Session の都合で降ろされている間は、無効な値になる。
         /// </summary>
-        UnityEngine.SceneManagement.Scene Scene { get; }
+        Scene Scene { get; }
     }
 }

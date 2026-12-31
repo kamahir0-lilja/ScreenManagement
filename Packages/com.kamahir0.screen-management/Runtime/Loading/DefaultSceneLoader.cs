@@ -1,3 +1,4 @@
+using System.IO;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine.SceneManagement;
@@ -12,17 +13,14 @@ namespace Lilja.ScreenManagement
         #region ISceneLoader
 
         /// <inheritdoc />
-        public async UniTask<Scene> LoadSceneAsync(
-            string sceneName,
-            CancellationToken cancellationToken
-        )
+        public async UniTask<Scene> LoadSceneAsync(string sceneName, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             var op = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Additive);
             if (op == null)
             {
-                throw new System.IO.FileNotFoundException(
+                throw new FileNotFoundException(
                     $"[Lilja.ScreenManagement] シーン '{sceneName}' をロードできませんでした。ビルド設定（Build Settings）にシーンが登録されているか確認してください。"
                 );
             }

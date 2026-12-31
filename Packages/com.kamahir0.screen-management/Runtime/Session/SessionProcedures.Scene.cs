@@ -5,6 +5,7 @@ using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
 
 namespace Lilja.ScreenManagement
 {
@@ -87,7 +88,7 @@ namespace Lilja.ScreenManagement
                 if (string.IsNullOrEmpty(sceneName))
                 {
                     // 作るだけの空のシーン。アクティブにはしない。アクティブにすると、照明の設定がこのシーンの物（既定値）に変わる
-                    session.SetScene(SceneManager.CreateScene(context.NextSceneName(session)), null);
+                    session.SetScene(SceneManager.CreateScene(SessionContext.NextSceneName(session)), null);
                 }
                 else
                 {
@@ -123,10 +124,7 @@ namespace Lilja.ScreenManagement
             }
             catch
             {
-                await RunSafelyAsync(
-                    () => CloseSceneAsync(context, session),
-                    $"{session.GetType().Name} のシーンの片付け"
-                );
+                await RunSafelyAsync(() => CloseSceneAsync(session), $"{session.GetType().Name} のシーンの片付け");
                 throw;
             }
 
@@ -137,7 +135,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// Session のシーンを降ろす。中に残っている物は、シーンと一緒に破棄される。
         /// </summary>
-        private static async UniTask CloseSceneAsync(SessionContext context, SessionBase session)
+        private static async UniTask CloseSceneAsync(SessionBase session)
         {
             if (!session.HasScene)
             {
@@ -233,7 +231,7 @@ namespace Lilja.ScreenManagement
                 loading = screen.InvokeOnPrefabLoading();
                 // 所属する Session のシーンに、直接生成する。生成してから移すと、Awake の時点では別のシーンにいることになる
                 // 経緯: session-scene / テスト: Prefab_is_instantiated_into_session_scene
-                instance = UnityEngine.Object.Instantiate(
+                instance = Object.Instantiate(
                     screen.PrefabReference.Prefab,
                     new InstantiateParameters { scene = session.Scene }
                 );
@@ -250,7 +248,7 @@ namespace Lilja.ScreenManagement
                 {
                     screen.PrefabRoot = null;
                     session.Retire(instance);
-                    UnityEngine.Object.Destroy(instance);
+                    Object.Destroy(instance);
                 }
                 else
                 {
@@ -292,9 +290,7 @@ namespace Lilja.ScreenManagement
         /// <param name="temporarily">上の Session の都合で降ろすなら true。閉じるなら false</param>
         private static void UnloadPrefab(ScreenBase screen, bool temporarily)
         {
-            var unloaded = temporarily
-                ? ScreenPrefabState.TemporarilyUnloaded
-                : ScreenPrefabState.NotLoaded;
+            var unloaded = temporarily ? ScreenPrefabState.TemporarilyUnloaded : ScreenPrefabState.NotLoaded;
 
             if (screen.PrefabState != ScreenPrefabState.Loaded)
             {
@@ -324,7 +320,7 @@ namespace Lilja.ScreenManagement
                 // 破棄は、フレームの終わりまで遅れる。それまでの間、Session の部品として返さないように、覚えておく
                 // 経緯: session-scene / テスト: Session_does_not_receive_parts_of_screen_just_closed
                 screen.Slot?.Owner.Retire(screen.PrefabRoot);
-                UnityEngine.Object.Destroy(screen.PrefabRoot);
+                Object.Destroy(screen.PrefabRoot);
                 screen.PrefabRoot = null;
             }
             else if (screen.IsLoadedNotified)
@@ -666,7 +662,7 @@ namespace Lilja.ScreenManagement
                 {
                     if (session.SceneState != SessionSceneState.Unloaded)
                     {
-                        await UnloadSessionAsync(context, session);
+                        await UnloadSessionAsync(session);
                         session.SceneState = SessionSceneState.Unloaded;
                     }
                 }
@@ -722,7 +718,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// Session を降ろす。Screen のプレハブから生成した物を破棄してから、シーンを降ろす。
         /// </summary>
-        private static async UniTask UnloadSessionAsync(SessionContext context, SessionBase session)
+        private static async UniTask UnloadSessionAsync(SessionBase session)
         {
             // 手前の Layer から降ろす。奥から降ろすと、手前が頼っている物（DI のスコープの親など）が先に消える
             // 経緯: session-screen-layer / テスト: Unload_and_restore_follow_layer_order
@@ -737,10 +733,7 @@ namespace Lilja.ScreenManagement
 
             // シーンは、中の Screen の物を全部破棄してから降ろす。シーンごと破棄すると、破棄の順が保証されない
             // 経緯: session-scene / テスト: Scene_is_unloaded_after_prefabs_and_restored_before_them
-            await RunSafelyAsync(
-                () => CloseSceneAsync(context, session),
-                $"{session.GetType().Name} のシーンを降ろす"
-            );
+            await RunSafelyAsync(() => CloseSceneAsync(session), $"{session.GetType().Name} のシーンを降ろす");
         }
 
         /// <summary>
@@ -866,11 +859,7 @@ namespace Lilja.ScreenManagement
             foreach (var layer in session.LayerList)
             {
                 var screen = layer.CurrentScreen;
-                if (
-                    screen != null
-                    && screen.PrefabState == ScreenPrefabState.Loaded
-                    && screen.PrefabRoot != null
-                )
+                if (screen != null && screen.PrefabState == ScreenPrefabState.Loaded && screen.PrefabRoot != null)
                 {
                     return true;
                 }

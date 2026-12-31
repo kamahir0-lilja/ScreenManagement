@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -6,6 +7,8 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
 
 namespace Lilja.ScreenManagement.Tests
 {
@@ -14,8 +17,11 @@ namespace Lilja.ScreenManagement.Tests
     /// </summary>
     public abstract class ScreenManagementTestBase
     {
+        // テストの枠組みが、テストクラスの実体を通して呼ぶ。static にしない。
+#pragma warning disable CA1822
         [UnityTearDown]
-        public System.Collections.IEnumerator TearDown()
+        public IEnumerator TearDown()
+#pragma warning restore CA1822
         {
             // 観測されなかった例外の報告が、後続のテストに紛れ込まないよう、ここで吐き出させる
             GC.Collect();
@@ -40,7 +46,10 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var scene = SceneManager.GetSceneAt(i);
                 // テストの土台のシーンは残す
-                if (scene.name.StartsWith("InitTestScene") || scene == active && SceneManager.sceneCount == 1)
+                if (
+                    scene.name.StartsWith("InitTestScene", StringComparison.Ordinal)
+                    || scene == active && SceneManager.sceneCount == 1
+                )
                 {
                     continue;
                 }
@@ -141,7 +150,7 @@ namespace Lilja.ScreenManagement.Tests
             {
                 canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             }
-            root.AddComponent<UnityEngine.UI.GraphicRaycaster>();
+            root.AddComponent<GraphicRaycaster>();
 
             var target = new GameObject(name, typeof(RectTransform));
             target.transform.SetParent(root.transform, false);
@@ -149,7 +158,7 @@ namespace Lilja.ScreenManagement.Tests
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
             rect.sizeDelta = Vector2.zero;
-            target.AddComponent<UnityEngine.UI.Image>().raycastTarget = raycastTarget;
+            target.AddComponent<Image>().raycastTarget = raycastTarget;
             return key;
         }
 
@@ -232,7 +241,7 @@ namespace Lilja.ScreenManagement.Tests
         {
             if (_holder != null)
             {
-                UnityEngine.Object.Destroy(_holder);
+                Object.Destroy(_holder);
                 _holder = null;
             }
             _templates.Clear();
@@ -246,7 +255,7 @@ namespace Lilja.ScreenManagement.Tests
             {
                 _holder = new GameObject("TestPrefabTemplates");
                 _holder.SetActive(false);
-                UnityEngine.Object.DontDestroyOnLoad(_holder);
+                Object.DontDestroyOnLoad(_holder);
             }
 
             var root = new GameObject(name, typeof(RectTransform));

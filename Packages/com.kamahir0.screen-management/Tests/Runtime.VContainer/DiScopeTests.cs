@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Threading;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
@@ -145,7 +144,9 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 // Session のシーンに、共有するスコープを置く
-                context.Scenes().Register("Shared", scene => TestSceneLoader.AddRoot(scene, "SharedScope", typeof(BackScope)));
+                context
+                    .Scenes()
+                    .Register("Shared", scene => TestSceneLoader.AddRoot(scene, "SharedScope", typeof(BackScope)));
                 ScriptSession session = null;
                 var front = new FrontScreen(() => session.Part<BackScope>());
                 var release = new UniTaskCompletionSource<string>();
@@ -162,7 +163,11 @@ namespace Lilja.ScreenManagement.Tests
 
                 // シーンが先に用意されるので、Screen のスコープは、シーンのスコープの子になれる
                 var firstParent = session.Part<BackScope>();
-                Assert.AreSame(firstParent, front.Scope.Parent, "Screen のスコープの親が、Session のシーンのスコープになる");
+                Assert.AreSame(
+                    firstParent,
+                    front.Scope.Parent,
+                    "Screen のスコープの親が、Session のシーンのスコープになる"
+                );
                 var firstService = firstParent.Container.Resolve<SharedService>();
                 Assert.AreSame(firstService, front.Scope.Container.Resolve<Consumer>().Service);
 

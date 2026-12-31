@@ -43,8 +43,10 @@
   "verify": [
     [
       "npm run --silent test:workflow",
-      "node --test tests/package.test.mjs"
+      "node --test tests/package.test.mjs",
+      "./scripts/dotnet.sh csharpier check Packages/com.kamahir0.screen-management"
     ],
+    "./scripts/analyze.sh",
     "./scripts/test-unity.sh"
   ],
   "spikePaths": [

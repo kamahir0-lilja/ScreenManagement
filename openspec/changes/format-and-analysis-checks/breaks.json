@@ -1,0 +1,366 @@
+[
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/PrefabCache.cs",
+    "from": "var isFirst = !_entries.TryGetValue(key, out var entry);",
+    "to": "_entries.Remove(key); var isFirst = !_entries.TryGetValue(key, out var entry);",
+    "test": "Same_prefab_key_is_loaded_once_while_loading",
+    "confirmed": "44ea4f8c7053"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/PrefabCache.cs",
+    "from": "if (entry.Count > 0 || !entry.IsLoaded)",
+    "to": "if (entry.Count > 0)",
+    "test": "Prefab_reacquired_while_loading_joins_the_same_load",
+    "confirmed": "809583a0861d"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/PrefabCache.cs",
+    "from": "                release?.Dispose();\n            }\n            catch (Exception exception)\n            {\n                SessionProcedures.Log($\"プレハブ '{entry.Key}' の解放\"",
+    "to": "            }\n            catch (Exception exception)\n            {\n                SessionProcedures.Log($\"プレハブ '{entry.Key}' の解放\"",
+    "test": "Prefab_asset_is_loaded_and_released_once_per_screen",
+    "confirmed": "c2d685a095f1"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/PrefabCache.cs",
+    "from": "                release?.Dispose();\n            }\n            catch (Exception exception)\n            {\n                SessionProcedures.Log($\"プレハブ '{entry.Key}' の解放\"",
+    "to": "                release.Dispose();\n            }\n            catch (Exception exception)\n            {\n                SessionProcedures.Log($\"プレハブ '{entry.Key}' の解放\"",
+    "test": "Provider_without_release_works",
+    "confirmed": "477b898c5aa0"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "from": "startContext != null && startContext.IsOperating ? startContext.OperationSerial : 0;",
+    "to": "0;",
+    "test": "Waiting_for_result_inside_hook_does_not_hang",
+    "confirmed": "ae0206423369"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "from": "if (!sameOperation)",
+    "to": "if (false)",
+    "test": "Result_set_inside_hook_resumes_waiter_after_operation",
+    "confirmed": "c471ccf8cf50"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "from": "if (!sameOperation)",
+    "to": "if (false)",
+    "test": "Waiter_can_show_next_screen_after_screen_fails_inside_hook",
+    "confirmed": "165731dc25b7"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "from": "var context = Context ?? LastContext ?? startContext;",
+    "to": "var context = Context ?? startContext;",
+    "test": "Wait_started_before_show_resumes_after_operation_when_disposed",
+    "confirmed": "1214c50b47f7"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
+    "from": "if (!IsLoadedNotified)",
+    "to": "if (false)",
+    "test": "Too_many_canvases_fails_show_without_view_hooks",
+    "confirmed": "1c4896b67c47"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
+    "from": "                _lifetime.Cancel();",
+    "to": "                _lifetime.Cancel(); _lifetime.Dispose();",
+    "test": "View_token_is_canceled_when_view_is_unloaded",
+    "confirmed": "4071e78a888c"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
+    "from": "SessionProcedures.Log($\"{GetType().Name} の寿命の通知\", exception);",
+    "to": "throw;",
+    "test": "Exception_in_lifetime_callback_does_not_leave_session_stacked",
+    "confirmed": "462aa79b4e64"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
+    "from": "if (LayerBase + 1 + _layers.Count > SessionProcedures.MaxLayerSerial)",
+    "to": "if (false)",
+    "test": "Session_can_add_layers_up_to_the_total_limit",
+    "confirmed": "bbf014938bef"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
+    "from": "            if (slot.Owner != this)\n",
+    "to": "            if (false)\n",
+    "test": "Covered_session_cannot_close_layer_of_upper_session",
+    "confirmed": "0e25cc0054c4"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
+    "from": "|| _lowerToken.IsCancellationRequested;",
+    "to": ";",
+    "test": "Cancel_does_not_resume_middle_session_of_three",
+    "confirmed": "114bd44f27b4"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
+    "from": "                    if (held.Key == key)\n",
+    "to": "                    if (false)\n",
+    "test": "Preload_failure_of_repeated_key_is_logged_once",
+    "confirmed": "ade3183bcdc2"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionContext.cs",
+    "from": "System.Threading.Interlocked.Increment(ref _sceneSerial)",
+    "to": "1",
+    "test": "Two_contexts_can_hold_sessions_at_the_same_time",
+    "confirmed": "adaa2663d4aa"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionLayer.cs",
+    "from": "public bool IsValid => _owner != null && _owner.State != SessionState.Closed;",
+    "to": "public bool IsValid => _owner != null;",
+    "test": "Layer_value_becomes_invalid_when_session_closes",
+    "confirmed": "54a17a9bd8d9"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "if (hasAsset && context.Cover != null)",
+    "to": "if (false)",
+    "test": "Lower_is_stopped_before_upper_scene_loads_when_covered",
+    "confirmed": "79ea8086b452"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "new InstantiateParameters { scene = session.Scene }",
+    "to": "new InstantiateParameters()",
+    "test": "Prefab_is_instantiated_into_session_scene",
+    "confirmed": "f390fd9a4ac6"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "                    session.Retire(instance);\n                    UnityEngine.Object.Destroy(instance);",
+    "to": "                    session.Retire(instance);",
+    "test": "Loading_scope_dispose_failure_destroys_the_instance",
+    "confirmed": "ae2bb75b1a54"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "                    screen.ReleasePrefabReference();\n                    screen.PrefabState = ScreenPrefabState.NotLoaded;",
+    "to": "                    screen.PrefabState = ScreenPrefabState.NotLoaded;",
+    "test": "Initialize_failure_releases_preloaded_assets",
+    "confirmed": "8c2e7cd8b0d3"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "screen.Slot?.Owner.Retire(screen.PrefabRoot);",
+    "to": "",
+    "test": "Session_does_not_receive_parts_of_screen_just_closed",
+    "confirmed": "17b07c12e56e"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "var baseOrder = serial * OrdersPerLayer;",
+    "to": "var baseOrder = serial * 40;",
+    "test": "Canvas_order_follows_layer_serial_across_sessions",
+    "confirmed": "4c52c208950c"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "if (EffectiveBelowMode(context, stack[i]) == BelowMode.KeepActive)",
+    "to": "if (false)",
+    "test": "Lower_stays_active_under_keep_active_screen_called_by_session_without_views",
+    "confirmed": "c801479652c9"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "if (raycaster.enabled)",
+    "to": "if (true)",
+    "test": "Covering_disables_enabled_raycasters_and_restores_only_those",
+    "confirmed": "be9cb23c1b5a"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "GuardSelectionAsync(context).Forget();",
+    "to": "",
+    "test": "Selection_does_not_stay_on_lower_session_kept_active",
+    "confirmed": "b44abc9f3b58"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "if (session.IsEnding)\n                {\n                    continue;",
+    "to": "if (false)\n                {\n                    continue;",
+    "test": "Screen_closed_while_unloaded_gets_view_unload_only_once",
+    "confirmed": "f9950ba210fd"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "            session.SceneState = SessionSceneState.Active;\n            session.IsSceneReloaded = true;\n\n            // 降ろしてあった Screen の物は、この後すぐ",
+    "to": "            session.IsSceneReloaded = true;\n\n            // 降ろしてあった Screen の物は、この後すぐ",
+    "test": "Reopened_scene_is_not_loaded_again_when_upper_session_returns",
+    "confirmed": "78331605cf04"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "Screen_on_layer_is_restored_when_replacement_fails_after_reopen\n            await RestoreScreensAsync(context, session);",
+    "to": "Screen_on_layer_is_restored_when_replacement_fails_after_reopen",
+    "test": "Screen_on_layer_is_restored_when_replacement_fails_after_reopen",
+    "confirmed": "392508b8f56d"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "if (!session.HasScene || !session.IsSceneAsset)",
+    "to": "if (!session.HasScene)",
+    "test": "Created_scene_is_not_made_active",
+    "confirmed": "85bdd32a3f79"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "if (original.IsValid() && original.isLoaded && SceneManager.GetActiveScene() != original)",
+    "to": "if (false)",
+    "test": "Active_scene_returns_to_original_when_scene_sessions_close",
+    "confirmed": "965334fdfee5"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "var layerBase = below == null ? 0 : below.LayerBase + 1 + below.LayerList.Count;",
+    "to": "var layerBase = below == null ? 0 : below.LayerBase + 1;",
+    "test": "Canvas_order_follows_layer_serial_across_sessions",
+    "confirmed": "d7af8c83919b"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "if (layerBase > MaxLayerSerial)",
+    "to": "if (false)",
+    "test": "Session_cannot_be_called_when_no_layer_serial_is_left",
+    "confirmed": "aa8dbe637dd3"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "if (lower != null && context.Top == lower && !lower.IsEnding)",
+    "to": "if (lower != null && context.Top == lower)",
+    "test": "Lower_canceled_during_upper_scene_load_is_not_resumed",
+    "confirmed": "7e97d09e7b15"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "if (!run.Status.IsCompleted() && !context.IsOperating)",
+    "to": "if (false)",
+    "test": "Cover_is_lifted_when_session_with_scene_shows_no_screen",
+    "confirmed": "58edf6ba5846"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "                session.ReleasePreloads();\n\n                context.Stack.Remove(session);",
+    "to": "\n                context.Stack.Remove(session);",
+    "test": "Preloaded_prefab_is_released_when_session_closes",
+    "confirmed": "6a2ddfd71a1c"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "                UncoverLaterAsync(session).Forget();\n                throw;",
+    "to": "                throw;",
+    "test": "Cover_is_lifted_when_first_show_of_session_with_scene_fails",
+    "confirmed": "8f508b121404"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "Array.Sort(ordered, (x, y) => x.Layer.Index.CompareTo(y.Layer.Index));",
+    "to": "",
+    "test": "Batch_is_loaded_from_back_layer_regardless_of_argument_order",
+    "confirmed": "234c67c30d37"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "kept.Add(assignment.Screen);",
+    "to": "",
+    "test": "Kept_screen_survives_failed_batch",
+    "confirmed": "ba681488601e"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "assignment.Screen.NoteContext(context);",
+    "to": "",
+    "test": "Wait_started_before_show_resumes_after_operation_when_show_fails",
+    "confirmed": "79a36c4e7afb"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "await ReopenSessionAsync(context, session);",
+    "to": "",
+    "test": "Scene_is_reopened_on_next_show_after_failed_restore",
+    "confirmed": "60c6e2685156"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "                                await TeardownScreenAsync(layer, ordered[i].DisposePrevious);\n                            }\n                        }\n\n                        // 出そうとした Screen を片付けて",
+    "to": "                            }\n                        }\n\n                        // 出そうとした Screen を片付けて",
+    "test": "Failed_cover_closes_the_screen_being_replaced",
+    "confirmed": "249eec4d2a7c"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "                        DiscardUnshown(session, ordered, kept);\n                        throw;\n                    }\n\n                    coveredHere = true;",
+    "to": "                        throw;\n                    }\n\n                    coveredHere = true;",
+    "test": "Failed_cover_releases_acquired_assets",
+    "confirmed": "7285dea0928c"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "await CloseScreenAsync(screen.Slot, !kept.Contains(screen));",
+    "to": "await CloseScreenAsync(screen.Slot, true);",
+    "test": "Kept_screen_survives_view_load_failure_in_batch",
+    "confirmed": "25cb80e3f309"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "if (coveredHere)",
+    "to": "if (false)",
+    "test": "Failed_show_with_transition_lifts_the_cover",
+    "confirmed": "764e4db0c962"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "            DiscardUnshown(session, ordered, kept);\n            failure.Throw();",
+    "to": "            failure.Throw();",
+    "test": "Preload_failure_disposes_screens_and_releases_preloaded_assets",
+    "confirmed": "e3aaa16d4f8f"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/PrefabCache.cs",
+    "from": "                await UniTask.SwitchToMainThread(CancellationToken.None);\n                reference.Dispose();",
+    "to": "                reference.Dispose();",
+    "test": "Show_canceled_from_another_thread_cleans_up_on_main_thread",
+    "confirmed": "e1e752d5db9d"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "from": "await UniTask.SwitchToMainThread(CancellationToken.None);",
+    "to": "await UniTask.CompletedTask;",
+    "test": "Waiter_resumes_on_main_thread_when_canceled_from_another_thread",
+    "confirmed": "009a3ff9c4e5"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "await UniTask.SwitchToMainThread(CancellationToken.None);",
+    "to": "await UniTask.CompletedTask;",
+    "test": "Cancel_from_another_thread_closes_on_main_thread",
+    "confirmed": "f16eecae72ba"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "await RunSafelyAsync(() => CloseSceneAsync(session), $\"{session.GetType().Name} のシーンを降ろす\");",
+    "to": "await RunSafelyAsync(() => UniTask.CompletedTask, $\"{session.GetType().Name} のシーンを降ろす\");",
+    "test": "Session_scene_is_unloaded_when_session_closes",
+    "confirmed": "45c2d3f608ce"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "if (i == stack.Count - 1)",
+    "to": "if (false)",
+    "test": "Input_reaches_camera_space_view_of_upper_session",
+    "confirmed": "57bcfb5982f7"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "raycaster.enabled = false;",
+    "to": "",
+    "test": "Lower_session_gets_no_input_from_the_moment_upper_is_called",
+    "confirmed": "8f4775606f18"
+  }
+]

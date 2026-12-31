@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -9,7 +8,10 @@ namespace Lilja.ScreenManagement
     /// <summary>
     /// Screen の、引数と結果の型によらない部分。直接は継承せず、<see cref="Screen{TArgs, TResult}"/> か <see cref="Screen{TArgs}"/> を継承する。
     /// </summary>
+    // 持っている IDisposable（キャンセルの元）は、Screen を破棄する手続きが片付ける。IDisposable にすると、公開の形が変わる。
+#pragma warning disable CA1001
     public abstract class ScreenBase : IScreen, ISessionCallerInternal
+#pragma warning restore CA1001
     {
         // 外のアセンブリから、この型を直接継承させない
         private protected ScreenBase() { }
@@ -118,10 +120,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// 入場。Layer に出されたときと、載っている Session が先頭に戻ったときに呼ばれる。
         /// </summary>
-        protected virtual UniTask EnterAsync(
-            ScreenEnterContext context,
-            CancellationToken cancellationToken
-        )
+        protected virtual UniTask EnterAsync(ScreenEnterContext context, CancellationToken cancellationToken)
         {
             return UniTask.CompletedTask;
         }
@@ -129,10 +128,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// 退場。Layer から閉じられるときと、載っている Session が覆われるときに呼ばれる。
         /// </summary>
-        protected virtual UniTask ExitAsync(
-            ScreenExitContext context,
-            CancellationToken cancellationToken
-        )
+        protected virtual UniTask ExitAsync(ScreenExitContext context, CancellationToken cancellationToken)
         {
             return UniTask.CompletedTask;
         }
