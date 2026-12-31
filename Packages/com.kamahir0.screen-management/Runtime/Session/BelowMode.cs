@@ -1,23 +1,12 @@
 namespace Lilja.ScreenManagement
 {
-    /// <summary>
-    /// Session を呼んだときの、下にある Session（そのシーンと、中の Screen のプレハブから生成した物）の扱い。呼ばれる側が選ぶ。
-    /// </summary>
+    /// <summary> Session を呼んだときの、背後の Session の扱い </summary>
     public enum BelowMode
     {
-        /// <summary>
-        /// 下を止める（シーンのルートを非アクティブにする）。閉じたときに元に戻す。既定。
-        /// </summary>
+        /// <summary> シーンのルートを非アクティブにし、最前面に戻るときに戻す。既定 </summary>
         Deactivate,
 
-        /// <summary>
-        /// 下を降ろす（シーンごと破棄する）。閉じたときに作り直す。メモリを空けたいときに選ぶ。
-        /// </summary>
+        /// <summary> シーンとインスタンスを破棄し、最前面に戻るときに再生成する </summary>
         Unload,
-
-        /// <summary>
-        /// 下をそのまま動かし続ける。
-        /// </summary>
-        KeepActive,
     }
 }

@@ -18,7 +18,10 @@ namespace Lilja.ScreenManagement.Editor
         [MenuItem("Lilja/Dependencies/ScreenManagement/Install UniTask")]
         private static void InstallUniTask()
         {
-            InstallPackage("https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask", "UniTask");
+            InstallPackage(
+                "https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask",
+                "UniTask"
+            );
         }
 #endif
 

@@ -1,0 +1,344 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
+
+namespace Lilja.ScreenManagement
+{
+    /// <summary> Session の内部の状態。利用者が継承する <see cref="SessionBase"/> から分けて持つ </summary>
+    // キャンセルの元は、閉じた後もトークンを読めるように、破棄しないで残す
+#pragma warning disable CA1001
+    internal sealed class SessionCore
+#pragma warning restore CA1001
+    {
+        private readonly List<SessionLayer> _layerValues = new();
+        private readonly List<Preload> _preloads = new();
+        private readonly List<GameObject> _rootBuffer = new();
+
+        // 破棄を頼んだインスタンス。フレームの終わりまでは、シーンに残っている
+        private readonly List<GameObject> _dyingInstances = new();
+
+        private CancellationTokenSource _lifetime;
+        private CancellationTokenSource _sceneLifetime;
+        private CancellationToken _callerToken;
+        private CancellationToken _belowToken;
+        private CancellationTokenRegistration _callerRegistration;
+        private CancellationTokenRegistration _belowRegistration;
+
+        /// <summary> この状態の持ち主。利用者が書いた Session </summary>
+        public SessionBase Owner { get; }
+
+        public SessionContext Context { get; private set; }
+
+        public SessionState State { get; set; }
+
+        public bool IsTop => Context != null && Context.Top == this;
+
+        /// <summary> 閉じている途中か、これから閉じることが決まっているか </summary>
+        // キャンセルの通知が届く順は決まっていないので、状態だけでなく、トークンも直接見る
+        public bool IsEnding =>
+            State == SessionState.Closing
+            || State == SessionState.Closed
+            // 経緯: session-screen-layer / テスト: Cancel_does_not_resume_lower_session_when_upper_was_called_later
+            || _callerToken.IsCancellationRequested
+            // 経緯: session-screen-layer / テスト: Cancel_does_not_resume_middle_session_of_three
+            || _belowToken.IsCancellationRequested;
+
+        public CancellationToken LifetimeToken => _lifetime?.Token ?? CancellationToken.None;
+
+        public List<ScreenLayer> Layers { get; } = new();
+
+        public IReadOnlyList<SessionLayer> LayerValues => _layerValues;
+
+        /// <summary> 描画の順の通し番号の、最初の番号。シーンが使い、Layer が続きを使う </summary>
+        public int FirstSerial { get; private set; }
+
+        /// <summary> 出したことがあり、まだ破棄していない Screen </summary>
+        public HashSet<ScreenCore> OwnedScreens { get; } = new();
+
+        public string SceneName { get; set; }
+
+        public Scene Scene { get; private set; }
+
+        /// <summary> 今のシーンを読み込んだローダー。基盤が作った空のシーンなら null </summary>
+        public ISceneLoader SceneLoader { get; private set; }
+
+        public bool HasScene => Scene.IsValid() && Scene.isLoaded;
+
+        /// <summary> シーンのアセットを読み込んであるか。基盤が作った空のシーンなら false </summary>
+        public bool HasSceneAsset => HasScene && SceneLoader != null;
+
+        public CancellationToken SceneToken => _sceneLifetime?.Token ?? new CancellationToken(true);
+
+        public SessionSceneState SceneState { get; set; }
+
+        public BelowMode BelowMode { get; set; }
+
+        /// <summary> 背後にいる間に、シーンが再生成されたか </summary>
+        public bool IsSceneReloaded { get; set; }
+
+        /// <summary> 背後の Session に <see cref="BelowMode.Deactivate"/> を効かせ始めたか </summary>
+        public bool IsDeactivatingBelow { get; set; }
+
+        /// <summary> 背後に回った通知を届けて、戻った通知をまだ届けていないか </summary>
+        public bool IsPausedNotified { get; set; }
+
+        /// <summary> 基盤が非アクティブにしたルート。戻すときは、これだけを戻す </summary>
+        public List<GameObject> DeactivatedRoots { get; } = new();
+
+        /// <summary> 基盤が無効にしたレイキャスター。戻すときは、これだけを戻す </summary>
+        public List<BaseRaycaster> DisabledRaycasters { get; } = new();
+
+        /// <summary> 見せる物（シーンのアセットか、Screen のインスタンス）があるか </summary>
+        public bool HasVisibleContent
+        {
+            get
+            {
+                if (HasSceneAsset)
+                {
+                    return true;
+                }
+
+                foreach (var layer in Layers)
+                {
+                    if (layer.Screen != null && layer.Screen.Instance != null)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        public SessionCore(SessionBase owner)
+        {
+            Owner = owner;
+        }
+
+        /// <summary> 呼ばれた Session を、コンテキストと、背後の Session の寿命につなぐ </summary>
+        public void Attach(
+            SessionContext context,
+            SessionCore below,
+            int firstSerial,
+            CancellationToken callerToken
+        )
+        {
+            Context = context;
+            FirstSerial = firstSerial;
+            _callerToken = callerToken;
+            _belowToken = below?.LifetimeToken ?? CancellationToken.None;
+            _lifetime = new CancellationTokenSource();
+            _callerRegistration = callerToken.Register(CancelLifetime);
+            // 背後の Session が閉じるときは、トークンを渡されていなくても、上から順に閉じる
+            // 経緯: session-screen-layer / テスト: Canceling_lower_session_closes_upper_sessions_first
+            _belowRegistration = _belowToken.Register(CancelLifetime);
+        }
+
+        public void Detach()
+        {
+            _callerRegistration.Dispose();
+            _belowRegistration.Dispose();
+        }
+
+        public void CancelLifetime() =>
+            SessionProcedures.CancelSafely(_lifetime, "Session の終了の通知");
+
+        public void SetScene(Scene scene, ISceneLoader loader)
+        {
+            Scene = scene;
+            SceneLoader = loader;
+        }
+
+        public void ClearScene()
+        {
+            SetScene(default, null);
+            _dyingInstances.Clear();
+            DeactivatedRoots.Clear();
+            DisabledRaycasters.Clear();
+        }
+
+        public UniTask NotifySceneLoadedAsync(CancellationToken cancellationToken)
+        {
+            _sceneLifetime = new CancellationTokenSource();
+            return Owner.InvokeOnSceneLoadedAsync(cancellationToken);
+        }
+
+        /// <summary> シーンをアンロードする直前のフック。直後のフックを届けていなければ、届けない </summary>
+        public void NotifySceneUnload()
+        {
+            if (_sceneLifetime == null)
+            {
+                return;
+            }
+
+            try
+            {
+                Owner.InvokeOnSceneUnload();
+            }
+            catch (Exception exception)
+            {
+                SessionProcedures.Log($"{Owner.Label} の OnSceneUnload", exception);
+            }
+
+            var lifetime = _sceneLifetime;
+            _sceneLifetime = null;
+            SessionProcedures.CancelSafely(lifetime, $"{Owner.Label} のシーンの寿命の通知");
+            lifetime.Dispose();
+        }
+
+        public SessionLayer AddLayer()
+        {
+            SessionProcedures.RequireOperable(this, "Layer を足す");
+            // 経緯: layer-serial-order / テスト: Session_can_add_layers_up_to_the_total_limit
+            SessionProcedures.RequireSerial(FirstSerial + 1 + Layers.Count);
+
+            var layer = new ScreenLayer(this, Layers.Count);
+            Layers.Add(layer);
+            _layerValues.Add(layer.Value);
+            return layer.Value;
+        }
+
+        /// <summary> 自分が足した Layer の実体。別の Session の Layer なら例外 </summary>
+        // 外すと、背後の Session が、呼んだ Session の Layer を渡して、その Screen を閉じられる
+        // 経緯: session-operations / テスト: Covered_session_cannot_close_layer_of_upper_session
+        public ScreenLayer RequireOwnLayer(SessionLayer layer)
+        {
+            var slot = layer.Slot;
+            if (slot.Session != this)
+            {
+                throw new ScreenOperationException("別の Session の Layer は、動かせません。");
+            }
+
+            return slot;
+        }
+
+        public T Require<T>()
+            where T : class
+        {
+            if (!HasScene)
+            {
+                throw new ScreenOperationException(
+                    $"{Owner.Label} のシーンが、ありません。OnSceneLoaded から OnSceneUnload までの間に使ってください。"
+                );
+            }
+
+            T component = null;
+            Scene.GetRootGameObjects(_rootBuffer);
+            foreach (var root in _rootBuffer)
+            {
+                // Screen のインスタンスは、同じシーンにあるが、持ち主が違う
+                if (IsScreenInstance(root))
+                {
+                    continue;
+                }
+
+                component = root.GetComponentInChildren(typeof(T), true) as T;
+                if (component != null)
+                {
+                    break;
+                }
+            }
+
+            _rootBuffer.Clear();
+            return component
+                ?? throw new ScreenOperationException(
+                    $"{Owner.Label} のシーンの中に、{typeof(T).Name} が見つかりません。"
+                );
+        }
+
+        /// <summary> これから破棄するインスタンスを覚える </summary>
+        public void AddDyingInstance(GameObject instance)
+        {
+            _dyingInstances.RemoveAll(dying => dying == null);
+            _dyingInstances.Add(instance);
+        }
+
+        public IDisposable PreloadPrefabs(string[] prefabKeys)
+        {
+            ArgumentNullException.ThrowIfNull(prefabKeys);
+            foreach (var key in prefabKeys)
+            {
+                if (string.IsNullOrEmpty(key))
+                {
+                    throw new ArgumentException(
+                        "[Lilja.ScreenManagement] プレハブのキーが空です。",
+                        nameof(prefabKeys)
+                    );
+                }
+            }
+
+            SessionProcedures.RequireRunning(this, "先読み");
+            var preload = new Preload(this, prefabKeys);
+            _preloads.Add(preload);
+            return preload;
+        }
+
+        public void ReleasePreloads()
+        {
+            foreach (var preload in _preloads.ToArray())
+            {
+                preload.Dispose();
+            }
+        }
+
+        private bool IsScreenInstance(GameObject root)
+        {
+            foreach (var layer in Layers)
+            {
+                if (layer.Screen != null && layer.Screen.Instance == root)
+                {
+                    return true;
+                }
+            }
+
+            // 閉じたばかりの Screen のインスタンスも、フレームの終わりまではシーンに残っている
+            // 経緯: session-scene / テスト: Session_does_not_receive_parts_of_screen_just_closed
+            return _dyingInstances.Contains(root);
+        }
+
+        /// <summary> 1回の先読みで持つ参照の束。Dispose すると、全部手放す </summary>
+        private sealed class Preload : IDisposable
+        {
+            private readonly SessionCore _session;
+            private readonly List<PrefabReference> _references = new();
+
+            public Preload(SessionCore session, string[] keys)
+            {
+                _session = session;
+                foreach (var key in new HashSet<string>(keys))
+                {
+                    var reference = session.Context.PrefabCache.Acquire(key);
+                    _references.Add(reference);
+                    LogFailureAsync(key, reference).Forget();
+                }
+            }
+
+            public void Dispose()
+            {
+                foreach (var reference in _references)
+                {
+                    reference.Dispose();
+                }
+
+                _references.Clear();
+                _session._preloads.Remove(this);
+            }
+
+            private static async UniTaskVoid LogFailureAsync(string key, PrefabReference reference)
+            {
+                try
+                {
+                    await reference.WhenLoadedAsync(CancellationToken.None);
+                }
+                catch (Exception exception)
+                {
+                    SessionProcedures.Log($"プレハブ '{key}' の先読み", exception);
+                }
+            }
+        }
+    }
+}

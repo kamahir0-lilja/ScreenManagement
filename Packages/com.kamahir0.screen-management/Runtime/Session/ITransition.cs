@@ -3,28 +3,16 @@ using Cysharp.Threading.Tasks;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary>
-    /// 画面遷移時のトランジション（フェード演出など）を制御するインターフェース。
-    /// </summary>
+    /// <summary> 画面を隠す演出。フェードなど。どちらも最後まで待ち、途中ではキャンセルしない </summary>
     public interface ITransition
     {
-        /// <summary>
-        /// 画面が覆い隠される演出を行います。
-        /// </summary>
-        /// <param name="cancellationToken">キャンセル用トークン</param>
-        /// <returns>非同期タスク</returns>
+        /// <summary> 画面を隠す </summary>
         UniTask OutAsync(CancellationToken cancellationToken);
 
-        /// <summary>
-        /// 画面の覆いが解除される演出を行います。
-        /// </summary>
-        /// <param name="cancellationToken">キャンセル用トークン</param>
-        /// <returns>非同期タスク</returns>
+        /// <summary> 隠した画面を見せる </summary>
         UniTask InAsync(CancellationToken cancellationToken);
 
-        /// <summary>
-        /// 演出を行わないデフォルトのトランジション。
-        /// </summary>
+        /// <summary> 何もしない演出。既定の演出を使わない Session に指定する </summary>
         static readonly ITransition None = new NoneTransition();
 
         private sealed class NoneTransition : ITransition

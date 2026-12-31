@@ -9,133 +9,101 @@ using Object = UnityEngine.Object;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary>
-    /// Session のシーンと、Screen のプレハブから生成した物を、読み込む・止める・降ろす・作り直す手続き。
-    /// </summary>
+    /// <summary> シーンとインスタンスを、読み込む・非アクティブにする・アンロードする・再生成する手続き </summary>
     internal static partial class SessionProcedures
     {
-        // 描画の順の数値の割り振り。
-        // Session のシーンと、足した Layer に、積まれている Session を通して、下から順に通し番号を付ける。
-        // Canvas の順は「通し番号 × 100 + その中での順」。Canvas の順は 32767 までなので、通し番号は 326 まで。
-        internal const int OrdersPerLayer = 100;
-        internal const int MaxLayerSerial = 326;
+        // Canvas の描画の順は「通し番号 × 100 + その中での順」。Unity の上限が 32767 なので、通し番号は 326 まで。
+        // 通し番号は、スタックの下から順に、Session のシーンと Layer に1つずつ付ける
+        internal const int OrdersPerSerial = 100;
+        internal const int MaxSerial = 326;
 
         private const string PlaceholderSceneName = "ScreenManagementPlaceholder";
 
-        // 1回の処理の中だけで使う、使い回しの入れ物。使った後は必ず空にする（Play をまたいで物を持ち続けないため）
-        private static readonly List<BaseRaycaster> _raycasterBuffer = new(8);
-        private static readonly List<Canvas> _canvasBuffer = new(16);
-        private static readonly List<GameObject> _rootBuffer = new(8);
-
         #region Session のシーン
 
-        /// <summary>
-        /// 呼ばれた Session の、最初のシーンを用意する。
-        /// </summary>
-        private static async UniTask OpenFirstSceneAsync(SessionContext context, SessionBase session)
+        private static async UniTask OpenFirstSceneAsync(
+            SessionContext context,
+            SessionCore session
+        )
         {
-            var sceneName = session.GetSceneName();
-            var hasAsset = !string.IsNullOrEmpty(sceneName);
-
-            List<SessionBase> stoppedEarly = null;
-            if (hasAsset && context.Cover != null)
+            var hasAsset = !string.IsNullOrEmpty(session.SceneName);
+            List<SessionCore> deactivating = null;
+            // 画面を隠している間なら、読み込む前に、背後を非アクティブにする。カメラや音が、両方動かないようにするため
+            // 経緯: session-scene / テスト: Lower_is_stopped_before_upper_scene_loads_when_covered
+            if (hasAsset && context.HidingTransition != null)
             {
-                // 画面を覆っている間は、シーンを読み込む前に、下を止める。
-                // 読み込んでから止めると、上と下のシーン（カメラや音の受け口）が、しばらく両方動く
-                // 経緯: session-scene / テスト: Lower_is_stopped_before_upper_scene_loads_when_covered
-                stoppedEarly = MarkCoversBelow(context, session);
-                await RunSafelyAsync(() => ReconcileAsync(context), "下を止める");
+                deactivating = await StartDeactivatingBelowAsync(context);
             }
 
             try
             {
-                await OpenSceneAsync(context, session, sceneName, session.LifetimeToken);
+                await OpenSceneAsync(session);
             }
             catch
             {
-                // 先に下を止めたのに、シーンを読み込めなかった。止めたままにすると、Screen を出さない Session をはさんでいるときに、一番下が止まったままになる
                 // 経緯: session-scene / テスト: Failed_scene_load_under_cover_does_not_leave_lower_stopped
-                if (stoppedEarly != null)
+                if (deactivating != null)
                 {
-                    await RestoreStoppedEarlyAsync(context, stoppedEarly);
+                    await UndoDeactivatingBelowAsync(context, deactivating);
                 }
 
                 throw;
             }
 
-            if (hasAsset && !session.CoversBelow)
+            if (hasAsset)
             {
-                // シーンという見せる物が出たので、下を止める（止める、を選んでいる場合）
-                // 経緯: session-scene / テスト: Lower_is_stopped_when_upper_scene_is_loaded
-                MarkCoversBelow(context, session);
-                await RunSafelyAsync(() => ReconcileAsync(context), "下を止める");
+                await StartDeactivatingBelowAsync(context);
             }
         }
 
-        /// <summary>
-        /// Session のシーンを用意する。名前があればアセットを追加で読み込み、無ければ空のシーンを作る。
-        /// </summary>
-        private static async UniTask OpenSceneAsync(
-            SessionContext context,
-            SessionBase session,
-            string sceneName,
-            CancellationToken cancellationToken
-        )
+        private static async UniTask OpenSceneAsync(SessionCore session)
         {
-            var loading = session.InvokeOnSceneLoading();
-            try
+            var context = session.Context;
+            if (string.IsNullOrEmpty(session.SceneName))
             {
-                if (string.IsNullOrEmpty(sceneName))
-                {
-                    // 作るだけの空のシーン。アクティブにはしない。アクティブにすると、照明の設定がこのシーンの物（既定値）に変わる
-                    session.SetScene(SceneManager.CreateScene(SessionContext.NextSceneName(session)), null);
-                }
-                else
-                {
-                    var loader = context.SceneLoader;
-                    var scene = await loader.LoadSceneAsync(sceneName, cancellationToken);
-                    if (!scene.IsValid() || !scene.isLoaded)
-                    {
-                        throw new InvalidOperationException(
-                            $"[Lilja.ScreenManagement] シーン '{sceneName}' を読み込めませんでした。"
-                        );
-                    }
-
-                    session.SetScene(scene, loader);
-                }
+                var name = SessionContext.NextSceneName(session.Owner.Label);
+                session.SetScene(SceneManager.CreateScene(name), null);
             }
-            finally
+            else
             {
-                loading?.Dispose();
-            }
-
-            try
-            {
-                if (session.IsSceneAsset)
+                var scene = await context.SceneLoader.LoadSceneAsync(
+                    session.SceneName,
+                    session.LifetimeToken
+                );
+                if (!scene.IsValid() || !scene.isLoaded)
                 {
-                    ApplyCanvasOrder(
-                        $"{session.GetType().Name} のシーン",
-                        session.Scene.GetRootGameObjects(),
-                        session.LayerBase
+                    throw new InvalidOperationException(
+                        $"[Lilja.ScreenManagement] シーン '{session.SceneName}' を読み込めませんでした。"
                     );
                 }
 
-                await session.InvokeOnSceneLoadedAsync(cancellationToken);
+                session.SetScene(scene, context.SceneLoader);
+            }
+
+            try
+            {
+                if (session.HasSceneAsset)
+                {
+                    ApplyCanvasOrder(
+                        $"{session.Owner.Label} のシーン",
+                        session.Scene.GetRootGameObjects(),
+                        session.FirstSerial
+                    );
+                }
+
+                await session.NotifySceneLoadedAsync(session.LifetimeToken);
             }
             catch
             {
-                await RunSafelyAsync(() => CloseSceneAsync(session), $"{session.GetType().Name} のシーンの片付け");
+                await CloseSceneAsync(session);
                 throw;
             }
 
             ActivateTopScene(context);
-            ReleasePlaceholderSceneIfPossible();
+            ReleasePlaceholderScene();
         }
 
-        /// <summary>
-        /// Session のシーンを降ろす。中に残っている物は、シーンと一緒に破棄される。
-        /// </summary>
-        private static async UniTask CloseSceneAsync(SessionBase session)
+        private static async UniTask CloseSceneAsync(SessionCore session)
         {
             if (!session.HasScene)
             {
@@ -143,675 +111,268 @@ namespace Lilja.ScreenManagement
                 return;
             }
 
-            // 降ろすと、読み込まれているシーンが1つも無くなる場合がある。Unity は最後の1つを降ろせないので、先に空のシーンを置く
-            try
-            {
-                EnsurePlaceholderSceneIfLast();
-            }
-            catch (Exception exception)
-            {
-                Log("空のシーンの用意", exception);
-            }
-
-            try
-            {
-                session.InvokeOnSceneUnload();
-            }
-            catch (Exception exception)
-            {
-                Log($"{session.GetType().Name} の、シーンを降ろす前のフック", exception);
-            }
-
+            session.NotifySceneUnload();
             var scene = session.Scene;
-            // 降ろすのは、読み込んだ読み込み口に頼む。開いている間に、コンテキストの読み込み口が差し替えられることがある
-            // 経緯: session-scene / テスト: Scene_is_unloaded_by_the_loader_that_loaded_it
             var loader = session.SceneLoader;
             session.ClearScene();
-            if (loader != null)
-            {
-                // 途中で止めると、半端に降ろされたシーンが残る。最後まで待つ
-                await loader.UnloadSceneAsync(scene, CancellationToken.None);
-            }
-            else
-            {
-                var unload = SceneManager.UnloadSceneAsync(scene);
-                if (unload != null)
+            await RunSafelyAsync(
+                async () =>
                 {
-                    await unload.ToUniTask();
-                }
-            }
+                    AddPlaceholderSceneIfLast();
+                    if (loader != null)
+                    {
+                        // 途中で止めると、半端にアンロードされたシーンが残る
+                        await loader.UnloadSceneAsync(scene, CancellationToken.None);
+                    }
+                    else if (SceneManager.UnloadSceneAsync(scene) is { } operation)
+                    {
+                        await operation.ToUniTask();
+                    }
+                },
+                $"{session.Owner.Label} のシーンのアンロード"
+            );
         }
 
         #endregion
 
-        #region Screen のプレハブ
+        #region Screen のインスタンス
 
-        /// <summary>
-        /// Screen のプレハブのアセットへの参照を取る。生成はしない。出す操作の最初に、まとめて呼ぶ。
-        /// </summary>
-        private static async UniTask AcquirePrefabAsync(
-            SessionContext context,
-            ScreenBase screen,
-            CancellationToken cancellationToken
+        /// <returns> 読み込みに失敗したときの例外。成功なら null </returns>
+        private static async UniTask<Exception> TryAcquirePrefabAsync(
+            SessionCore session,
+            ScreenCore screen
         )
         {
-            var key = screen.GetPrefabKey();
-            if (key == null || screen.PrefabReference != null || screen.PrefabState == ScreenPrefabState.Loaded)
-            {
-                return;
-            }
-
-            screen.PrefabReference = await context.PrefabCache.AcquireAsync(key, cancellationToken);
-        }
-
-        /// <summary>
-        /// Screen のプレハブから、所属する Session のシーンに生成する。
-        /// </summary>
-        private static async UniTask LoadPrefabAsync(
-            SessionContext context,
-            ScreenBase screen,
-            CancellationToken cancellationToken
-        )
-        {
-            var key = screen.GetPrefabKey();
-            if (key == null)
-            {
-                // プレハブを持たない Screen
-                screen.PrefabState = ScreenPrefabState.Loaded;
-                return;
-            }
-
-            var session = screen.Slot.Owner;
-            await AcquirePrefabAsync(context, screen, cancellationToken);
-
-            IDisposable loading = null;
-            GameObject instance = null;
             try
             {
-                loading = screen.InvokeOnPrefabLoading();
-                // 所属する Session のシーンに、直接生成する。生成してから移すと、Awake の時点では別のシーンにいることになる
+                await AcquirePrefabAsync(session, screen);
+                return null;
+            }
+            catch (Exception exception)
+            {
+                return exception;
+            }
+        }
+
+        private static async UniTask AcquirePrefabAsync(SessionCore session, ScreenCore screen)
+        {
+            if (screen.PrefabKey != null && screen.PrefabReference == null)
+            {
+                screen.PrefabReference = await session.Context.PrefabCache.AcquireAsync(
+                    screen.PrefabKey,
+                    session.LifetimeToken
+                );
+            }
+        }
+
+        private static async UniTask InstantiatePrefabAsync(ScreenCore screen)
+        {
+            if (screen.PrefabKey == null)
+            {
+                return;
+            }
+
+            var layer = screen.Layer;
+            var session = layer.Session;
+            await AcquirePrefabAsync(session, screen);
+            try
+            {
+                // 生成してから移すと、Awake の時点では、別のシーンにいることになる
                 // 経緯: session-scene / テスト: Prefab_is_instantiated_into_session_scene
-                instance = Object.Instantiate(
+                screen.Instance = Object.Instantiate(
                     screen.PrefabReference.Prefab,
                     new InstantiateParameters { scene = session.Scene }
                 );
-                // 生成を囲む処理の片付けは、生成した物を Screen から見える状態にしてから行う
-                screen.PrefabRoot = instance;
-                loading?.Dispose();
-            }
-            catch
-            {
-                // 生成できなかった（か、生成を囲む処理の片付けが失敗した）。生成の後のフックは呼んでいないので、対になるフックも呼ばない。
-                // 生成した物があれば、残さない
-                // 経緯: session-scene / テスト: Loading_scope_dispose_failure_destroys_the_instance
-                if (instance != null)
-                {
-                    screen.PrefabRoot = null;
-                    session.Retire(instance);
-                    Object.Destroy(instance);
-                }
-                else
-                {
-                    try
-                    {
-                        loading?.Dispose();
-                    }
-                    catch (Exception exception)
-                    {
-                        Log($"{screen.GetType().Name} の、生成を囲む処理の片付け", exception);
-                    }
-                }
-
-                screen.ReleasePrefabReference();
-                throw;
-            }
-
-            screen.PrefabState = ScreenPrefabState.Loaded;
-            try
-            {
                 ApplyCanvasOrder(
-                    $"{screen.GetType().Name} のプレハブ",
-                    new[] { screen.PrefabRoot },
-                    session.LayerBase + 1 + screen.Slot.Index
+                    $"{screen.Label} のプレハブ",
+                    new[] { screen.Instance },
+                    session.FirstSerial + 1 + layer.Index
                 );
-                await screen.InvokeOnPrefabLoadedAsync(cancellationToken);
+                await screen.NotifyInstantiatedAsync(session.LifetimeToken);
             }
             catch
             {
-                UnloadPrefab(screen, false);
+                DestroyInstance(screen);
                 throw;
             }
         }
 
-        /// <summary>
-        /// Screen のプレハブから生成した物を破棄し、アセットへの参照を手放す。
-        /// </summary>
-        /// <param name="screen">対象の Screen</param>
-        /// <param name="temporarily">上の Session の都合で降ろすなら true。閉じるなら false</param>
-        private static void UnloadPrefab(ScreenBase screen, bool temporarily)
+        private static void DestroyInstance(ScreenCore screen)
         {
-            var unloaded = temporarily ? ScreenPrefabState.TemporarilyUnloaded : ScreenPrefabState.NotLoaded;
-
-            if (screen.PrefabState != ScreenPrefabState.Loaded)
+            screen.NotifyInstanceDestroy();
+            if (screen.Instance != null)
             {
-                if (!temporarily)
-                {
-                    // 生成した物は無いが、出す操作の途中で先に読んだアセットへの参照を持っていることがある。最後の片付けでは、それも手放す。
-                    // 飛ばすと、先に読んだ後（初期化など）で失敗した Screen のアセットが、解放されないまま残る
-                    // 経緯: session-screen-layer / テスト: Initialize_failure_releases_preloaded_assets
-                    screen.ReleasePrefabReference();
-                    screen.PrefabState = ScreenPrefabState.NotLoaded;
-                }
-
-                return;
+                screen.Layer.Session.AddDyingInstance(screen.Instance);
+                Object.Destroy(screen.Instance);
             }
 
-            if (screen.PrefabRoot != null)
-            {
-                try
-                {
-                    screen.InvokeOnPrefabUnload();
-                }
-                catch (Exception exception)
-                {
-                    Log($"{screen.GetType().Name} の、プレハブから生成した物を破棄する前のフック", exception);
-                }
-
-                // 破棄は、フレームの終わりまで遅れる。それまでの間、Session の部品として返さないように、覚えておく
-                // 経緯: session-scene / テスト: Session_does_not_receive_parts_of_screen_just_closed
-                screen.Slot?.Owner.Retire(screen.PrefabRoot);
-                Object.Destroy(screen.PrefabRoot);
-                screen.PrefabRoot = null;
-            }
-            else if (screen.IsLoadedNotified)
-            {
-                // 生成した物が、外から先に破棄されていた。対になるフックだけは届ける
-                try
-                {
-                    screen.InvokeOnPrefabUnload();
-                }
-                catch (Exception exception)
-                {
-                    Log($"{screen.GetType().Name} の、プレハブから生成した物を破棄する前のフック", exception);
-                }
-            }
-
+            screen.Instance = null;
+            // 生成する前に失敗した Screen も、先に読み込んだアセットへの参照を持っている
+            // 経緯: session-screen-layer / テスト: Initialize_failure_releases_preloaded_assets
             screen.ReleasePrefabReference();
-            screen.PrefabState = unloaded;
         }
 
-        /// <summary>
-        /// 渡した物の中の Canvas に、決まった範囲の描画の順を付ける。
-        /// </summary>
-        /// <param name="owner">例外の文面に出す、持ち主の名前</param>
-        /// <param name="roots">Canvas を探すルート</param>
-        /// <param name="serial">Layer の通し番号。Session のシーンは、その Session の最初の番号を使う</param>
+        /// <summary> Canvas に、元の順を保ったまま、通し番号の範囲の順を付ける </summary>
+        // 経緯: layer-serial-order / テスト: Canvas_order_follows_layer_serial_across_sessions
         private static void ApplyCanvasOrder(string owner, GameObject[] roots, int serial)
         {
-            if (roots == null || roots.Length == 0)
+            var canvases = new List<Canvas>();
+            foreach (var root in roots)
             {
-                return;
+                canvases.AddRange(root.GetComponentsInChildren<Canvas>(true));
             }
 
-            _canvasBuffer.Clear();
-            try
+            if (canvases.Count > OrdersPerSerial)
             {
-                foreach (var root in roots)
-                {
-                    if (root == null)
-                    {
-                        continue;
-                    }
-
-                    root.GetComponentsInChildren(true, _rootCanvasBuffer);
-                    _canvasBuffer.AddRange(_rootCanvasBuffer);
-                    _rootCanvasBuffer.Clear();
-                }
-
-                if (_canvasBuffer.Count > OrdersPerLayer)
-                {
-                    throw new ScreenOperationException(
-                        $"{owner}に Canvas が {_canvasBuffer.Count} 個あります。1つのシーン、1つのプレハブに置ける Canvas は {OrdersPerLayer} 個までです。"
-                    );
-                }
-
-                // 元の順を保ったまま、割り振られた範囲に並べ直す
-                _canvasBuffer.Sort((a, b) => a.sortingOrder.CompareTo(b.sortingOrder));
-                // 経緯: layer-serial-order / テスト: Canvas_order_follows_layer_serial_across_sessions
-                var baseOrder = serial * OrdersPerLayer;
-                for (var i = 0; i < _canvasBuffer.Count; i++)
-                {
-                    var canvas = _canvasBuffer[i];
-                    if (canvas.renderMode == RenderMode.WorldSpace)
-                    {
-                        continue;
-                    }
-
-                    canvas.overrideSorting = true;
-                    canvas.sortingOrder = baseOrder + i;
-                }
+                throw new ScreenOperationException(
+                    $"{owner}に Canvas が {canvases.Count} 個あります。1つのシーン、1つのプレハブに置ける Canvas は {OrdersPerSerial} 個までです。"
+                );
             }
-            finally
+
+            canvases.Sort((x, y) => x.sortingOrder.CompareTo(y.sortingOrder));
+            for (var i = 0; i < canvases.Count; i++)
             {
-                _canvasBuffer.Clear();
+                if (canvases[i].renderMode != RenderMode.WorldSpace)
+                {
+                    canvases[i].overrideSorting = true;
+                    canvases[i].sortingOrder = serial * OrdersPerSerial + i;
+                }
             }
         }
-
-        private static readonly List<Canvas> _rootCanvasBuffer = new(16);
 
         #endregion
 
-        #region Session ごとの状態
+        #region 背後の Session の状態
 
-        /// <summary>
-        /// この Session を呼んだときの、下の扱い。
-        /// </summary>
-        private static BelowMode EffectiveBelowMode(SessionContext context, SessionBase session)
-        {
-            if (context.AlwaysUnloadBelow)
-            {
-                return BelowMode.Unload;
-            }
-
-            var mode = session.GetBelowMode();
-            // 上の Session（か、その上に呼ばれた Session）が見せる物を出すまでは、下を止めない。
-            // 呼んだ時点で止めると、上を読み込んでいる間、何も出ていない画面が見える
-            // 経緯: session-screen-layer / テスト: Lower_view_stays_until_upper_session_shows_a_screen
-            if (mode == BelowMode.Deactivate && !session.CoversBelow)
-            {
-                return BelowMode.KeepActive;
-            }
-
-            return mode;
-        }
-
-        /// <summary>
-        /// この Session に、下を覆う効力を出す。下の Session にも、下を隠さない Session に当たるまで、伝える。
-        /// 伝えないと、Screen を出さない Session をはさんだときに、上で呼んだ Screen が閉じるたびに、下が見えたり作り直されたりする。
-        /// 新しく効力を出した Session を返す（何も見せられなかったときに、元に戻すため）。
-        /// </summary>
+        /// <summary> 最前面の Session から下の全部に、BelowMode.Deactivate を効かせ始める </summary>
+        /// <returns> 新しく効かせ始めた Session </returns>
+        // 途中の Session にも効かせる。効かせないと、Screen を出さない Session をはさんだときに、
+        // 上で呼んだ Screen が閉じるたびに、一番下が見える
         // 経緯: session-screen-layer / テスト: Lower_stays_hidden_between_screens_called_by_session_without_views
-        private static List<SessionBase> MarkCoversBelow(SessionContext context, SessionBase session)
+        private static async UniTask<List<SessionCore>> StartDeactivatingBelowAsync(
+            SessionContext context
+        )
         {
-            var marked = new List<SessionBase>();
-            var stack = context.Stack;
-            for (var i = stack.IndexOf(session); i >= 0; i--)
+            var started = new List<SessionCore>();
+            foreach (var session in context.Stack)
             {
-                if (!stack[i].CoversBelow)
+                if (!session.IsDeactivatingBelow)
                 {
-                    stack[i].CoversBelow = true;
-                    marked.Add(stack[i]);
-                }
-
-                // 下をそのまま重ねる Session は、下を隠さない。その下には、効力を伝えない。
-                // 伝えると、Screen を出さない Session が、下をそのまま重ねる Screen（ポップアップなど）を呼んだときに、下が止まる
-                // 経緯: session-screen-layer / テスト: Lower_stays_active_under_keep_active_screen_called_by_session_without_views
-                if (EffectiveBelowMode(context, stack[i]) == BelowMode.KeepActive)
-                {
-                    break;
+                    session.IsDeactivatingBelow = true;
+                    started.Add(session);
                 }
             }
 
-            return marked;
+            if (started.Count > 0)
+            {
+                await ReconcileAsync(context);
+            }
+
+            return started;
         }
 
-        /// <summary>
-        /// 入力の状態を、今の積み方に合わせる。先頭でない Session のシーンの中の当たり判定を切り、先頭に戻ったら元に戻す。
-        /// 板を置いて遮る方法は、使わない。板は画面に直接描く UI なので、カメラに描く UI や 3D の物への入力より先に当たり、上の Session 自身の入力まで遮る。
-        /// </summary>
-        // 経緯: session-screen-layer / テスト: Input_reaches_camera_space_view_of_upper_session, Lower_session_gets_no_input_from_the_moment_upper_is_called
-        private static void ApplyInputState(SessionContext context)
+        private static async UniTask UndoDeactivatingBelowAsync(
+            SessionContext context,
+            List<SessionCore> started
+        )
         {
-            var stack = context.Stack;
-            for (var i = 0; i < stack.Count; i++)
+            foreach (var session in started)
             {
-                var session = stack[i];
-                if (i == stack.Count - 1)
-                {
-                    foreach (var raycaster in session.DisabledRaycasters)
-                    {
-                        if (raycaster != null)
-                        {
-                            raycaster.enabled = true;
-                        }
-                    }
-
-                    session.DisabledRaycasters.Clear();
-                    continue;
-                }
-
-                if (!session.HasScene)
-                {
-                    continue;
-                }
-
-                _rootBuffer.Clear();
-                session.Scene.GetRootGameObjects(_rootBuffer);
-                foreach (var root in _rootBuffer)
-                {
-                    _raycasterBuffer.Clear();
-                    root.GetComponentsInChildren(true, _raycasterBuffer);
-                    foreach (var raycaster in _raycasterBuffer)
-                    {
-                        // 元から切ってあった物には触らない。全部を切って全部を戻すと、利用者が切っていた物まで入る
-                        // 経緯: session-screen-layer / テスト: Covering_disables_enabled_raycasters_and_restores_only_those
-                        if (raycaster.enabled)
-                        {
-                            raycaster.enabled = false;
-                            session.DisabledRaycasters.Add(raycaster);
-                        }
-                    }
-
-                    _raycasterBuffer.Clear();
-                }
-
-                _rootBuffer.Clear();
+                session.IsDeactivatingBelow = false;
             }
 
-            // キーやパッドの決定は、当たり判定を通らず、選択中の物へ届く。覆われた Session の物が選択されていたら、外す
-            if (!context.IsGuardingSelection)
-            {
-                context.LastAllowedSelection = null;
-            }
-
-            KeepSelectionOffCoveredScenes(context);
-            GuardSelectionAsync(context).Forget();
+            await ReconcileAsync(context);
         }
 
-        /// <summary>
-        /// 選択が、覆われた Session のシーンの物にあれば、外す。直前の、覆われていない物の選択へ戻す。
-        /// </summary>
-        private static void KeepSelectionOffCoveredScenes(SessionContext context)
-        {
-            var eventSystem = EventSystem.current;
-            // 選択を付け替えている最中（選択のイベントの中から Session を呼んだとき）は、触らない。次のフレームに見張りが拾う
-            if (eventSystem == null || eventSystem.alreadySelecting)
-            {
-                return;
-            }
-
-            var selected = eventSystem.currentSelectedGameObject;
-            if (selected == null || !IsInCoveredScene(context, selected))
-            {
-                context.LastAllowedSelection = selected;
-                return;
-            }
-
-            var back = context.LastAllowedSelection;
-            if (back == null || !back.activeInHierarchy || IsInCoveredScene(context, back))
-            {
-                back = null;
-            }
-
-            context.LastAllowedSelection = back;
-            try
-            {
-                eventSystem.SetSelectedGameObject(back);
-            }
-            catch (Exception exception)
-            {
-                // 選択が変わったときの利用者の処理が例外を投げても、手続きを止めない
-                Log("選択の付け替え", exception);
-            }
-        }
-
-        private static bool IsInCoveredScene(SessionContext context, GameObject target)
-        {
-            var scene = target.scene;
-            var stack = context.Stack;
-            for (var i = 0; i < stack.Count - 1; i++)
-            {
-                if (stack[i].HasScene && stack[i].Scene == scene)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        /// <summary>
-        /// Session が2つ以上積まれている間、選択を見張る。
-        /// キーやパッドの移動は、当たり判定を切った物へも選択を移す。下をそのまま動かしている Session では、下の物が自分で選択することもある。
-        /// 移った選択を外さないと、決定が下の物へ届く。
-        /// </summary>
-        // 経緯: session-screen-layer / テスト: Selection_does_not_stay_on_lower_session_kept_active
-        private static async UniTaskVoid GuardSelectionAsync(SessionContext context)
-        {
-            if (context.IsGuardingSelection || context.Stack.Count < 2)
-            {
-                return;
-            }
-
-            context.IsGuardingSelection = true;
-            try
-            {
-                while (context.Stack.Count >= 2)
-                {
-                    // 決定は、EventSystem の Update で、選択中の物へ届く。それより前に見る
-                    await UniTask.Yield(PlayerLoopTiming.Update);
-                    KeepSelectionOffCoveredScenes(context);
-                }
-            }
-            catch (Exception exception)
-            {
-                Log("選択の見張り", exception);
-            }
-            finally
-            {
-                context.IsGuardingSelection = false;
-                context.LastAllowedSelection = null;
-            }
-        }
-
-        /// <summary>
-        /// 全部の Session の状態を、今の積み方に合わせる。
-        /// </summary>
+        /// <summary> 全部の Session の状態を、今のスタックに合わせる </summary>
         private static async UniTask ReconcileAsync(SessionContext context)
         {
-            try
-            {
-                await ReconcileScenesAsync(context);
-            }
-            finally
-            {
-                // 状態を合わせる途中で失敗しても、入力の状態は合わせる
-                ApplyInputState(context);
-            }
-        }
-
-        private static async UniTask ReconcileScenesAsync(SessionContext context)
-        {
             var stack = context.Stack;
-            var count = stack.Count;
-            if (count == 0)
+            var desired = new SessionSceneState[stack.Count];
+            var below = SessionSceneState.Active;
+            for (var i = stack.Count - 1; i >= 0; i--)
             {
-                // Session が1つも無くなった。アクティブなシーンを、呼ぶ前の物に戻す
-                ActivateTopScene(context);
-                ReleasePlaceholderSceneIfPossible();
-                return;
-            }
-
-            // 上に載っている Session の選び方で、下の状態が決まる
-            var desired = new SessionSceneState[count];
-            var unload = false;
-            var deactivate = false;
-            for (var i = count - 1; i >= 0; i--)
-            {
-                desired[i] =
-                    unload ? SessionSceneState.Unloaded
-                    : deactivate ? SessionSceneState.Inactive
-                    : SessionSceneState.Active;
-                switch (EffectiveBelowMode(context, stack[i]))
+                desired[i] = below;
+                if (stack[i].BelowMode == BelowMode.Unload)
                 {
-                    case BelowMode.Unload:
-                        unload = true;
-                        break;
-                    case BelowMode.Deactivate:
-                        deactivate = true;
-                        break;
+                    below = SessionSceneState.Unloaded;
+                }
+                // 見せる物を出すまでは、非アクティブにしない。読み込んでいる間、何も無い画面が見える
+                // 経緯: session-screen-layer / テスト: Lower_view_stays_until_upper_session_shows_a_screen
+                else if (below == SessionSceneState.Active && stack[i].IsDeactivatingBelow)
+                {
+                    below = SessionSceneState.Inactive;
                 }
             }
 
-            // 降ろす・止めるのは、上の Session から。下から降ろすと、上が頼っている物が先に消える
-            // 経緯: session-screen-layer / テスト: Sessions_are_unloaded_from_top_and_restored_from_bottom
-            for (var upper = count - 1; upper >= 0; upper--)
+            // アンロードと非アクティブは上の Session から、再生成は下の Session から行う。上が、下の物に頼れるようにするため
+            // 経緯: session-screen-layer / テスト: Sessions_are_unloaded_from_top_and_restored_when_they_return_to_top
+            for (var i = stack.Count - 1; i >= 0; i--)
             {
-                var session = stack[upper];
-                if (desired[upper] == SessionSceneState.Unloaded)
-                {
-                    if (session.SceneState != SessionSceneState.Unloaded)
-                    {
-                        await UnloadSessionAsync(session);
-                        session.SceneState = SessionSceneState.Unloaded;
-                    }
-                }
-                else if (desired[upper] == SessionSceneState.Inactive)
-                {
-                    if (session.SceneState == SessionSceneState.Active)
-                    {
-                        SetSessionActive(session, false);
-                        session.SceneState = SessionSceneState.Inactive;
-                    }
-                }
+                await SuspendSessionAsync(stack[i], desired[i]);
             }
 
-            // 戻すのは、下の Session から。上から戻すと、下が無いうちに上ができる
-            // 経緯: session-screen-layer / テスト: Sessions_are_unloaded_from_top_and_restored_from_bottom
-            for (var i = 0; i < count; i++)
+            for (var i = 0; i < stack.Count; i++)
             {
-                var session = stack[i];
-                if (desired[i] != SessionSceneState.Active)
+                // すぐ閉じる Session は戻さない。閉じる直前の画面が、一瞬見える
+                // 経緯: session-screen-layer / テスト: Canceled_lower_session_is_not_shown_again_before_closing
+                if (desired[i] == SessionSceneState.Active && !stack[i].IsEnding)
                 {
-                    // 止めたままでよい Session は、降ろしてあっても作り直さない
-                    continue;
+                    await ReactivateSessionAsync(stack[i]);
                 }
-
-                // すぐ閉じる Session は、作り直さず、止めてあった物も動かさない。
-                // 作り直しても、すぐ破棄することになる。動かすと、閉じる直前の画面が一瞬見える
-                // 経緯: session-screen-layer / テスト: Screen_closed_while_unloaded_gets_view_unload_only_once, Canceled_lower_session_is_not_shown_again_before_closing
-                if (session.IsEnding)
-                {
-                    continue;
-                }
-
-                if (session.SceneState == SessionSceneState.Unloaded)
-                {
-                    if (!await RestoreSessionAsync(context, session))
-                    {
-                        // シーンを作り直せなかった。降ろしたままにして、次に戻すときに、もう一度試す
-                        continue;
-                    }
-                }
-                else if (session.SceneState == SessionSceneState.Inactive)
-                {
-                    SetSessionActive(session, true);
-                }
-
-                session.SceneState = SessionSceneState.Active;
             }
 
             ActivateTopScene(context);
-            ReleasePlaceholderSceneIfPossible();
+            ReleasePlaceholderScene();
+            ApplyInputState(context);
         }
 
-        /// <summary>
-        /// Session を降ろす。Screen のプレハブから生成した物を破棄してから、シーンを降ろす。
-        /// </summary>
-        private static async UniTask UnloadSessionAsync(SessionBase session)
+        private static async UniTask SuspendSessionAsync(
+            SessionCore session,
+            SessionSceneState desired
+        )
         {
-            // 手前の Layer から降ろす。奥から降ろすと、手前が頼っている物（DI のスコープの親など）が先に消える
-            // 経緯: session-screen-layer / テスト: Unload_and_restore_follow_layer_order
-            for (var i = session.LayerList.Count - 1; i >= 0; i--)
+            if (
+                desired == SessionSceneState.Unloaded
+                && session.SceneState != SessionSceneState.Unloaded
+            )
             {
-                var screen = session.LayerList[i].CurrentScreen;
-                if (screen != null)
+                // インスタンスは手前の Layer から破棄し、シーンは最後にアンロードする。手前が、奥の物に頼れるようにするため
+                // 経緯: session-screen-layer / テスト: Unload_and_restore_follow_layer_order
+                for (var i = session.Layers.Count - 1; i >= 0; i--)
                 {
-                    UnloadPrefab(screen, true);
+                    var screen = session.Layers[i].Screen;
+                    if (screen != null && screen.PrefabKey != null)
+                    {
+                        DestroyInstance(screen);
+                        screen.IsInstanceUnloaded = true;
+                    }
                 }
-            }
 
-            // シーンは、中の Screen の物を全部破棄してから降ろす。シーンごと破棄すると、破棄の順が保証されない
-            // 経緯: session-scene / テスト: Scene_is_unloaded_after_prefabs_and_restored_before_them
-            await RunSafelyAsync(() => CloseSceneAsync(session), $"{session.GetType().Name} のシーンを降ろす");
-        }
-
-        /// <summary>
-        /// 降ろしてあった Session を作り直す。シーンを先に用意し、Screen のプレハブから生成し直す。
-        /// シーンを用意できなかったら、false を返す。
-        /// </summary>
-        private static async UniTask<bool> RestoreSessionAsync(SessionContext context, SessionBase session)
-        {
-            try
-            {
-                // シーンを先に作り直す。プレハブから生成する先で、中の Screen が頼る物（DI のスコープの親など）の置き場でもある
                 // 経緯: session-scene / テスト: Scene_is_unloaded_after_prefabs_and_restored_before_them
-                await OpenSceneAsync(context, session, session.GetSceneName(), session.LifetimeToken);
+                await CloseSceneAsync(session);
+                session.SceneState = SessionSceneState.Unloaded;
             }
-            catch (Exception exception)
+            else if (
+                desired == SessionSceneState.Inactive
+                && session.SceneState == SessionSceneState.Active
+            )
             {
-                Log($"{session.GetType().Name} のシーンの復元", exception);
-                return false;
+                DeactivateRoots(session);
+                session.SceneState = SessionSceneState.Inactive;
             }
-
-            session.IsSceneReloaded = true;
-            await RestoreScreensAsync(context, session);
-            return true;
         }
 
-        /// <summary>
-        /// 戻るときにシーンを作り直せなかった Session の、シーンと Screen の物を、用意し直す。シーンを用意できなければ、例外を投げる。
-        /// </summary>
-        private static async UniTask ReopenSessionAsync(SessionContext context, SessionBase session)
+        private static async UniTask ReactivateSessionAsync(SessionCore session)
         {
-            await OpenSceneAsync(context, session, session.GetSceneName(), session.LifetimeToken);
-
-            // 降ろした状態から、戻った状態にする。戻さないと、次に Session を整えるときに、もう一度シーンを読み込み、今のシーンが残る
-            // 経緯: session-scene / テスト: Reopened_scene_is_not_loaded_again_when_upper_session_returns
-            session.SceneState = SessionSceneState.Active;
-            session.IsSceneReloaded = true;
-
-            // 降ろしてあった Screen の物は、この後すぐ入れ替えで出ていく物も含めて、作り直す。
-            // 作り直さないと、入れ替えがアセットの読み込みで失敗したときに、載っていた Screen が、物の無いまま残る
-            // 経緯: session-scene / テスト: Screen_on_layer_is_restored_when_replacement_fails_after_reopen
-            await RestoreScreensAsync(context, session);
-        }
-
-        /// <summary>
-        /// 降ろしてあった Screen の物を、プレハブから生成し直す。
-        /// </summary>
-        private static async UniTask RestoreScreensAsync(SessionContext context, SessionBase session)
-        {
-            // 奥の Layer から作り直す。手前から作り直すと、手前が、まだ無い奥の物に頼ることになる
-            // 経緯: session-screen-layer / テスト: Unload_and_restore_follow_layer_order
-            for (var i = 0; i < session.LayerList.Count; i++)
+            if (session.SceneState == SessionSceneState.Unloaded)
             {
-                var screen = session.LayerList[i].CurrentScreen;
-                if (screen == null || screen.PrefabState != ScreenPrefabState.TemporarilyUnloaded)
-                {
-                    continue;
-                }
-
-                try
-                {
-                    await LoadPrefabAsync(context, screen, session.LifetimeToken);
-                    screen.IsReloaded = screen.PrefabRoot != null;
-                }
-                catch (Exception exception)
-                {
-                    // 作り直せなかった。降ろしてある状態に戻す
-                    screen.PrefabState = ScreenPrefabState.TemporarilyUnloaded;
-                    Log($"{screen.GetType().Name} の、プレハブから生成した物の復元", exception);
-                }
+                await RunSafelyAsync(
+                    () => RestoreSessionAsync(session),
+                    $"{session.Owner.Label} のシーンの再生成"
+                );
             }
-        }
-
-        /// <summary>
-        /// Session のシーンのルートを、止める・戻す。
-        /// </summary>
-        private static void SetSessionActive(SessionBase session, bool active)
-        {
-            if (active)
+            else if (session.SceneState == SessionSceneState.Inactive)
             {
                 foreach (var root in session.DeactivatedRoots)
                 {
@@ -822,19 +383,45 @@ namespace Lilja.ScreenManagement
                 }
 
                 session.DeactivatedRoots.Clear();
-                return;
+                session.SceneState = SessionSceneState.Active;
             }
+        }
 
+        /// <summary> シーンと、奥の Layer から順にインスタンスを再生成する。シーンに失敗したら例外 </summary>
+        private static async UniTask RestoreSessionAsync(SessionCore session)
+        {
+            // 経緯: session-scene / テスト: Scene_is_unloaded_after_prefabs_and_restored_before_them
+            await OpenSceneAsync(session);
+            session.SceneState = SessionSceneState.Active;
+            session.IsSceneReloaded = true;
+            // 待っている間に Layer が足されても続けられるように、番号で回す
+            for (var i = 0; i < session.Layers.Count; i++)
+            {
+                var screen = session.Layers[i].Screen;
+                if (screen == null || !screen.IsInstanceUnloaded)
+                {
+                    continue;
+                }
+
+                var isRestored = await RunSafelyAsync(
+                    () => InstantiatePrefabAsync(screen),
+                    $"{screen.Label} のインスタンスの再生成"
+                );
+                screen.IsInstanceUnloaded = !isRestored;
+                screen.IsReloaded = isRestored;
+            }
+        }
+
+        private static void DeactivateRoots(SessionCore session)
+        {
             if (!session.HasScene)
             {
                 return;
             }
 
-            _rootBuffer.Clear();
-            session.Scene.GetRootGameObjects(_rootBuffer);
-            foreach (var root in _rootBuffer)
+            foreach (var root in session.Scene.GetRootGameObjects())
             {
-                // 元から非アクティブだった物には触らない。全部を止めて全部を戻すと、利用者が隠していた物まで出てくる
+                // 元から非アクティブだった物は、戻すときに出さないように、覚えない
                 // 経緯: session-screen-layer / テスト: Deactivation_keeps_initially_inactive_objects_inactive
                 if (root.activeSelf)
                 {
@@ -842,24 +429,107 @@ namespace Lilja.ScreenManagement
                     session.DeactivatedRoots.Add(root);
                 }
             }
-
-            _rootBuffer.Clear();
         }
 
-        /// <summary>
-        /// Session が、見せる物を出しているか。アセットから読み込んだシーンか、Screen のプレハブから生成した物があれば、出している。
-        /// </summary>
-        private static bool HasVisibleContent(SessionBase session)
+        #endregion
+
+        #region 背後の Session への入力
+
+        /// <summary> 背後の Session のレイキャスターを無効にし、最前面の Session では元に戻す </summary>
+        // 透明な板で遮る方法は使わない。上の Session の、カメラに描く UI や 3D の物への入力まで遮る
+        // 経緯: session-screen-layer / テスト: Input_reaches_camera_space_view_of_upper_session
+        private static void ApplyInputState(SessionContext context)
         {
-            if (session.HasScene && session.IsSceneAsset)
+            foreach (var session in context.Stack)
             {
-                return true;
+                if (session.IsTop)
+                {
+                    foreach (var raycaster in session.DisabledRaycasters)
+                    {
+                        if (raycaster != null)
+                        {
+                            raycaster.enabled = true;
+                        }
+                    }
+
+                    session.DisabledRaycasters.Clear();
+                }
+                else if (session.HasScene)
+                {
+                    DisableRaycasters(session);
+                }
             }
 
-            foreach (var layer in session.LayerList)
+            if (!context.IsGuardingSelection)
             {
-                var screen = layer.CurrentScreen;
-                if (screen != null && screen.PrefabState == ScreenPrefabState.Loaded && screen.PrefabRoot != null)
+                context.LastAllowedSelection = null;
+            }
+
+            KeepSelectionOnTop(context);
+            GuardSelectionAsync(context).Forget();
+        }
+
+        private static void DisableRaycasters(SessionCore session)
+        {
+            foreach (var root in session.Scene.GetRootGameObjects())
+            {
+                foreach (var raycaster in root.GetComponentsInChildren<BaseRaycaster>(true))
+                {
+                    // 元から無効だった物は、戻すときに有効にしないように、覚えない
+                    // 経緯: session-screen-layer / テスト: Covering_disables_enabled_raycasters_and_restores_only_those
+                    if (raycaster.enabled)
+                    {
+                        raycaster.enabled = false;
+                        session.DisabledRaycasters.Add(raycaster);
+                    }
+                }
+            }
+        }
+
+        /// <summary> 背後の物が選択されていたら、最前面での直前の選択に戻す </summary>
+        // キーやパッドの決定は、レイキャスターを通らずに、選択中の物へ届く
+        private static void KeepSelectionOnTop(SessionContext context)
+        {
+            var eventSystem = EventSystem.current;
+            // 選択のイベントの中から Session を呼んだとき。次のフレームに、見張りが直す
+            if (eventSystem == null || eventSystem.alreadySelecting)
+            {
+                return;
+            }
+
+            var selected = eventSystem.currentSelectedGameObject;
+            if (selected == null || !IsInBelowScene(context, selected))
+            {
+                context.LastAllowedSelection = selected;
+                return;
+            }
+
+            var previous = context.LastAllowedSelection;
+            if (
+                previous == null
+                || !previous.activeInHierarchy
+                || IsInBelowScene(context, previous)
+            )
+            {
+                previous = null;
+            }
+
+            context.LastAllowedSelection = previous;
+            try
+            {
+                eventSystem.SetSelectedGameObject(previous);
+            }
+            catch (Exception exception)
+            {
+                Log("選択の付け替え", exception);
+            }
+        }
+
+        private static bool IsInBelowScene(SessionContext context, GameObject target)
+        {
+            foreach (var session in context.Stack)
+            {
+                if (!session.IsTop && session.HasScene && session.Scene == target.scene)
                 {
                     return true;
                 }
@@ -868,109 +538,94 @@ namespace Lilja.ScreenManagement
             return false;
         }
 
+        /// <summary> 背後に Session がある間、選択を見張る </summary>
+        // キーやパッドの移動は、レイキャスターが無効な物も選択する
+        // 経緯: session-screen-layer / テスト: Selection_does_not_stay_on_lower_session_while_upper_is_loading
+        private static async UniTaskVoid GuardSelectionAsync(SessionContext context)
+        {
+            if (context.IsGuardingSelection)
+            {
+                return;
+            }
+
+            context.IsGuardingSelection = true;
+            while (context.Stack.Count > 1)
+            {
+                // 決定は EventSystem の Update で届くので、それより前に見る
+                await UniTask.Yield(PlayerLoopTiming.Update);
+                KeepSelectionOnTop(context);
+            }
+
+            context.IsGuardingSelection = false;
+            context.LastAllowedSelection = null;
+        }
+
         #endregion
 
-        #region アクティブなシーンと、空のシーン
+        #region アクティブなシーンと、代わりの空のシーン
 
-        /// <summary>
-        /// アクティブなシーンを決める。上から見て、最初に見つかった、アセットから読み込んだシーンにする。
-        /// 基盤が作った空のシーンは、アクティブにしない。アクティブにすると、照明の設定が既定値に変わる。
-        /// </summary>
+        /// <summary> 一番手前の、アセットから読み込んだシーンをアクティブにする。無ければ元に戻す </summary>
+        // 基盤が作った空のシーンは、アクティブにしない。照明の設定が、既定値に変わる
         // 経緯: session-scene / テスト: Created_scene_is_not_made_active
         private static void ActivateTopScene(SessionContext context)
         {
-            var stack = context.Stack;
-            for (var i = stack.Count - 1; i >= 0; i--)
+            var active = SceneManager.GetActiveScene();
+            for (var i = context.Stack.Count - 1; i >= 0; i--)
             {
-                var session = stack[i];
-                if (!session.HasScene || !session.IsSceneAsset)
+                var session = context.Stack[i];
+                if (session.HasSceneAsset)
                 {
-                    continue;
-                }
-
-                var active = SceneManager.GetActiveScene();
-                if (active != session.Scene)
-                {
-                    // 最初にアクティブなシーンを変えるときに、元のシーンを覚えておく
-                    if (!context.HasOriginalActiveScene)
+                    if (active != session.Scene)
                     {
-                        context.OriginalActiveScene = active;
-                        context.HasOriginalActiveScene = true;
+                        context.OriginalActiveScene ??= active;
+                        SceneManager.SetActiveScene(session.Scene);
                     }
 
-                    SceneManager.SetActiveScene(session.Scene);
+                    return;
                 }
-
-                return;
             }
 
-            // アセットのシーンを持つ Session が無くなった。呼ぶ前にアクティブだったシーンに戻す。
-            // 戻さないと、Unity が選んだシーン（一覧の先頭）がアクティブのままになり、照明の設定が、呼ぶ前と変わる
+            // 戻さないと、Unity が選んだシーンがアクティブになり、照明の設定が、呼ぶ前と変わる
             // 経緯: session-scene / テスト: Active_scene_returns_to_original_when_scene_sessions_close
-            if (context.HasOriginalActiveScene)
+            if (context.OriginalActiveScene is { isLoaded: true } original && active != original)
             {
-                var original = context.OriginalActiveScene;
-                context.HasOriginalActiveScene = false;
-                context.OriginalActiveScene = default;
-                if (original.IsValid() && original.isLoaded && SceneManager.GetActiveScene() != original)
-                {
-                    SceneManager.SetActiveScene(original);
-                }
+                SceneManager.SetActiveScene(original);
             }
+
+            context.OriginalActiveScene = null;
         }
 
-        /// <summary>
-        /// 最後の1つのシーンを降ろそうとしているなら、先に空のシーンを置く。Unity は、最後の1つのシーンを降ろせない。
-        /// </summary>
-        private static void EnsurePlaceholderSceneIfLast()
+        // Unity は、最後の1つのシーンをアンロードできない
+        private static void AddPlaceholderSceneIfLast()
         {
-            if (SceneManager.sceneCount > 1)
+            if (SceneManager.sceneCount == 1)
             {
-                return;
+                SceneManager.CreateScene(PlaceholderSceneName);
             }
-
-            var scene = SceneManager.GetSceneByName(PlaceholderSceneName);
-            if (scene.IsValid() && scene.isLoaded)
-            {
-                return;
-            }
-
-            SceneManager.CreateScene(PlaceholderSceneName);
         }
 
-        /// <summary>
-        /// ほかにシーンがあれば、置いておいた空のシーンを降ろす。
-        /// </summary>
-        private static void ReleasePlaceholderSceneIfPossible()
+        private static void ReleasePlaceholderScene()
         {
             var placeholder = SceneManager.GetSceneByName(PlaceholderSceneName);
-            if (!placeholder.IsValid() || !placeholder.isLoaded)
+            if (!placeholder.isLoaded)
             {
                 return;
             }
 
-            Scene other = default;
             for (var i = 0; i < SceneManager.sceneCount; i++)
             {
-                var scene = SceneManager.GetSceneAt(i);
-                if (scene != placeholder && scene.isLoaded)
+                var other = SceneManager.GetSceneAt(i);
+                if (other != placeholder && other.isLoaded)
                 {
-                    other = scene;
-                    break;
+                    if (SceneManager.GetActiveScene() == placeholder)
+                    {
+                        SceneManager.SetActiveScene(other);
+                    }
+
+                    SceneManager.UnloadSceneAsync(placeholder);
+                    return;
                 }
             }
-
-            if (!other.IsValid())
-            {
-                return;
-            }
-
-            if (SceneManager.GetActiveScene() == placeholder)
-            {
-                SceneManager.SetActiveScene(other);
-            }
-
-            SceneManager.UnloadSceneAsync(placeholder);
         }
 
         #endregion

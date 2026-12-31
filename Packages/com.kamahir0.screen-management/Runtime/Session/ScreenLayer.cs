@@ -1,22 +1,22 @@
 namespace Lilja.ScreenManagement
 {
-    /// <summary>
-    /// Session の中の置き場の実体。載っている Screen を持つ。外には <see cref="SessionLayer"/> として見せる。
-    /// </summary>
+    /// <summary> Layer の実体。利用者には、値の <see cref="SessionLayer"/> として見せる </summary>
     internal sealed class ScreenLayer
     {
-        internal ScreenLayer(SessionBase owner, int index)
+        public SessionCore Session { get; }
+
+        /// <summary> 奥から数えた番号 </summary>
+        public int Index { get; }
+
+        /// <summary> 出ている Screen。無ければ null </summary>
+        public ScreenCore Screen { get; set; }
+
+        public SessionLayer Value => new(Session.Owner, Index);
+
+        public ScreenLayer(SessionCore session, int index)
         {
-            Owner = owner;
+            Session = session;
             Index = index;
         }
-
-        internal SessionBase Owner { get; }
-
-        internal int Index { get; }
-
-        internal ScreenBase CurrentScreen { get; set; }
-
-        internal SessionLayer Value => new SessionLayer(Owner, Index);
     }
 }

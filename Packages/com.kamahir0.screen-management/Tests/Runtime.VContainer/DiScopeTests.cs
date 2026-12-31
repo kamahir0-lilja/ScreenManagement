@@ -36,7 +36,7 @@ namespace Lilja.ScreenManagement.Tests
             }
         }
 
-        /// <summary> 手前の Layer のビューに置くスコープ。標準の使い方のまま、読み込まれた時点で自動で組み立てられる </summary>
+        /// <summary> 手前の Layer のインスタンスに置くスコープ。autoRun を切り、フックの中で組み立てる </summary>
         private sealed class FrontScope : LifetimeScope
         {
             protected override void Configure(IContainerBuilder builder)
@@ -48,17 +48,19 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary>
         /// スコープを持つ雛形のキーを作る。雛形は非アクティブな親の下に置かれるので、スコープが組み立てられるのは、生成したとき。
         /// </summary>
-        private static string ScopePrefab<TScope>()
+        private static string ScopePrefab<TScope>(bool autoRun = true)
             where TScope : LifetimeScope
         {
-            return TestPrefabs.Custom(typeof(TScope).Name, root => root.AddComponent<TScope>());
+            return TestPrefabs.Custom(typeof(TScope).Name, root =>
+                root.AddComponent<TScope>().autoRun = autoRun
+            );
         }
 
         private sealed class BackScreen : Screen<ValueTuple>
         {
             public BackScope Scope => PrefabInstance != null ? Require<BackScope>() : null;
 
-            protected override string PrefabKey => _key;
+            protected override string GetPrefabKey(ValueTuple args) => _key;
 
             private readonly string _key = ScopePrefab<BackScope>();
         }
@@ -72,17 +74,18 @@ namespace Lilja.ScreenManagement.Tests
 
             public FrontScope Scope => PrefabInstance != null ? Require<FrontScope>() : null;
 
-            protected override string PrefabKey => _key;
+            protected override string GetPrefabKey(ValueTuple args) => _key;
 
-            // 生成の間だけ、次に組み立てるスコープの親を指定する。
-            // 作り直されるたびに呼ばれるので、そのたびに、親の今のスコープを取り直す
-            protected override IDisposable OnPrefabLoading()
+            // 再生成のたびに呼ばれるので、そのたびに、親の今のスコープを取り直す
+            protected override void OnPrefabInstantiated()
             {
-                return LifetimeScope.EnqueueParent(_parent());
+                var scope = Require<FrontScope>();
+                scope.parentReference.Object = _parent();
+                scope.Build();
             }
 
             private readonly Func<LifetimeScope> _parent;
-            private readonly string _key = ScopePrefab<FrontScope>();
+            private readonly string _key = ScopePrefab<FrontScope>(autoRun: false);
         }
 
         [UnityTest]
@@ -107,7 +110,11 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Until(() => front.Scope != null, "手前の表示");
 
                 // 奥から読み込まれるので、手前のスコープは、奥のスコープの子になれる
-                Assert.AreSame(back.Scope, front.Scope.Parent, "手前のスコープの親が、奥のスコープになる");
+                Assert.AreSame(
+                    back.Scope,
+                    front.Scope.Parent,
+                    "手前のスコープの親が、奥のスコープになる"
+                );
                 var firstService = back.Scope.Container.Resolve<SharedService>();
                 Assert.AreSame(
                     firstService,
@@ -119,7 +126,10 @@ namespace Lilja.ScreenManagement.Tests
                 var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
                 var upperTask = upper.CallAsync(session, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
-                Assert.IsTrue(back.Scope == null && front.Scope == null, "下のビューは降ろされている");
+                Assert.IsTrue(
+                    back.Scope == null && front.Scope == null,
+                    "下のビューは降ろされている"
+                );
                 upper.Finish("x");
                 await TestAsync.Result(upperTask, "上の結果");
 
@@ -146,7 +156,9 @@ namespace Lilja.ScreenManagement.Tests
                 // Session のシーンに、共有するスコープを置く
                 context
                     .Scenes()
-                    .Register("Shared", scene => TestSceneLoader.AddRoot(scene, "SharedScope", typeof(BackScope)));
+                    .Register("Shared", scene =>
+                        TestSceneLoader.AddRoot(scene, "SharedScope", typeof(BackScope))
+                    );
                 ScriptSession session = null;
                 var front = new FrontScreen(() => session.Part<BackScope>());
                 var release = new UniTaskCompletionSource<string>();

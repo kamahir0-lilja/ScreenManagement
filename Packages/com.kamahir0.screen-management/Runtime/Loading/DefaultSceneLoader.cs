@@ -5,68 +5,39 @@ using UnityEngine.SceneManagement;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary>
-    /// Unity標準の SceneManager を使用してシーンをロード・アンロードするデフォルトのシーンローダー。
-    /// </summary>
+    /// <summary> SceneManager で読み込む、既定の読み込み方 </summary>
     internal sealed class DefaultSceneLoader : ISceneLoader
     {
-        #region ISceneLoader
-
-        /// <inheritdoc />
-        public async UniTask<Scene> LoadSceneAsync(string sceneName, CancellationToken cancellationToken)
+        public async UniTask<Scene> LoadSceneAsync(
+            string sceneName,
+            CancellationToken cancellationToken
+        )
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            var op = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Additive);
-            if (op == null)
-            {
-                throw new FileNotFoundException(
-                    $"[Lilja.ScreenManagement] シーン '{sceneName}' をロードできませんでした。ビルド設定（Build Settings）にシーンが登録されているか確認してください。"
+            var operation = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Additive)
+                ?? throw new FileNotFoundException(
+                    $"[Lilja.ScreenManagement] シーン '{sceneName}' を読み込めませんでした。Build Settings に登録されているか確認してください。"
                 );
-            }
 
-            // 加算ロードを始めた直後、対象のシーンは一覧の末尾に入っている。
-            // 同名のシーンが既にロードされていても取り違えないよう、名前ではなく位置で取得する。
+            // 読み込みを始めた直後は、一覧の末尾にある。名前で探すと、同じ名前の別のシーンと取り違える
             var scene = SceneManager.GetSceneAt(SceneManager.sceneCount - 1);
-
-            // シーンのロードは途中で止められない。キャンセルされても完了まで待ち、
-            // ロードされたシーンを片付けてから中断する（誰にも管理されないシーンを残さない）。
-            await op.ToUniTask();
-
-            if (!scene.IsValid() || !scene.isLoaded)
-            {
-                scene = SceneManager.GetSceneByName(sceneName);
-            }
-
+            // 読み込みは途中で止められない。キャンセルされても最後まで待ち、読み込んだシーンを片付ける
+            await operation.ToUniTask();
             if (cancellationToken.IsCancellationRequested)
             {
-                if (scene.IsValid() && scene.isLoaded)
-                {
-                    var unloadOp = SceneManager.UnloadSceneAsync(scene);
-                    if (unloadOp != null)
-                    {
-                        await unloadOp.ToUniTask();
-                    }
-                }
+                await UnloadSceneAsync(scene, CancellationToken.None);
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
             return scene;
         }
 
-        /// <inheritdoc />
         public async UniTask UnloadSceneAsync(Scene scene, CancellationToken cancellationToken)
         {
-            if (scene.IsValid() && scene.isLoaded)
+            if (scene.isLoaded && SceneManager.UnloadSceneAsync(scene) is { } operation)
             {
-                var op = SceneManager.UnloadSceneAsync(scene);
-                if (op != null)
-                {
-                    await op.WithCancellation(cancellationToken);
-                }
+                await operation.ToUniTask();
             }
         }
-
-        #endregion
     }
 }

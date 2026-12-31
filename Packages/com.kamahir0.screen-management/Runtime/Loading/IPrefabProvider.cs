@@ -3,21 +3,11 @@ using Cysharp.Threading.Tasks;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary>
-    /// プレハブのアセットの読み込み口。
-    /// </summary>
-    /// <remarks>
-    /// 読み込み口は、参照を数えなくてよい。基盤が、キーごとに、使っている Screen と先読みを数え、
-    /// 同じキーは1回だけ読み込み、最後の1つが手放したときに、返された <see cref="LoadedPrefab.Release"/> を1回だけ破棄する。
-    /// </remarks>
+    /// <summary> プレハブのアセットの読み込み方 </summary>
+    /// <remarks> 参照は数えなくてよい。同じキーは、使われている間に1回だけ読み込みを頼まれる </remarks>
     public interface IPrefabProvider
     {
-        /// <summary>
-        /// キーのプレハブを読み込む。読み込んだプレハブと、それを解放する物（<see cref="LoadedPrefab.Release"/>）を返す。
-        /// 読み込めなかったとき、キャンセルされたときは、読み込み口の中で片付けてから、例外を投げる。
-        /// </summary>
-        /// <param name="key">アセットのキー</param>
-        /// <param name="cancellationToken">キャンセル用のトークン</param>
+        /// <summary> プレハブを読み込む。失敗したら、片付けてから例外を投げる。キャンセルはされない </summary>
         UniTask<LoadedPrefab> LoadAsync(string key, CancellationToken cancellationToken);
     }
 }

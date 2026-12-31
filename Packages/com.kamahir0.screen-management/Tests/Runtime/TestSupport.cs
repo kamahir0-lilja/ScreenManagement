@@ -292,7 +292,10 @@ namespace Lilja.ScreenManagement.Tests
 
         #region IPrefabProvider
 
-        public async UniTask<LoadedPrefab> LoadAsync(string key, CancellationToken cancellationToken)
+        public async UniTask<LoadedPrefab> LoadAsync(
+            string key,
+            CancellationToken cancellationToken
+        )
         {
             LoadCount++;
             _loadCounts[key] = LoadCountOf(key) + 1;
@@ -378,7 +381,10 @@ namespace Lilja.ScreenManagement.Tests
 
         #region ISceneLoader
 
-        public async UniTask<Scene> LoadSceneAsync(string sceneName, CancellationToken cancellationToken)
+        public async UniTask<Scene> LoadSceneAsync(
+            string sceneName,
+            CancellationToken cancellationToken
+        )
         {
             // 呼ばれた回数は、キャンセルで投げる場合も数える。数えないと、「読み込もうとしなかった」ことを確かめられない
             _loadCounts[sceneName] = LoadCountOf(sceneName) + 1;
@@ -496,13 +502,12 @@ namespace Lilja.ScreenManagement.Tests
     /// </summary>
     public static class TestContext
     {
-        public static SessionContext Create(ITransition transition = null, bool alwaysUnloadBelow = false)
+        public static SessionContext Create(ITransition transition = null)
         {
-            return SessionContext.Create(
+            return new SessionContext(
                 new SessionOptions
                 {
                     Transition = transition,
-                    AlwaysUnloadBelow = alwaysUnloadBelow,
                     PrefabProvider = new TestPrefabProvider(),
                     SceneLoader = new TestSceneLoader(),
                 }
@@ -514,27 +519,19 @@ namespace Lilja.ScreenManagement.Tests
 
         /// <summary> 用意したコンテキストで、Session をルートとして呼ぶ </summary>
         public static UniTask<TResult> CallAsync<TArgs, TResult>(
-            this SessionBase<TArgs, TResult> session,
+            this Session<TArgs, TResult> session,
             SessionContext context,
             TArgs args = default,
             CancellationToken cancellationToken = default
-        )
-        {
-            return SessionRoot.RunAsync(context, session, args, cancellationToken);
-        }
+        ) => SessionRoot.RunAsync(context, session.Bind(args), cancellationToken);
 
-        /// <summary> 用意したコンテキストで、結果を持たない Session をルートとして呼ぶ </summary>
+        /// <summary> 用意したコンテキストで、結果を返さない Session をルートとして呼ぶ </summary>
         public static UniTask CallAsync<TArgs>(
             this Session<TArgs> session,
             SessionContext context,
             TArgs args = default,
             CancellationToken cancellationToken = default
-        )
-        {
-            return SessionRoot
-                .RunAsync(context, (SessionBase<TArgs, ValueTuple>)session, args, cancellationToken)
-                .AsUniTask();
-        }
+        ) => SessionRoot.RunAsync(context, session.Bind(args), cancellationToken).AsUniTask();
 
         /// <summary> 用意したコンテキストで、Screen を単独で、ルートとして呼ぶ </summary>
         public static UniTask<TResult> CallAsync<TArgs, TResult>(
@@ -542,10 +539,51 @@ namespace Lilja.ScreenManagement.Tests
             SessionContext context,
             TArgs args = default,
             CancellationToken cancellationToken = default
-        )
-        {
-            return SessionRoot.RunAsync(context, screen, args, cancellationToken);
-        }
+        ) => SessionRoot.RunAsync(context, screen.Bind(args), cancellationToken);
+
+        // 利用者は、Session と Screen の中からだけ呼べる。テストは、呼ぶ側を渡して、外から呼ぶ
+
+        /// <summary> caller の中から、Session を呼ぶ </summary>
+        public static UniTask<TResult> CallAsync<TArgs, TResult>(
+            this Session<TArgs, TResult> session,
+            SessionBase caller,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        ) => SessionProcedures.CallAsync(caller.Core, session.Bind(args), cancellationToken);
+
+        /// <summary> caller の中から、Screen を単独で呼ぶ </summary>
+        public static UniTask<TResult> CallAsync<TArgs, TResult>(
+            this Screen<TArgs, TResult> screen,
+            SessionBase caller,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        ) => SessionProcedures.CallAsync(caller.Core, screen.Bind(args), cancellationToken);
+
+        /// <summary> caller が出ている Session の中から、Session を呼ぶ </summary>
+        public static UniTask<TResult> CallAsync<TArgs, TResult>(
+            this Session<TArgs, TResult> session,
+            ScreenBase caller,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        ) =>
+            SessionProcedures.CallAsync(
+                caller.Core.Layer?.Session,
+                session.Bind(args),
+                cancellationToken
+            );
+
+        /// <summary> caller が出ている Session の中から、Screen を単独で呼ぶ </summary>
+        public static UniTask<TResult> CallAsync<TArgs, TResult>(
+            this Screen<TArgs, TResult> screen,
+            ScreenBase caller,
+            TArgs args = default,
+            CancellationToken cancellationToken = default
+        ) =>
+            SessionProcedures.CallAsync(
+                caller.Core.Layer?.Session,
+                screen.Bind(args),
+                cancellationToken
+            );
 
         public static TestPrefabProvider Prefabs(this SessionContext context)
         {

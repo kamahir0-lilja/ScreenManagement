@@ -59,10 +59,8 @@ namespace Lilja.ScreenManagement.Tests
 
         public Exception InitializeException { get; set; }
 
-        /// <summary> プレハブから生成する段階で投げる例外（生成の直前のフックから投げる） </summary>
-        public Exception LoadException { get; set; }
-
-        public Exception PrefabLoadedException { get; set; }
+        /// <summary> 生成した直後のフックで投げる例外 </summary>
+        public Exception InstantiatedException { get; set; }
 
         public Exception EnterException { get; set; }
 
@@ -75,8 +73,8 @@ namespace Lilja.ScreenManagement.Tests
 
         public Func<UniTask> OnEnter { get; set; }
 
-        /// <summary> プレハブから生成する直前のフックが返す物 </summary>
-        public Func<IDisposable> PrefabLoading { get; set; }
+        /// <summary> 生成した直後のフックで呼ぶ処理 </summary>
+        public Action OnInstantiated { get; set; }
 
         public bool IsDisposedProbe { get; private set; }
 
@@ -98,7 +96,7 @@ namespace Lilja.ScreenManagement.Tests
             Fail(exception);
         }
 
-        protected override string PrefabKey => _prefabKey;
+        protected override string GetPrefabKey(string args) => _prefabKey;
 
         protected override BelowMode BelowModeWhenCalledAlone => AloneMode;
 
@@ -108,33 +106,31 @@ namespace Lilja.ScreenManagement.Tests
         {
             Args = args;
             _log.Add($"{Name}:Initialize({args})");
-            return InitializeException != null ? UniTask.FromException(InitializeException) : UniTask.CompletedTask;
+            return InitializeException != null
+                ? UniTask.FromException(InitializeException)
+                : UniTask.CompletedTask;
         }
 
-        protected override IDisposable OnPrefabLoading()
-        {
-            _log.Add($"{Name}:PrefabLoading");
-            if (LoadException != null)
-            {
-                throw LoadException;
-            }
-            return PrefabLoading?.Invoke();
-        }
-
-        protected override void OnPrefabLoaded()
+        protected override void OnPrefabInstantiated()
         {
             SceneAtLoaded = PrefabInstance.scene.name;
-            _log.Add($"{Name}:PrefabLoaded");
-            if (PrefabLoadedException != null)
+            OnInstantiated?.Invoke();
+            if (InstantiatedException != null)
             {
-                throw PrefabLoadedException;
+                throw InstantiatedException;
             }
+            _log.Add($"{Name}:Instantiated");
         }
 
-        protected override async UniTask EnterAsync(ScreenEnterContext context, CancellationToken cancellationToken)
+        protected override async UniTask EnterAsync(
+            ScreenEnterContext context,
+            CancellationToken cancellationToken
+        )
         {
             _log.Add(
-                context.IsReloaded ? $"{Name}:Enter({context.Reason},reloaded)" : $"{Name}:Enter({context.Reason})"
+                context.IsReloaded
+                    ? $"{Name}:Enter({context.Reason},reloaded)"
+                    : $"{Name}:Enter({context.Reason})"
             );
             if (EnterGate != null)
             {
@@ -150,19 +146,24 @@ namespace Lilja.ScreenManagement.Tests
             }
         }
 
-        protected override UniTask ExitAsync(ScreenExitContext context, CancellationToken cancellationToken)
+        protected override UniTask ExitAsync(
+            ScreenExitContext context,
+            CancellationToken cancellationToken
+        )
         {
             _log.Add($"{Name}:Exit({context.Reason})");
-            return ExitException != null ? UniTask.FromException(ExitException) : UniTask.CompletedTask;
+            return ExitException != null
+                ? UniTask.FromException(ExitException)
+                : UniTask.CompletedTask;
         }
 
-        protected override void OnPrefabUnload()
+        protected override void OnPrefabInstanceDestroy()
         {
             if (PrefabInstance != null)
             {
                 ActiveAtUnload = PrefabInstance.activeSelf;
             }
-            _log.Add($"{Name}:PrefabUnload");
+            _log.Add($"{Name}:InstanceDestroy");
         }
 
         protected override void DisposeCore()
@@ -204,9 +205,6 @@ namespace Lilja.ScreenManagement.Tests
 
         public string Name { get; }
 
-        /// <summary> シーンができる直前のフックが返す物 </summary>
-        public Func<IDisposable> SceneLoading { get; set; }
-
         public Exception SceneLoadedException { get; set; }
 
         /// <summary> Layer を足す（テストから呼べるようにしたもの） </summary>
@@ -241,7 +239,7 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary> Layer の Screen を閉じる（テストから呼べるようにしたもの） </summary>
         public UniTask Close(SessionLayer layer, bool dispose = true)
         {
-            return CloseAsync(layer, dispose);
+            return CloseScreenAsync(layer, dispose);
         }
 
         /// <summary> シーンの中の部品を、型で受け取る（テストから呼べるようにしたもの） </summary>
@@ -254,20 +252,14 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary> キーを指定して先読みする（テストから呼べるようにしたもの） </summary>
         public IDisposable PreloadKey(params string[] prefabKeys)
         {
-            return Preload(prefabKeys);
+            return PreloadPrefabs(prefabKeys);
         }
 
         protected override BelowMode BelowMode => _below;
 
         protected override ITransition Transition => _transition;
 
-        protected override string SceneName => _scene;
-
-        protected override IDisposable OnSceneLoading()
-        {
-            _log?.Add($"{Name}:SceneLoading");
-            return SceneLoading?.Invoke();
-        }
+        protected override string GetSceneName(string args) => _scene;
 
         protected override void OnSceneLoaded()
         {
@@ -283,19 +275,25 @@ namespace Lilja.ScreenManagement.Tests
             _log?.Add($"{Name}:SceneUnload");
         }
 
-        protected override UniTask OnCoveredAsync()
+        protected override UniTask OnPausedAsync()
         {
-            _log?.Add($"{Name}:Covered");
+            _log?.Add($"{Name}:Paused");
             return UniTask.CompletedTask;
         }
 
-        protected override UniTask OnUncoveredAsync(bool isSceneReloaded, CancellationToken cancellationToken)
+        protected override UniTask OnResumedAsync(
+            bool isSceneReloaded,
+            CancellationToken cancellationToken
+        )
         {
-            _log?.Add(isSceneReloaded ? $"{Name}:Uncovered(reloaded)" : $"{Name}:Uncovered");
+            _log?.Add(isSceneReloaded ? $"{Name}:Resumed(reloaded)" : $"{Name}:Resumed");
             return UniTask.CompletedTask;
         }
 
-        protected override UniTask<string> RunAsync(string args, CancellationToken cancellationToken)
+        protected override UniTask<string> RunAsync(
+            string args,
+            CancellationToken cancellationToken
+        )
         {
             return _run(this, args, cancellationToken);
         }

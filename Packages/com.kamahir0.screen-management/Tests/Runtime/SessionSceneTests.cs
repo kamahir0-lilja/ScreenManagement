@@ -78,7 +78,10 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.IsFalse(IsLoaded(session.Scene), "呼ぶ前は、シーンは無い");
 
                 var task = session.CallAsync(context, "a");
-                await TestAsync.Until(() => context.Sessions.Count == 1 && !context.IsOperating, "開始");
+                await TestAsync.Until(
+                    () => context.Sessions.Count == 1 && !context.IsOperating,
+                    "開始"
+                );
 
                 var scene = session.Scene;
                 Assert.IsTrue(IsLoaded(scene), "シーンを宣言しない Session にも、シーンがある");
@@ -109,7 +112,11 @@ namespace Lilja.ScreenManagement.Tests
                     "2つの入場"
                 );
 
-                Assert.AreNotEqual(a.Root.scene, b.Root.scene, "コンテキストが違えば、別のシーンを持つ");
+                Assert.AreNotEqual(
+                    a.Root.scene,
+                    b.Root.scene,
+                    "コンテキストが違えば、別のシーンを持つ"
+                );
                 Assert.AreNotEqual(
                     a.Root.scene.name,
                     b.Root.scene.name,
@@ -163,7 +170,9 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 context
                     .Scenes()
-                    .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot", typeof(TestView)));
+                    .Register("World", scene =>
+                        TestSceneLoader.AddRoot(scene, "WorldRoot", typeof(TestView))
+                    );
                 var release = new UniTaskCompletionSource<string>();
                 var screen = new ProbeScreen("S", log);
                 var session = Waiting(
@@ -173,30 +182,16 @@ namespace Lilja.ScreenManagement.Tests
                     log: log,
                     name: "W"
                 );
-                var disposed = false;
-                var loadsAtBegin = -1;
-                var loadsAtEnd = -1;
-                session.SceneLoading = () =>
-                {
-                    loadsAtBegin = context.Scenes().LoadCountOf("World");
-                    log.Add("W:SceneLoading:Begin");
-                    return new Scope(() =>
-                    {
-                        disposed = true;
-                        loadsAtEnd = context.Scenes().LoadCountOf("World");
-                        log.Add("W:SceneLoading:End");
-                    });
-                };
-
                 var task = session.CallAsync(context, "a");
                 await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
 
                 var scene = session.Scene;
                 Assert.IsTrue(IsLoaded(scene));
-                Assert.AreEqual(1, context.Scenes().LoadCountOf("World"), "宣言したシーンを、読み込み口から読み込む");
-                Assert.IsTrue(disposed, "シーンができる直前のフックが返した物は、読み込みの後に破棄される");
-                Assert.AreEqual(0, loadsAtBegin, "フックは、読み込む前に呼ばれる");
-                Assert.AreEqual(1, loadsAtEnd, "返した物は、読み込んだ後に破棄される");
+                Assert.AreEqual(
+                    1,
+                    context.Scenes().LoadCountOf("World"),
+                    "宣言したシーンを、読み込み口から読み込む"
+                );
                 Assert.IsFalse(session.SceneToken.IsCancellationRequested);
                 var sceneToken = session.SceneToken;
 
@@ -210,11 +205,9 @@ namespace Lilja.ScreenManagement.Tests
                     "シーンが降ろされると、シーンのトークンがキャンセルされる"
                 );
                 log.AssertOrder(
-                    "W:SceneLoading",
-                    "W:SceneLoading:End",
                     "W:SceneLoaded",
-                    "S:PrefabLoaded",
-                    "S:PrefabUnload",
+                    "S:Instantiated",
+                    "S:InstanceDestroy",
                     "W:SceneUnload"
                 );
             });
@@ -236,7 +229,11 @@ namespace Lilja.ScreenManagement.Tests
                     });
                 var release = new UniTaskCompletionSource<string>();
                 var screen = new ProbeScreen("S", log);
-                var session = Waiting(release, s => s.NewLayer().ShowAsync(screen, "a"), scene: "World");
+                var session = Waiting(
+                    release,
+                    s => s.NewLayer().ShowAsync(screen, "a"),
+                    scene: "World"
+                );
 
                 var task = session.CallAsync(context, "a");
                 await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
@@ -271,8 +268,14 @@ namespace Lilja.ScreenManagement.Tests
                 var task = session.CallAsync(context, "a");
                 await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
 
-                var exception = Assert.Throws<ScreenOperationException>(() => session.Part<TestView>());
-                StringAssert.Contains("TestView", exception.Message, "何が見つからなかったかを伝える");
+                var exception = Assert.Throws<ScreenOperationException>(() =>
+                    session.Part<TestView>()
+                );
+                StringAssert.Contains(
+                    "TestView",
+                    exception.Message,
+                    "何が見つからなかったかを伝える"
+                );
 
                 release.TrySetResult("end");
                 await TestAsync.Result(task, "結果");
@@ -284,7 +287,9 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                context.Scenes().Register("Upper", scene => TestSceneLoader.AddRoot(scene, "UpperRoot"));
+                context
+                    .Scenes()
+                    .Register("Upper", scene => TestSceneLoader.AddRoot(scene, "UpperRoot"));
                 var lowerRelease = new UniTaskCompletionSource<string>();
                 var a = new ProbeScreen("A", log);
                 var lower = Waiting(lowerRelease, s => s.NewLayer().ShowAsync(a, "a"));
@@ -295,9 +300,15 @@ namespace Lilja.ScreenManagement.Tests
                 var upperRelease = new UniTaskCompletionSource<string>();
                 var upper = Waiting(upperRelease, scene: "Upper");
                 var upperTask = upper.CallAsync(lower, "u");
-                await TestAsync.Until(() => context.Sessions.Count == 2 && !context.IsOperating, "上の開始");
+                await TestAsync.Until(
+                    () => context.Sessions.Count == 2 && !context.IsOperating,
+                    "上の開始"
+                );
 
-                Assert.IsFalse(a.Root.activeSelf, "上のシーンが読み込まれたら、Screen を出していなくても、下は止まる");
+                Assert.IsFalse(
+                    a.Root.activeSelf,
+                    "上のシーンが読み込まれたら、Screen を出していなくても、下は止まる"
+                );
 
                 upperRelease.TrySetResult("end");
                 await TestAsync.Result(upperTask, "上の結果");
@@ -321,11 +332,16 @@ namespace Lilja.ScreenManagement.Tests
 
                 // 上のシーンが読み込まれる時点で、下が動いているかを覚える
                 bool? lowerActiveWhileLoading = null;
-                context.Scenes().Register("Upper", _ => lowerActiveWhileLoading = a.Root.activeSelf);
+                context
+                    .Scenes()
+                    .Register("Upper", _ => lowerActiveWhileLoading = a.Root.activeSelf);
                 var upperRelease = new UniTaskCompletionSource<string>();
                 var upper = Waiting(upperRelease, scene: "Upper");
                 var upperTask = upper.CallAsync(lower, "u");
-                await TestAsync.Until(() => context.Sessions.Count == 2 && !context.IsOperating, "上の開始");
+                await TestAsync.Until(
+                    () => context.Sessions.Count == 2 && !context.IsOperating,
+                    "上の開始"
+                );
 
                 Assert.AreEqual(
                     false,
@@ -345,7 +361,9 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                context
+                    .Scenes()
+                    .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 var lowerRelease = new UniTaskCompletionSource<string>();
                 var a = new ProbeScreen("A", log);
                 var lower = Waiting(
@@ -363,10 +381,13 @@ namespace Lilja.ScreenManagement.Tests
                 var upperTask = upper.CallAsync(lower, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
 
-                Assert.IsFalse(IsLoaded(firstScene), "下を降ろすと、下の Session のシーンも降ろされる");
+                Assert.IsFalse(
+                    IsLoaded(firstScene),
+                    "下を降ろすと、下の Session のシーンも降ろされる"
+                );
                 Assert.IsFalse(IsLoaded(lower.Scene));
                 Assert.IsNull(a.Root);
-                log.AssertOrder("A:PrefabUnload", "L:SceneUnload");
+                log.AssertOrder("A:InstanceDestroy", "L:SceneUnload");
 
                 upper.Finish("x");
                 await TestAsync.Result(upperTask, "上の結果");
@@ -374,13 +395,16 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.IsTrue(IsLoaded(lower.Scene), "戻ると、シーンが作り直される");
                 Assert.AreNotEqual(firstScene, lower.Scene);
                 Assert.AreEqual(2, context.Scenes().LoadCountOf("World"));
-                Assert.AreEqual(lower.Scene, a.Root.scene, "作り直したプレハブの物は、作り直したシーンにいる");
+                Assert.AreEqual(
+                    lower.Scene,
+                    a.Root.scene,
+                    "作り直したプレハブの物は、作り直したシーンにいる"
+                );
                 log.AssertOrder(
                     "L:SceneUnload",
-                    "L:SceneLoading",
                     "L:SceneLoaded",
-                    "A:PrefabLoaded",
-                    "L:Uncovered(reloaded)",
+                    "A:Instantiated",
+                    "L:Resumed(reloaded)",
                     "A:Enter(Resumed,reloaded)"
                 );
 
@@ -427,11 +451,16 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                context
+                    .Scenes()
+                    .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 var lowerRelease = new UniTaskCompletionSource<string>();
                 var lower = Waiting(lowerRelease, scene: "World");
                 var lowerTask = lower.CallAsync(context, "l");
-                await TestAsync.Until(() => context.Sessions.Count == 1 && !context.IsOperating, "下の開始");
+                await TestAsync.Until(
+                    () => context.Sessions.Count == 1 && !context.IsOperating,
+                    "下の開始"
+                );
                 Assert.AreEqual(
                     lower.Scene,
                     SceneManager.GetActiveScene(),
@@ -439,11 +468,15 @@ namespace Lilja.ScreenManagement.Tests
                 );
 
                 // シーンを宣言しないポップアップを重ねる
-                var popup = new ProbeScreen("P", log) { AloneMode = BelowMode.KeepActive };
+                var popup = new ProbeScreen("P", log);
                 var popupTask = popup.CallAsync(lower, "p");
                 await TestAsync.Until(() => log.Contains("P:Enter(Opened)"), "ポップアップの表示");
 
-                Assert.AreNotEqual(lower.Scene, popup.Root.scene, "ポップアップは、自分の Session の空のシーンにいる");
+                Assert.AreNotEqual(
+                    lower.Scene,
+                    popup.Root.scene,
+                    "ポップアップは、自分の Session の空のシーンにいる"
+                );
                 Assert.AreEqual(
                     lower.Scene,
                     SceneManager.GetActiveScene(),
@@ -464,22 +497,27 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var lowerRelease = new UniTaskCompletionSource<string>();
                 var a = new ProbeScreen("A", log);
-                var lower = Waiting(lowerRelease, s => s.NewLayer().ShowAsync(a, "a"), log: log, name: "L");
+                var lower = Waiting(
+                    lowerRelease,
+                    s => s.NewLayer().ShowAsync(a, "a"),
+                    log: log,
+                    name: "L"
+                );
                 var lowerTask = lower.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
-                Assert.IsFalse(log.Contains("L:Covered"));
+                Assert.IsFalse(log.Contains("L:Paused"));
 
                 var upper = new ProbeScreen("U", log);
                 var upperTask = upper.CallAsync(lower, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
-                log.AssertOrder("A:Exit(Paused)", "L:Covered", "U:Enter(Opened)");
-                Assert.IsFalse(log.Contains("L:Uncovered"));
+                log.AssertOrder("A:Exit(Paused)", "L:Paused", "U:Enter(Opened)");
+                Assert.IsFalse(log.Contains("L:Resumed"));
 
                 upper.Finish("x");
                 await TestAsync.Result(upperTask, "上の結果");
-                log.AssertOrder("L:Covered", "L:Uncovered", "A:Enter(Resumed)");
-                Assert.AreEqual(1, log.CountOf("L:Covered"));
-                Assert.AreEqual(1, log.CountOf("L:Uncovered"));
+                log.AssertOrder("L:Paused", "L:Resumed", "A:Enter(Resumed)");
+                Assert.AreEqual(1, log.CountOf("L:Paused"));
+                Assert.AreEqual(1, log.CountOf("L:Resumed"));
 
                 lowerRelease.TrySetResult("end");
                 await TestAsync.Result(lowerTask, "下の結果");
@@ -499,25 +537,38 @@ namespace Lilja.ScreenManagement.Tests
                         .Scenes()
                         .Register("World", scene =>
                         {
-                            TestSceneLoader.AddRoot(scene, "WorldCamera", typeof(Camera), typeof(PhysicsRaycaster));
+                            TestSceneLoader.AddRoot(
+                                scene,
+                                "WorldCamera",
+                                typeof(Camera),
+                                typeof(PhysicsRaycaster)
+                            );
                             TestSceneLoader.AddRoot(scene, "WorldButton");
                         });
                     var lowerRelease = new UniTaskCompletionSource<string>();
                     var lower = Waiting(lowerRelease, scene: "World");
                     var lowerTask = lower.CallAsync(context, "l");
-                    await TestAsync.Until(() => context.Sessions.Count == 1 && !context.IsOperating, "下の開始");
+                    await TestAsync.Until(
+                        () => context.Sessions.Count == 1 && !context.IsOperating,
+                        "下の開始"
+                    );
                     var raycaster = lower.Part<PhysicsRaycaster>();
                     var button = lower.Scene.GetRootGameObjects()[1];
                     EventSystem.current.SetSelectedGameObject(button);
                     Assert.IsTrue(raycaster.enabled);
 
                     // 下をそのまま動かすポップアップを重ねる
-                    var popup = new ProbeScreen("P", log) { AloneMode = BelowMode.KeepActive };
+                    var popup = new ProbeScreen("P", log);
                     var popupTask = popup.CallAsync(lower, "p");
-                    await TestAsync.Until(() => log.Contains("P:Enter(Opened)"), "ポップアップの表示");
+                    await TestAsync.Until(
+                        () => log.Contains("P:Enter(Opened)"),
+                        "ポップアップの表示"
+                    );
 
-                    Assert.IsTrue(raycaster.gameObject.activeSelf, "下は、動いたまま");
-                    Assert.IsFalse(raycaster.enabled, "Screen のプレハブの外にある当たり判定も、切られる");
+                    Assert.IsFalse(
+                        raycaster.enabled,
+                        "Screen のプレハブの外にある当たり判定も、切られる"
+                    );
                     Assert.IsNull(
                         EventSystem.current.currentSelectedGameObject,
                         "Screen のプレハブの外にある物の選択も、外される"
@@ -557,7 +608,11 @@ namespace Lilja.ScreenManagement.Tests
                     });
                 var release = new UniTaskCompletionSource<string>();
                 var screen = new ProbeScreen("S", log, TestPrefabs.Canvases(1));
-                var session = Waiting(release, s => s.NewLayer().ShowAsync(screen, "a"), scene: "World");
+                var session = Waiting(
+                    release,
+                    s => s.NewLayer().ShowAsync(screen, "a"),
+                    scene: "World"
+                );
 
                 var task = session.CallAsync(context, "a");
                 await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
@@ -592,7 +647,10 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual("scene failed", caught?.Message, "原因が、そのまま届く");
                 Assert.AreEqual(1, context.Sessions.Count, "開けなかった Session は、積まれない");
                 Assert.IsTrue(a.Root.activeSelf, "下は、動いたまま");
-                Assert.IsFalse(log.Contains("U:SceneLoaded"), "シーンができた後のフックは、呼ばれない");
+                Assert.IsFalse(
+                    log.Contains("U:SceneLoaded"),
+                    "シーンができた後のフックは、呼ばれない"
+                );
                 Assert.IsFalse(log.Contains("U:SceneUnload"), "対になるフックも、呼ばれない");
                 log.AssertOrder("A:Exit(Paused)", "A:Enter(Resumed)");
 
@@ -606,7 +664,9 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                context
+                    .Scenes()
+                    .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 var release = new UniTaskCompletionSource<string>();
                 var session = Waiting(release, scene: "World", log: log, name: "W");
                 session.SceneLoadedException = new InvalidOperationException("hook failed");
@@ -632,7 +692,11 @@ namespace Lilja.ScreenManagement.Tests
                         var root = TestSceneLoader.AddRoot(scene, "Root", typeof(RectTransform));
                         for (var i = 0; i < 101; i++)
                         {
-                            var child = new GameObject($"Canvas{i}", typeof(RectTransform), typeof(Canvas));
+                            var child = new GameObject(
+                                $"Canvas{i}",
+                                typeof(RectTransform),
+                                typeof(Canvas)
+                            );
                             child.transform.SetParent(root.transform, false);
                         }
                     });
@@ -641,7 +705,10 @@ namespace Lilja.ScreenManagement.Tests
 
                 var caught = await TestAsync.Settle(session.CallAsync(context, "a"), "呼び出し");
 
-                Assert.IsInstanceOf<ScreenOperationException>(caught, "シーンに置ける Canvas の数を超えたら、呼べない");
+                Assert.IsInstanceOf<ScreenOperationException>(
+                    caught,
+                    "シーンに置ける Canvas の数を超えたら、呼べない"
+                );
                 Assert.AreEqual(0, context.Sessions.Count);
                 Assert.AreEqual(1, context.Scenes().UnloadCount, "読み込んだシーンは、降ろされる");
             });
@@ -653,13 +720,18 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var transition = new RecordingTransition(log);
                 var context = TestContext.Create(transition);
-                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                context
+                    .Scenes()
+                    .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 var release = new UniTaskCompletionSource<string>();
                 // シーンを持つが、Screen は出さない
                 var session = Waiting(release, scene: "World", log: log, name: "W");
 
                 var task = session.CallAsync(context, "a");
-                await TestAsync.Until(() => context.Sessions.Count == 1 && !context.IsOperating, "開始");
+                await TestAsync.Until(
+                    () => context.Sessions.Count == 1 && !context.IsOperating,
+                    "開始"
+                );
                 await UniTask.Yield();
 
                 Assert.IsFalse(
@@ -679,18 +751,27 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var transition = new RecordingTransition(log);
                 var context = TestContext.Create(transition);
-                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                context
+                    .Scenes()
+                    .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 var release = new UniTaskCompletionSource<string>();
                 // 中身の最初で、Screen を出す。プレハブの読み込みは、合図まで終わらない
                 var gate = new UniTaskCompletionSource();
                 var screen = new ProbeScreen("S", log, TestPrefabs.Gated(gate));
-                var session = Waiting(release, s => s.NewLayer().ShowAsync(screen, "a"), scene: "World");
+                var session = Waiting(
+                    release,
+                    s => s.NewLayer().ShowAsync(screen, "a"),
+                    scene: "World"
+                );
 
                 var task = session.CallAsync(context, "a");
                 await TestAsync.Until(() => context.Sessions.Count == 1, "開始");
                 await UniTask.Yield();
                 await UniTask.Yield();
-                Assert.IsTrue(transition.IsCovering, "最初の Screen を出している途中は、覆ったまま");
+                Assert.IsTrue(
+                    transition.IsCovering,
+                    "最初の Screen を出している途中は、覆ったまま"
+                );
 
                 gate.TrySetResult();
                 await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
@@ -711,7 +792,12 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var lowerRelease = new UniTaskCompletionSource<string>();
                 var a = new ProbeScreen("A", log);
-                var lower = Waiting(lowerRelease, s => s.NewLayer().ShowAsync(a, "a"), log: log, name: "L");
+                var lower = Waiting(
+                    lowerRelease,
+                    s => s.NewLayer().ShowAsync(a, "a"),
+                    log: log,
+                    name: "L"
+                );
                 using var cancellation = new CancellationTokenSource();
                 var lowerTask = lower.CallAsync(context, "l", cancellation.Token);
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "下の表示");
@@ -726,13 +812,21 @@ namespace Lilja.ScreenManagement.Tests
                 cancellation.Cancel();
                 gate.TrySetResult();
 
-                Assert.IsInstanceOf<OperationCanceledException>(await TestAsync.Settle(upperTask, "上の終了"));
+                Assert.IsInstanceOf<OperationCanceledException>(
+                    await TestAsync.Settle(upperTask, "上の終了")
+                );
                 await TestAsync.Settle(lowerTask, "下の終了");
 
                 Assert.AreEqual(0, context.Sessions.Count);
-                Assert.IsTrue(log.Contains("L:Covered"));
-                Assert.IsFalse(log.Contains("L:Uncovered"), "これから閉じる下の Session に、戻った通知は届かない");
-                Assert.IsFalse(log.Contains("A:Enter(Resumed)"), "これから閉じる下の Screen に、再開は届かない");
+                Assert.IsTrue(log.Contains("L:Paused"));
+                Assert.IsFalse(
+                    log.Contains("L:Resumed"),
+                    "これから閉じる下の Session に、戻った通知は届かない"
+                );
+                Assert.IsFalse(
+                    log.Contains("A:Enter(Resumed)"),
+                    "これから閉じる下の Screen に、再開は届かない"
+                );
             });
 
         /// <summary>
@@ -750,7 +844,9 @@ namespace Lilja.ScreenManagement.Tests
             Func<ScriptSession, SessionLayer, UniTask> then
         )
         {
-            context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+            context
+                .Scenes()
+                .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
             var next = new UniTaskCompletionSource();
             var release = new UniTaskCompletionSource<string>();
             var lower = new ScriptSession(
@@ -814,9 +910,21 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Until(() => log.Contains("B:Enter(Opened)"), "次の表示");
 
                 Assert.IsTrue(IsLoaded(lower.Scene), "出すときに、シーンを用意し直す");
-                Assert.AreEqual(lower.Scene, b.Root.scene, "出した Screen の物は、Session のシーンにいる");
-                Assert.AreEqual(lower.Scene, a.Root.scene, "降ろしてあった Screen の物も、作り直される");
-                Assert.AreEqual(lower.Scene, SceneManager.GetActiveScene(), "用意し直したシーンが、アクティブになる");
+                Assert.AreEqual(
+                    lower.Scene,
+                    b.Root.scene,
+                    "出した Screen の物は、Session のシーンにいる"
+                );
+                Assert.AreEqual(
+                    lower.Scene,
+                    a.Root.scene,
+                    "降ろしてあった Screen の物も、作り直される"
+                );
+                Assert.AreEqual(
+                    lower.Scene,
+                    SceneManager.GetActiveScene(),
+                    "用意し直したシーンが、アクティブになる"
+                );
 
                 release.TrySetResult("end");
                 await TestAsync.Result(lowerTask, "下の結果");
@@ -841,7 +949,10 @@ namespace Lilja.ScreenManagement.Tests
                 var upper = new ProbeScreen("U2", log);
                 var upperTask = upper.CallAsync(lower, "u2");
                 await TestAsync.Until(() => log.Contains("U2:Enter(Opened)"), "上の表示");
-                Assert.IsFalse(a.Root.activeInHierarchy, "用意し直した Session も、上が出たら止まる");
+                Assert.IsFalse(
+                    a.Root.activeInHierarchy,
+                    "用意し直した Session も、上が出たら止まる"
+                );
                 upper.Finish("x");
                 await TestAsync.Result(upperTask, "上の結果");
 
@@ -855,7 +966,11 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.IsTrue(a.Root.activeInHierarchy);
                 // 作り直せたことは、次に戻ったときに、入場の通知で届く
                 Assert.IsTrue(log.Contains("A:Enter(Resumed,reloaded)"));
-                Assert.AreEqual(1, log.CountOf("L:SceneUnload"), "降ろす直前の通知は、降ろした1回だけ");
+                Assert.AreEqual(
+                    1,
+                    log.CountOf("L:SceneUnload"),
+                    "降ろす直前の通知は、降ろした1回だけ"
+                );
 
                 release.TrySetResult("end");
                 await TestAsync.Result(lowerTask, "下の結果");
@@ -869,15 +984,26 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
                 // 降ろしてあった A が載っている Layer に、アセットを読み込めない B を出す
-                var b = new ProbeScreen("B", log, TestPrefabs.Failing(new InvalidOperationException("load failed")));
+                var b = new ProbeScreen(
+                    "B",
+                    log,
+                    TestPrefabs.Failing(new InvalidOperationException("load failed"))
+                );
                 Exception caught = null;
-                var (lower, lowerTask, release) = await FailedRestore(context, log, a, async (_, layer) =>
-                    caught = await TestAsync.Settle(layer.ShowAsync(b, "b"), "入れ替え")
+                var (lower, lowerTask, release) = await FailedRestore(
+                    context,
+                    log,
+                    a,
+                    async (_, layer) =>
+                        caught = await TestAsync.Settle(layer.ShowAsync(b, "b"), "入れ替え")
                 );
                 await TestAsync.Until(() => caught != null, "失敗");
 
                 Assert.AreEqual("load failed", caught.Message);
-                Assert.IsFalse(a.IsDisposedProbe, "アセットの読み込みで失敗したときは、載っていた Screen は残る");
+                Assert.IsFalse(
+                    a.IsDisposedProbe,
+                    "アセットの読み込みで失敗したときは、載っていた Screen は残る"
+                );
                 Assert.IsTrue(a.Root != null, "残った Screen の物は、作り直されている");
                 Assert.AreEqual(lower.Scene, a.Root.scene);
                 Assert.IsTrue(b.IsDisposedProbe);
@@ -893,16 +1019,25 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var transition = new RecordingTransition(log);
                 var context = TestContext.Create(transition);
-                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                context
+                    .Scenes()
+                    .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 // 中身の最初で出す Screen が、待った後に失敗する。中身は、失敗を受け止めて続ける
                 var gate = new UniTaskCompletionSource();
-                var key = TestPrefabs.FailingAfter(gate, new InvalidOperationException("load failed"));
+                var key = TestPrefabs.FailingAfter(
+                    gate,
+                    new InvalidOperationException("load failed")
+                );
                 var screen = new ProbeScreen("S", log, key);
                 var release = new UniTaskCompletionSource<string>();
                 Exception caught = null;
                 var session = Waiting(
                     release,
-                    async s => caught = await TestAsync.Settle(s.NewLayer().ShowAsync(screen, "a"), "出す"),
+                    async s =>
+                        caught = await TestAsync.Settle(
+                            s.NewLayer().ShowAsync(screen, "a"),
+                            "出す"
+                        ),
                     scene: "World"
                 );
 
@@ -929,10 +1064,15 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = TestContext.Create(new RecordingTransition(log));
-                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                context
+                    .Scenes()
+                    .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 // 中身の最初で出す Screen が、待った後に失敗する。中身は、失敗を受け止めずに終わる
                 var gate = new UniTaskCompletionSource();
-                var key = TestPrefabs.FailingAfter(gate, new InvalidOperationException("load failed"));
+                var key = TestPrefabs.FailingAfter(
+                    gate,
+                    new InvalidOperationException("load failed")
+                );
                 var screen = new ProbeScreen("S", log, key);
                 var session = new ScriptSession(
                     async (s, _, _) =>
@@ -952,7 +1092,11 @@ namespace Lilja.ScreenManagement.Tests
                 await UniTask.Yield();
 
                 Assert.AreEqual("load failed", caught?.Message);
-                Assert.AreEqual(1, log.CountOf("Transition:Out"), "すぐ閉じるのに、覆いを外して、覆い直すことはしない");
+                Assert.AreEqual(
+                    1,
+                    log.CountOf("Transition:Out"),
+                    "すぐ閉じるのに、覆いを外して、覆い直すことはしない"
+                );
                 Assert.AreEqual(1, log.CountOf("Transition:In"));
             });
 
@@ -962,13 +1106,25 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = TestContext.Create(new RecordingTransition(log));
-                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                context
+                    .Scenes()
+                    .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 // 中身が、1度も待たずに終わる
-                var session = new ScriptSession((_, _, _) => UniTask.FromResult("end"), scene: "World");
+                var session = new ScriptSession(
+                    (_, _, _) => UniTask.FromResult("end"),
+                    scene: "World"
+                );
 
-                Assert.AreEqual("end", await TestAsync.Result(session.CallAsync(context, "a"), "結果"));
+                Assert.AreEqual(
+                    "end",
+                    await TestAsync.Result(session.CallAsync(context, "a"), "結果")
+                );
 
-                Assert.AreEqual(1, log.CountOf("Transition:Out"), "覆いを外して、すぐ覆い直すことはしない");
+                Assert.AreEqual(
+                    1,
+                    log.CountOf("Transition:Out"),
+                    "覆いを外して、すぐ覆い直すことはしない"
+                );
                 Assert.AreEqual(1, log.CountOf("Transition:In"));
             });
 
@@ -979,7 +1135,9 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var transition = new SlowInTransition();
                 var context = TestContext.Create(transition);
-                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                context
+                    .Scenes()
+                    .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 var screen = new ProbeScreen("S", log);
                 var release = new UniTaskCompletionSource<string>();
                 // 中身が、少し待ってから、覆う演出つきで Screen を出す。その時、呼んだときの覆いを、まだ外している途中
@@ -1003,7 +1161,10 @@ namespace Lilja.ScreenManagement.Tests
                 transition.Gate.TrySetResult();
                 await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
 
-                Assert.IsFalse(transition.OutCalledDuringIn, "覆いを外している途中に、覆う演出を重ねない");
+                Assert.IsFalse(
+                    transition.OutCalledDuringIn,
+                    "覆いを外している途中に、覆う演出を重ねない"
+                );
                 Assert.AreEqual(2, transition.OutCount);
 
                 release.TrySetResult("end");
@@ -1035,7 +1196,11 @@ namespace Lilja.ScreenManagement.Tests
                 await UniTask.Yield();
 
                 Assert.IsTrue(rootOfA == null, "入れ替えで出ていった Screen の物は、破棄される");
-                Assert.AreEqual(1, opened.Scene.rootCount, "シーンに残るのは、今出ている Screen の物だけ");
+                Assert.AreEqual(
+                    1,
+                    opened.Scene.rootCount,
+                    "シーンに残るのは、今出ている Screen の物だけ"
+                );
 
                 release.TrySetResult("end");
                 await TestAsync.Result(task, "結果");
@@ -1078,33 +1243,13 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Scene_is_unloaded_by_the_loader_that_loaded_it() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var context = TestContext.Create();
-                var first = context.Scenes();
-                first.Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
-                var release = new UniTaskCompletionSource<string>();
-                var session = Waiting(release, scene: "World");
-                var task = session.CallAsync(context, "a");
-                await TestAsync.Until(() => context.Sessions.Count == 1 && !context.IsOperating, "開始");
-
-                // 開いている間に、読み込み口を差し替える
-                var second = new TestSceneLoader();
-                context.SceneLoader = second;
-                release.TrySetResult("end");
-                await TestAsync.Result(task, "結果");
-
-                Assert.AreEqual(1, first.UnloadCount, "降ろすのは、読み込んだ読み込み口に頼む");
-                Assert.AreEqual(0, second.UnloadCount);
-            });
-
-        [UnityTest]
         public IEnumerator Active_scene_returns_to_original_when_scene_sessions_close() =>
             UniTask.ToCoroutine(async () =>
             {
                 var context = TestContext.Create();
-                context.Scenes().Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
+                context
+                    .Scenes()
+                    .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 // 一覧の先頭ではないシーンを、アクティブにしておく
                 var original = SceneManager.CreateScene("Original");
                 SceneManager.SetActiveScene(original);
@@ -1112,7 +1257,10 @@ namespace Lilja.ScreenManagement.Tests
                 var release = new UniTaskCompletionSource<string>();
                 var session = Waiting(release, scene: "World");
                 var task = session.CallAsync(context, "a");
-                await TestAsync.Until(() => context.Sessions.Count == 1 && !context.IsOperating, "開始");
+                await TestAsync.Until(
+                    () => context.Sessions.Count == 1 && !context.IsOperating,
+                    "開始"
+                );
                 Assert.AreEqual(session.Scene, SceneManager.GetActiveScene());
 
                 release.TrySetResult("end");
@@ -1142,7 +1290,10 @@ namespace Lilja.ScreenManagement.Tests
                 var middleRelease = new UniTaskCompletionSource<string>();
                 var middle = Waiting(middleRelease);
                 var middleTask = middle.CallAsync(bottom, "m");
-                await TestAsync.Until(() => context.Sessions.Count == 2 && !context.IsOperating, "真ん中の開始");
+                await TestAsync.Until(
+                    () => context.Sessions.Count == 2 && !context.IsOperating,
+                    "真ん中の開始"
+                );
                 Assert.IsTrue(a.Root.activeSelf);
 
                 // その上に、読み込めないシーンの Session を呼ぶ。覆っている間なので、読み込む前に下を止める
@@ -1158,8 +1309,71 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Result(bottomTask, "一番下の結果");
             });
 
+        /// <summary> シーンの名前とプレハブのキーを、引数から決める Session と Screen </summary>
+        private sealed class StageSession : Session<int, string>
+        {
+            public int NameCount { get; private set; }
+
+            public StageScreen Screen { get; } = new();
+
+            public UniTaskCompletionSource<string> Release { get; } = new();
+
+            protected override string GetSceneName(int stage)
+            {
+                NameCount++;
+                return $"Stage{stage}";
+            }
+
+            protected override async UniTask<string> RunAsync(int stage, CancellationToken token)
+            {
+                await ShowAsync(AddLayer(), Screen, stage);
+                return await Release.Task.AttachExternalCancellation(token);
+            }
+        }
+
+        private sealed class StageScreen : Screen<int>
+        {
+            public int KeyCount { get; private set; }
+
+            protected override string GetPrefabKey(int stage)
+            {
+                KeyCount++;
+                return $"Hud{stage}";
+            }
+        }
+
         [UnityTest]
-        public IEnumerator Loading_scope_dispose_failure_destroys_the_instance() =>
+        public IEnumerator Scene_name_and_prefab_key_are_decided_once_from_args() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                TestPrefabs.Register("Hud7");
+                var session = new StageSession();
+                var task = session.CallAsync(context, 7);
+                await TestAsync.Until(() => session.Screen.HasPrefabInstance, "表示");
+                Assert.AreEqual(1, context.Scenes().LoadCountOf("Stage7"));
+                Assert.AreEqual(1, context.Prefabs().LoadCountOf("Hud7"));
+
+                // 背後でアンロードされて、最前面に戻る
+                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upperTask = upper.CallAsync(session, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+                Assert.IsFalse(session.Screen.HasPrefabInstance);
+                upper.Finish("x");
+                await TestAsync.Result(upperTask, "上の結果");
+
+                Assert.AreEqual(2, context.Scenes().LoadCountOf("Stage7"), "同じ名前で再生成する");
+                Assert.AreEqual(2, context.Prefabs().LoadCountOf("Hud7"), "同じキーで再生成する");
+                Assert.AreEqual(1, session.NameCount, "名前を決めるのは、1回だけ");
+                Assert.AreEqual(1, session.Screen.KeyCount, "キーを決めるのは、1回だけ");
+
+                session.Release.TrySetResult("end");
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Instantiated_hook_failure_destroys_the_instance() =>
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
@@ -1167,7 +1381,7 @@ namespace Lilja.ScreenManagement.Tests
                 var key = TestPrefabs.Custom("Scoped");
                 var screen = new ProbeScreen("S", log, key)
                 {
-                    PrefabLoading = () => new Scope(() => throw new InvalidOperationException("scope failed")),
+                    InstantiatedException = new InvalidOperationException("hook failed"),
                 };
                 var release = new UniTaskCompletionSource<string>();
                 Exception caught = null;
@@ -1200,32 +1414,21 @@ namespace Lilja.ScreenManagement.Tests
                 await UniTask.Yield();
                 await UniTask.Yield();
 
-                Assert.AreEqual("scope failed", caught.Message);
+                Assert.AreEqual("hook failed", caught.Message);
                 Assert.IsInstanceOf<ScreenOperationException>(
                     partAfterFailure,
                     "破棄を待っている物の部品は、Session の部品として返らない"
                 );
                 Assert.AreEqual(0, opened.Scene.rootCount, "生成した物は、残らない");
-                Assert.AreEqual(1, context.Prefabs().UnloadCountOf(key), "アセットへの参照は、手放される");
-                Assert.IsFalse(log.Contains("S:PrefabLoaded"));
+                Assert.AreEqual(
+                    1,
+                    context.Prefabs().UnloadCountOf(key),
+                    "アセットへの参照は、手放される"
+                );
+                Assert.IsFalse(log.Contains("S:Instantiated"));
 
                 release.TrySetResult("end");
                 await TestAsync.Result(task, "結果");
             });
-
-        private sealed class Scope : IDisposable
-        {
-            public Scope(Action onDispose)
-            {
-                _onDispose = onDispose;
-            }
-
-            public void Dispose()
-            {
-                _onDispose();
-            }
-
-            private readonly Action _onDispose;
-        }
     }
 }

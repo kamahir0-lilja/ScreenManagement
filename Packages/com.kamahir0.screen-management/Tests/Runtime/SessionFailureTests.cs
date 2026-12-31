@@ -14,7 +14,10 @@ namespace Lilja.ScreenManagement.Tests
     /// </summary>
     public sealed class SessionFailureTests : ScreenManagementTestBase
     {
-        private static UniTask<string> Run(SessionContext context, Func<ScriptSession, CancellationToken, UniTask> body)
+        private static UniTask<string> Run(
+            SessionContext context,
+            Func<ScriptSession, CancellationToken, UniTask> body
+        )
         {
             var session = new ScriptSession(
                 async (s, _, cancellationToken) =>
@@ -33,7 +36,7 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var broken = new ProbeScreen("Broken", log);
-                broken.LoadException = new InvalidOperationException("load failed");
+                broken.InstantiatedException = new InvalidOperationException("load failed");
                 var next = new ProbeScreen("Next", log);
                 Exception caught = null;
 
@@ -61,10 +64,10 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.IsInstanceOf<InvalidOperationException>(caught);
                 Assert.AreEqual("load failed", caught.Message, "原因が、そのまま届く");
                 Assert.IsTrue(broken.IsDisposedProbe);
-                Assert.IsFalse(log.Contains("Broken:PrefabLoaded"));
-                Assert.IsFalse(
-                    log.Contains("Broken:PrefabUnload"),
-                    "読み込みの後のフックを呼んでいなければ、対のフックも呼ばない"
+                Assert.IsFalse(log.Contains("Broken:Instantiated"));
+                Assert.IsTrue(
+                    log.Contains("Broken:InstanceDestroy"),
+                    "生成した直後のフックが呼ばれていれば、失敗しても、対になるフックが呼ばれる"
                 );
             });
 
@@ -112,9 +115,17 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual("preload failed", caught?.Message, "原因が、そのまま届く");
                 Assert.IsTrue(good.IsDisposedProbe, "出そうとした Screen は、破棄される");
                 Assert.IsTrue(broken.IsDisposedProbe, "出そうとした Screen は、破棄される");
-                Assert.AreEqual(1, context.Prefabs().LoadCountOf(goodKey), "読み込めた方のアセットを、1回読み込んだ");
-                Assert.AreEqual(1, context.Prefabs().UnloadCountOf(goodKey), "読み込めた方のアセットは、解放される");
-                Assert.IsFalse(log.Contains("Good:PrefabLoading"), "どちらも、生成までは進まない");
+                Assert.AreEqual(
+                    1,
+                    context.Prefabs().LoadCountOf(goodKey),
+                    "読み込めた方のアセットを、1回読み込んだ"
+                );
+                Assert.AreEqual(
+                    1,
+                    context.Prefabs().UnloadCountOf(goodKey),
+                    "読み込めた方のアセットは、解放される"
+                );
+                Assert.IsFalse(log.Contains("Good:Instantiated"), "どちらも、生成までは進まない");
             });
 
         [UnityTest]
@@ -146,8 +157,16 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.AreEqual("initialize failed", caught?.Message);
                 Assert.IsTrue(broken.IsDisposedProbe);
-                Assert.AreEqual(1, context.Prefabs().LoadCountOf(key), "出す操作の最初に、アセットを1回読み込んだ");
-                Assert.AreEqual(1, context.Prefabs().UnloadCountOf(key), "読み込んだアセットは、解放される");
+                Assert.AreEqual(
+                    1,
+                    context.Prefabs().LoadCountOf(key),
+                    "出す操作の最初に、アセットを1回読み込んだ"
+                );
+                Assert.AreEqual(
+                    1,
+                    context.Prefabs().UnloadCountOf(key),
+                    "読み込んだアセットは、解放される"
+                );
             });
 
         [UnityTest]
@@ -178,8 +197,14 @@ namespace Lilja.ScreenManagement.Tests
                     }
                     catch (InvalidOperationException) { }
 
-                    Assert.IsFalse(kept.IsDisposedProbe, "残してあった Screen は、ほかの Screen の失敗で破棄されない");
-                    Assert.IsTrue(broken.IsDisposedProbe, "この操作で初めて出そうとした Screen は、破棄される");
+                    Assert.IsFalse(
+                        kept.IsDisposedProbe,
+                        "残してあった Screen は、ほかの Screen の失敗で破棄されない"
+                    );
+                    Assert.IsTrue(
+                        broken.IsDisposedProbe,
+                        "この操作で初めて出そうとした Screen は、破棄される"
+                    );
 
                     // 残してあった Screen は、もう一度出せる
                     await back.ShowAsync(kept);
@@ -196,7 +221,7 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var kept = new ProbeScreen("Kept", log);
                 var broken = new ProbeScreen("Broken", log);
-                broken.LoadException = new InvalidOperationException("load failed");
+                broken.InstantiatedException = new InvalidOperationException("load failed");
 
                 var task = Run(context, async (session, _) =>
                 {
@@ -213,9 +238,12 @@ namespace Lilja.ScreenManagement.Tests
                     }
                     catch (InvalidOperationException) { }
 
-                    Assert.IsFalse(kept.IsDisposedProbe, "残してあった Screen は、読み込みの後の失敗でも破棄されない");
+                    Assert.IsFalse(
+                        kept.IsDisposedProbe,
+                        "残してあった Screen は、読み込みの後の失敗でも破棄されない"
+                    );
                     Assert.IsNull(back.Current, "残してあった Screen は、閉じた状態に戻る");
-                    Assert.IsFalse(kept.IsPrefabLoaded, "ビューは降ろされる");
+                    Assert.IsFalse(kept.HasPrefabInstance, "ビューは降ろされる");
                     Assert.IsTrue(broken.IsDisposedProbe);
 
                     // 残してあった Screen は、もう一度出せる
@@ -234,7 +262,7 @@ namespace Lilja.ScreenManagement.Tests
                 var swap = new RecordingTransition(log, "Swap");
                 var a = new ProbeScreen("A", log);
                 var broken = new ProbeScreen("Broken", log);
-                broken.LoadException = new InvalidOperationException("load failed");
+                broken.InstantiatedException = new InvalidOperationException("load failed");
 
                 var task = Run(context, async (session, _) =>
                 {
@@ -246,7 +274,10 @@ namespace Lilja.ScreenManagement.Tests
                     }
                     catch (InvalidOperationException) { }
 
-                    Assert.IsFalse(swap.IsCovering, "出すのに失敗しても、この操作で覆った分は外れる");
+                    Assert.IsFalse(
+                        swap.IsCovering,
+                        "出すのに失敗しても、この操作で覆った分は外れる"
+                    );
                 });
                 await TestAsync.Result(task, "結果");
             });
@@ -270,7 +301,9 @@ namespace Lilja.ScreenManagement.Tests
                 });
                 await TestAsync.Until(() => log.Contains("Front:Enter(Opened)"), "入場");
                 // 手前の Screen の寿命のトークンに登録した処理が、例外を投げる
-                front.LifetimeToken.Register(() => throw new InvalidOperationException("callback failed"));
+                front.LifetimeToken.Register(() =>
+                    throw new InvalidOperationException("callback failed")
+                );
                 LogAssert.Expect(LogType.Exception, new Regex("callback failed"));
                 release.TrySetResult();
 
@@ -307,8 +340,16 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Result(task, "結果");
 
                 Assert.AreEqual("enter failed", caught?.Message);
-                log.AssertOrder("Broken:PrefabLoaded", "Broken:Enter(Opened)", "Broken:PrefabUnload", "Broken:Dispose");
-                Assert.IsFalse(log.Contains("Broken:Exit(Closed)"), "入場が終わっていない Screen に、退場は届かない");
+                log.AssertOrder(
+                    "Broken:Instantiated",
+                    "Broken:Enter(Opened)",
+                    "Broken:InstanceDestroy",
+                    "Broken:Dispose"
+                );
+                Assert.IsFalse(
+                    log.Contains("Broken:Exit(Closed)"),
+                    "入場が終わっていない Screen に、退場は届かない"
+                );
             });
 
         [UnityTest]
@@ -336,10 +377,19 @@ namespace Lilja.ScreenManagement.Tests
                 });
                 await TestAsync.Result(task, "結果");
 
-                Assert.IsInstanceOf<ScreenOperationException>(caught, "描画の順を付けられないビューは、出せない");
+                Assert.IsInstanceOf<ScreenOperationException>(
+                    caught,
+                    "描画の順を付けられないビューは、出せない"
+                );
                 Assert.IsTrue(crowded.IsDisposedProbe);
-                Assert.IsFalse(log.Contains("Crowded:PrefabLoaded"), "読み込んだ直後の通知は、届いていない");
-                Assert.IsFalse(log.Contains("Crowded:PrefabUnload"), "届いていない通知の、対になる通知は届かない");
+                Assert.IsFalse(
+                    log.Contains("Crowded:Instantiated"),
+                    "読み込んだ直後の通知は、届いていない"
+                );
+                Assert.IsFalse(
+                    log.Contains("Crowded:InstanceDestroy"),
+                    "届いていない通知の、対になる通知は届かない"
+                );
             });
 
         [UnityTest]
@@ -350,7 +400,7 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var good = new ProbeScreen("Good", log);
                 var broken = new ProbeScreen("Broken", log);
-                broken.LoadException = new InvalidOperationException("load failed");
+                broken.InstantiatedException = new InvalidOperationException("load failed");
                 Exception caught = null;
 
                 var task = Run(context, async (session, _) =>
@@ -376,7 +426,10 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual("load failed", caught?.Message);
                 Assert.IsTrue(good.IsDisposedProbe);
                 Assert.IsTrue(broken.IsDisposedProbe);
-                Assert.IsFalse(log.Contains("Good:Enter(Opened)"), "全部が揃うまで、入場は届かない");
+                Assert.IsFalse(
+                    log.Contains("Good:Enter(Opened)"),
+                    "全部が揃うまで、入場は届かない"
+                );
             });
 
         [UnityTest]
@@ -404,9 +457,13 @@ namespace Lilja.ScreenManagement.Tests
                 LogAssert.Expect(LogType.Exception, new Regex("exit failed"));
                 upper.Finish("x");
 
-                Assert.AreEqual("x", await TestAsync.Result(upperTask, "上の結果"), "確定した結果は、そのまま返る");
+                Assert.AreEqual(
+                    "x",
+                    await TestAsync.Result(upperTask, "上の結果"),
+                    "確定した結果は、そのまま返る"
+                );
                 Assert.IsTrue(upper.IsDisposedProbe, "退場が失敗しても、破棄まで進む");
-                Assert.IsTrue(a.IsPrefabLoaded, "下のビューは復元される");
+                Assert.IsTrue(a.HasPrefabInstance, "下のビューは復元される");
                 Assert.IsTrue(log.Contains("A:Enter(Resumed,reloaded)"), "呼んだ側は再開する");
 
                 release.TrySetResult();
@@ -432,16 +489,20 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
 
                 // 下のビューが、作り直せなくなった
-                a.LoadException = new InvalidOperationException("restore failed");
+                a.InstantiatedException = new InvalidOperationException("restore failed");
                 LogAssert.Expect(LogType.Exception, new Regex("restore failed"));
                 upper.Finish("x");
 
                 Assert.AreEqual("x", await TestAsync.Result(upperTask, "上の結果"));
-                Assert.IsFalse(a.IsPrefabLoaded);
+                Assert.IsFalse(a.HasPrefabInstance);
                 Assert.AreEqual(1, context.Sessions.Count, "下の Session は、積まれたまま");
 
                 release.TrySetResult();
-                Assert.AreEqual("end", await TestAsync.Result(task, "結果"), "下の Session は、最後まで動ける");
+                Assert.AreEqual(
+                    "end",
+                    await TestAsync.Result(task, "結果"),
+                    "下の Session は、最後まで動ける"
+                );
                 Assert.IsTrue(a.IsDisposedProbe);
             });
 
@@ -454,7 +515,7 @@ namespace Lilja.ScreenManagement.Tests
                 var a = new ProbeScreen("A", log);
                 // 下を降ろす Screen が、自分のビューを読み込めない
                 var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
-                upper.LoadException = new InvalidOperationException("load failed");
+                upper.InstantiatedException = new InvalidOperationException("load failed");
                 var release = new UniTaskCompletionSource();
                 var task = Run(context, async (session, cancellationToken) =>
                 {
@@ -466,9 +527,13 @@ namespace Lilja.ScreenManagement.Tests
                 var exception = await TestAsync.Settle(upper.CallAsync(a, "u"), "上の呼び出し");
 
                 Assert.AreEqual("load failed", exception?.Message, "原因が、そのまま届く");
-                Assert.AreEqual(1, context.Sessions.Count, "開けなかった Session は、積まれたままにならない");
-                Assert.AreEqual(1, log.CountOf("A:PrefabUnload"), "下は、いったん降ろされた");
-                Assert.IsTrue(a.IsPrefabLoaded, "下のビューは復元される");
+                Assert.AreEqual(
+                    1,
+                    context.Sessions.Count,
+                    "開けなかった Session は、積まれたままにならない"
+                );
+                Assert.AreEqual(1, log.CountOf("A:InstanceDestroy"), "下は、いったん降ろされた");
+                Assert.IsTrue(a.HasPrefabInstance, "下のビューは復元される");
                 Assert.IsTrue(log.Contains("A:Enter(Resumed,reloaded)"), "呼んだ側は再開する");
 
                 release.TrySetResult();
@@ -494,7 +559,7 @@ namespace Lilja.ScreenManagement.Tests
                 );
                 var task = session.CallAsync(context, "l", cancellation.Token);
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
-                Assert.AreEqual(1, log.CountOf("A:PrefabUnload"), "下のビューは降ろされている");
+                Assert.AreEqual(1, log.CountOf("A:InstanceDestroy"), "下のビューは降ろされている");
 
                 // 下のビューが降ろされたまま、まとめて閉じる
                 cancellation.Cancel();
@@ -502,10 +567,14 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.AreEqual(0, context.Sessions.Count);
                 Assert.IsTrue(a.IsDisposedProbe);
-                Assert.AreEqual(1, log.CountOf("A:PrefabUnload"), "降ろす直前の通知は、重ねて届かない");
                 Assert.AreEqual(
-                    log.CountOf("A:PrefabLoaded"),
-                    log.CountOf("A:PrefabUnload"),
+                    1,
+                    log.CountOf("A:InstanceDestroy"),
+                    "降ろす直前の通知は、重ねて届かない"
+                );
+                Assert.AreEqual(
+                    log.CountOf("A:Instantiated"),
+                    log.CountOf("A:InstanceDestroy"),
                     "読み込んだ直後と、降ろす直前の通知は、対で届く"
                 );
                 Assert.AreEqual(

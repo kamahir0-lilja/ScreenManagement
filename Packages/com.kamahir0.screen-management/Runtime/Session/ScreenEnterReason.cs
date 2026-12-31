@@ -1,18 +1,12 @@
 namespace Lilja.ScreenManagement
 {
-    /// <summary>
-    /// Screen に入場が届いた理由。
-    /// </summary>
+    /// <summary> 入場が届いた理由 </summary>
     public enum ScreenEnterReason
     {
-        /// <summary>
-        /// Layer に出された。
-        /// </summary>
+        /// <summary> Layer に出た </summary>
         Opened,
 
-        /// <summary>
-        /// 上に呼ばれていた Session が閉じ、載っている Session が先頭に戻った。
-        /// </summary>
+        /// <summary> Session が最前面に戻った </summary>
         Resumed,
     }
 }

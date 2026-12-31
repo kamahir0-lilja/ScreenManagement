@@ -4,9 +4,9 @@ using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 
-// README に載せているコード例のうち、Screen と Session の書き方（2章、3章、5章）を置いたもの。コンパイルできることを確かめる。
+// README に載せているコード例のうち、Screen と Session の書き方（2章から5章）を置いたもの。コンパイルできることを確かめる。
 // README では別々に載せている MenuSession の2つの例は、1つのクラスにまとめてある。
-// ルートの呼び方（1章）は、最後に置いてある。下の扱いの選び方（4章）、DI の例は、置いていない。
+// ルートの呼び方（1章）は、最後に置いてある。DI の例は、置いていない。
 // README を直したら、ここも同じに直す。動かすテストではない
 namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 {
@@ -50,7 +50,15 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
         BackToTitle,
     }
 
-    public readonly struct BattleArgs { }
+    public readonly struct BattleArgs
+    {
+        public BattleArgs(int stageId)
+        {
+            StageId = stageId;
+        }
+
+        public int StageId { get; }
+    }
 
     public enum BattleResult
     {
@@ -62,28 +70,28 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
     {
         public const string Key = "Screens/MenuTop";
 
-        protected override string PrefabKey => Key;
+        protected override string GetPrefabKey(ValueTuple args) => Key;
     }
 
     public sealed class MenuHeaderScreen : Screen<ValueTuple>
     {
         public const string Key = "Screens/MenuHeader";
 
-        protected override string PrefabKey => Key;
+        protected override string GetPrefabKey(ValueTuple args) => Key;
     }
 
     public sealed class MenuCharacterScreen : Screen<ValueTuple>
     {
         public const string Key = "Screens/MenuCharacter";
 
-        protected override string PrefabKey => Key;
+        protected override string GetPrefabKey(ValueTuple args) => Key;
     }
 
     public sealed class BattleHudScreen : Screen<ValueTuple>
     {
         public const string Key = "Screens/BattleHud";
 
-        protected override string PrefabKey => Key;
+        protected override string GetPrefabKey(ValueTuple args) => Key;
     }
 
     #endregion
@@ -95,23 +103,26 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
         // プレハブのキー。定数にしておくと、先読みするときに、同じ文字列を指せる
         public const string Key = "Screens/NameInput";
 
-        protected override string PrefabKey => Key;
+        protected override string GetPrefabKey(string defaultName) => Key;
 
-        protected override UniTask InitializeAsync(string defaultName, CancellationToken cancellationToken)
+        protected override UniTask InitializeAsync(
+            string defaultName,
+            CancellationToken cancellationToken
+        )
         {
             _name = defaultName;
             return UniTask.CompletedTask;
         }
 
-        protected override void OnPrefabLoaded()
+        protected override void OnPrefabInstantiated()
         {
-            // プレハブから生成した物の中の部品を、型で受け取る。見つからなければ例外になる
+            // インスタンスの中のコンポーネントを、型で受け取る。見つからなければ例外になる
             _input = Require<NameInput>();
             _input.SetName(_name);
             _input.OkButton.onClick.AddListener(OnClickOk);
         }
 
-        protected override void OnPrefabUnload()
+        protected override void OnPrefabInstanceDestroy()
         {
             _input.OkButton.onClick.RemoveListener(OnClickOk);
             _input = null;
@@ -134,7 +145,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
     public sealed class MenuSession : Session<MenuArgs, MenuResult>
     {
         // シーンのアセットの名前。共通の背景は、このシーンに置いておけばよい
-        protected override string SceneName => "Menu";
+        protected override string GetSceneName(MenuArgs args) => "Menu";
 
         // 呼ばれる側が、自分が使うプレハブのキーを並べておく。呼ぶ側は、中身を知らなくてよい
         public static readonly string[] PreloadKeys =
@@ -144,13 +155,16 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
             MenuCharacterScreen.Key,
         };
 
-        protected override async UniTask<MenuResult> RunAsync(MenuArgs args, CancellationToken cancellationToken)
+        protected override async UniTask<MenuResult> RunAsync(
+            MenuArgs args,
+            CancellationToken cancellationToken
+        )
         {
             // Layer を足す。足した順が、奥から手前の順になる。シーンに置いた Canvas は、どの Layer よりも奥に描かれる
             var content = AddLayer();
             var header = AddLayer();
 
-            // まとめて出す。奥の Layer から生成し、全部が揃ってから入場が届き、覆いが外れる
+            // まとめて出す。奥の Layer から生成し、全部がそろってから入場が届く
             var top = new MenuTopScreen();
             await ShowAsync(content.With(top), header.With(new MenuHeaderScreen()));
 
@@ -161,9 +175,14 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
                 {
                     case MenuTopResult.Character:
                         // 中身の Layer だけを入れ替える。ヘッダーは出たまま
-                        await ShowAndWaitAsync(content, new MenuCharacterScreen(), default, cancellationToken);
+                        await ShowAndWaitAsync(
+                            content,
+                            new MenuCharacterScreen(),
+                            default,
+                            cancellationToken
+                        );
                         top = new MenuTopScreen();
-                        await ShowAsync(content.With(top));
+                        await ShowAsync(content, top);
                         break;
 
                     case MenuTopResult.BackToTitle:
@@ -178,16 +197,20 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class BattleSession : Session<BattleArgs, BattleResult>
     {
-        protected override string SceneName => "Battle";
+        // 引数でシーンを選べる
+        protected override string GetSceneName(BattleArgs args) => $"Battle{args.StageId}";
 
-        // 下のシーンを降ろして、メモリを空ける。閉じると、下は作り直される
+        // メモリを空けるため、背後の Session をアンロードする。閉じると、背後は再生成される
         protected override BelowMode BelowMode => BelowMode.Unload;
 
-        protected override async UniTask<BattleResult> RunAsync(BattleArgs args, CancellationToken cancellationToken)
+        protected override async UniTask<BattleResult> RunAsync(
+            BattleArgs args,
+            CancellationToken cancellationToken
+        )
         {
-            // シーンの中の部品を、型で受け取る
+            // シーンの中のコンポーネントを、型で受け取る
             var battle = Require<BattleDirector>();
-            await ShowAsync(AddLayer().With(new BattleHudScreen()));
+            await ShowAsync(AddLayer(), new BattleHudScreen());
             return await battle.PlayAsync(args, cancellationToken);
         }
     }
@@ -197,20 +220,41 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
     /// </summary>
     public sealed class ExploreSession : Session<ValueTuple>
     {
-        protected override async UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
+        protected override async UniTask RunAsync(
+            ValueTuple args,
+            CancellationToken cancellationToken
+        )
         {
             // メニューを開く前に、メニューが使うプレハブを読んでおく
-            Preload(MenuSession.PreloadKeys);
+            PreloadPrefabs(MenuSession.PreloadKeys);
 
             // Screen を1つだけ読んでおく
-            var preload = Preload(MenuCharacterScreen.Key);
+            var preload = PreloadPrefabs(MenuCharacterScreen.Key);
 
-            var name = await new NameInputScreen().CallAsync(this, "ななし", cancellationToken);
-            var menu = await new MenuSession().CallAsync(this, default, cancellationToken);
-            var battle = await new BattleSession().CallAsync(this, default, cancellationToken);
+            var name = await CallAsync(new NameInputScreen(), "ななし", cancellationToken);
+            var menu = await CallAsync(new MenuSession(), default, cancellationToken);
+            var battle = await CallAsync(new BattleSession(), new BattleArgs(3), cancellationToken);
             preload.Dispose();
             Debug.Log($"{name} {menu} {battle}");
         }
+    }
+
+    #endregion
+
+    #region 4. 背後の Session の扱いを選ぶ
+
+    public static class DebugSwitches
+    {
+        public static bool AlwaysUnloadBelow { get; set; }
+    }
+
+    // 自分のプロジェクトの Session は、これを継承する
+    public abstract class GameSession<TArgs, TResult> : Session<TArgs, TResult>
+    {
+        protected sealed override BelowMode BelowMode =>
+            DebugSwitches.AlwaysUnloadBelow ? BelowMode.Unload : BelowModeInGame;
+
+        protected virtual BelowMode BelowModeInGame => BelowMode.Deactivate;
     }
 
     #endregion
@@ -226,10 +270,13 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class AppSession : Session<ValueTuple>
     {
-        protected override async UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
+        protected override async UniTask RunAsync(
+            ValueTuple args,
+            CancellationToken cancellationToken
+        )
         {
-            // Session か Screen の中から呼ぶ。呼ぶ側として、自分を渡す
-            var name = await new NameInputScreen().CallAsync(this, "ななし", cancellationToken);
+            // 呼べるのは、Session と Screen の中からだけ
+            var name = await CallAsync(new NameInputScreen(), "ななし", cancellationToken);
             Debug.Log(name);
         }
     }

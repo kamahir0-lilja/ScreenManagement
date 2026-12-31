@@ -19,7 +19,10 @@ namespace Lilja.ScreenManagement.Tests
     /// テスト用のシーンは、このパッケージの Tests フォルダに同梱している。
     /// 名前でロードできるよう、テストの間だけ Build Settings に登録する。
     /// </summary>
-    public sealed class SceneSessionTests : ScreenManagementTestBase, IPrebuildSetup, IPostBuildCleanup
+    public sealed class SceneSessionTests
+        : ScreenManagementTestBase,
+            IPrebuildSetup,
+            IPostBuildCleanup
     {
         private const string SceneName = "LiljaScreenManagementTestScene";
 
@@ -87,7 +90,7 @@ namespace Lilja.ScreenManagement.Tests
         public IEnumerator Scene_session_owns_the_scene_it_loaded_even_if_same_name_is_loaded() =>
             UniTask.ToCoroutine(async () =>
             {
-                var context = SessionContext.Create(null);
+                var context = new SessionContext(null);
 
                 // 先に、同じシーンを別途ロードしておく
                 await SceneManager.LoadSceneAsync(SceneName, LoadSceneMode.Additive);
@@ -120,8 +123,30 @@ namespace Lilja.ScreenManagement.Tests
                 session.Finish("result");
                 await TestAsync.Result(task, "結果");
 
-                Assert.IsTrue(preexisting.isLoaded, "先にロードしてあった同名のシーンがアンロードされた");
+                Assert.IsTrue(
+                    preexisting.isLoaded,
+                    "先にロードしてあった同名のシーンがアンロードされた"
+                );
                 Assert.AreEqual(1, CountLoadedTestScenes());
+            });
+
+        /// <summary>
+        /// シーンを用意した直後のフックは、部品の Start より前に呼ばれる。
+        /// DI のスコープを、このフックの中で組み立てる書き方が、この順に頼っている。
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Scene_loaded_hook_runs_before_start_of_scene_components() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var session = new SceneSession();
+                var task = session.CallAsync(new SessionContext(null), "x");
+                await TestAsync.Until(() => session.View != null, "シーンの用意");
+
+                Assert.IsFalse(session.WasStartedOnLoaded, "フックの時点では、Start はまだ");
+                await TestAsync.Until(() => session.View.IsStarted, "Start");
+
+                session.Finish("end");
+                await TestAsync.Result(task, "結果");
             });
 
         /// <summary>
@@ -131,7 +156,7 @@ namespace Lilja.ScreenManagement.Tests
         public IEnumerator Canceling_during_scene_load_does_not_leave_the_scene_loaded() =>
             UniTask.ToCoroutine(async () =>
             {
-                var context = SessionContext.Create(null);
+                var context = new SessionContext(null);
                 using var cancellation = new CancellationTokenSource();
                 var session = new SceneSession();
 
@@ -145,7 +170,11 @@ namespace Lilja.ScreenManagement.Tests
                 // 裏でロードが進む時間を与える
                 await UniTask.Delay(TimeSpan.FromSeconds(0.5), DelayType.Realtime);
 
-                Assert.AreEqual(0, CountLoadedTestScenes(), "キャンセルしたロードのシーンが残っている");
+                Assert.AreEqual(
+                    0,
+                    CountLoadedTestScenes(),
+                    "キャンセルしたロードのシーンが残っている"
+                );
                 Assert.AreEqual(0, context.Sessions.Count);
                 Assert.IsFalse(session.Running, "中身は、始まらない");
             });
@@ -169,7 +198,7 @@ namespace Lilja.ScreenManagement.Tests
         /// </summary>
         private sealed class SceneSession : Session<string, string>
         {
-            protected override string SceneName => SceneSessionTests.SceneName;
+            protected override string GetSceneName(string args) => SceneName;
 
             public bool Running { get; private set; }
 
@@ -180,12 +209,19 @@ namespace Lilja.ScreenManagement.Tests
                 _result.TrySetResult(result);
             }
 
+            /// <summary> シーンを用意した直後のフックで、部品の Start が走っていたか </summary>
+            public bool WasStartedOnLoaded { get; private set; }
+
             protected override void OnSceneLoaded()
             {
                 View = Require<TestView>();
+                WasStartedOnLoaded = View.IsStarted;
             }
 
-            protected override async UniTask<string> RunAsync(string args, CancellationToken cancellationToken)
+            protected override async UniTask<string> RunAsync(
+                string args,
+                CancellationToken cancellationToken
+            )
             {
                 Running = true;
                 return await _result.Task.AttachExternalCancellation(cancellationToken);

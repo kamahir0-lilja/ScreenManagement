@@ -1,32 +1,31 @@
-using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary>
-    /// Screen を1つだけ出して、その結果を返す Session。Screen を単独で呼ぶときに使われる。
-    /// </summary>
+    /// <summary> Screen を1つだけ出す Session。Screen を単独で呼ぶときに使う </summary>
     internal sealed class SingleScreenSession<TArgs, TResult> : Session<TArgs, TResult>
     {
-        public SingleScreenSession(Screen<TArgs, TResult> screen)
-        {
-            _screen = screen ?? throw new ArgumentNullException(nameof(screen));
-        }
+        private readonly Screen<TArgs, TResult> _screen;
+
+        internal override string Label => _screen.GetType().Name;
 
         protected override BelowMode BelowMode => _screen.GetBelowModeWhenCalledAlone();
 
         protected override ITransition Transition => _screen.GetTransitionWhenCalledAlone();
 
-        internal override string SceneLabel => _screen.GetType().Name;
-
-        protected override async UniTask<TResult> RunAsync(TArgs args, CancellationToken cancellationToken)
+        public SingleScreenSession(Screen<TArgs, TResult> screen)
         {
-            // 閉じるのは、Session を閉じる手続きに任せる。退場してから覆う、の順にするため
-            await ShowAsync(AddLayer().With(_screen, args));
-            return await _screen.WaitForResultAsync(cancellationToken);
+            _screen = screen;
         }
 
-        private readonly Screen<TArgs, TResult> _screen;
+        protected override async UniTask<TResult> RunAsync(
+            TArgs args,
+            CancellationToken cancellationToken
+        )
+        {
+            await ShowAsync(AddLayer(), _screen, args);
+            return await _screen.WaitForResultAsync(cancellationToken);
+        }
     }
 }

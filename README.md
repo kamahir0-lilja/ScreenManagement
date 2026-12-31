@@ -86,7 +86,7 @@ while (!token.IsCancellationRequested)
 }
 ```
 
-- **ルートより上の Session は、Session か Screen の中から呼びます**（`CallAsync(this, ...)`）。呼ぶ側になれるのは、先頭の Session と、その Screen だけです。コンテキストを渡して呼ぶことは、できません。
+- **ルートより上の Session は、Session か Screen の中から呼びます**（`CallAsync(new BattleSession(), ...)`）。呼べるのは、最前面の Session と、その Screen だけです。外から呼ぶ口は、ありません。
 - ルートは、タイトル、探索、ゲームオーバーなどの Session を、1つずつ呼んで出し分ける役にすると、書きやすくなります。次にどこへ行くかは、呼んだ Session の結果で決めます。
 - 設定（`SessionOptions`）は、呼んだ時点で写し取られます。動いている間は、変えられません。引数を省いて設定だけ渡すときは、`options:` と名前を付けてください。
 - Session と Screen の `Context` から、積まれている Session の一覧（`Sessions`）と、操作の途中かどうか（`IsOperating`）を読めます。
@@ -106,7 +106,7 @@ public sealed class NameInputScreen : Screen<string, string>
     // プレハブのキー。定数にしておくと、先読みするときに、同じ文字列を指せる
     public const string Key = "Screens/NameInput";
 
-    protected override string PrefabKey => Key;
+    protected override string GetPrefabKey(string defaultName) => Key;
 
     protected override UniTask InitializeAsync(string defaultName, CancellationToken cancellationToken)
     {
@@ -114,15 +114,15 @@ public sealed class NameInputScreen : Screen<string, string>
         return UniTask.CompletedTask;
     }
 
-    protected override void OnPrefabLoaded()
+    protected override void OnPrefabInstantiated()
     {
-        // プレハブから生成した物の中の部品を、型で受け取る。見つからなければ例外になる
+        // インスタンスの中のコンポーネントを、型で受け取る。見つからなければ例外になる
         _input = Require<NameInput>();
         _input.SetName(_name);
         _input.OkButton.onClick.AddListener(OnClickOk);
     }
 
-    protected override void OnPrefabUnload()
+    protected override void OnPrefabInstanceDestroy()
     {
         _input.OkButton.onClick.RemoveListener(OnClickOk);
         _input = null;
@@ -140,22 +140,18 @@ public sealed class NameInputScreen : Screen<string, string>
 ```
 
 ```csharp
-// Session か Screen の中から呼ぶ。呼ぶ側として、自分を渡す
-var name = await new NameInputScreen().CallAsync(this, "ななし");
+// 呼べるのは、Session と Screen の中からだけ
+var name = await CallAsync(new NameInputScreen(), "ななし", cancellationToken);
 
 // Screen 1つだけのアプリなら、ルートとして呼ぶこともできる
 var name2 = await SessionRoot.RunAsync(new NameInputScreen(), "ななし");
 ```
 
-- `PrefabKey` を上書きしない Screen は、プレハブを持ちません（ロジックだけの Screen）。
-- `PrefabKey` は、最初に出すときに、1回だけ読まれます。引数が届く前なので、引数では変えられません（コンストラクタで受け取った値では、変えられます）。
+- `GetPrefabKey` を上書きしない Screen は、プレハブを持ちません（ロジックだけの Screen）。
+- `GetPrefabKey` は、最初に出すときに、1回だけ呼ばれます。引数を受け取るので、引数でプレハブを選べます。
 - 単独で呼んだ Screen には、基盤が Session を1つ用意します。
 
-Screen や Session の中から別の画面を呼ぶときは、**自分自身を「呼ぶ側」として渡します**。誰が呼んだかを、基盤が知るためです。
-
-```csharp
-var result = await new BattleSession().CallAsync(this, args, cancellationToken);
-```
+- **呼んで待てるのは、Session と Screen の本体と、それと同じ寿命の物だけです。** シーンやプレハブに置いた MonoBehaviour は、待っている間にアンロードされることがあります。MonoBehaviour は、起きたことを Screen や Session に知らせるだけにします。
 
 ### 3. Session を書く
 
@@ -165,7 +161,7 @@ var result = await new BattleSession().CallAsync(this, args, cancellationToken);
 public sealed class MenuSession : Session<MenuArgs, MenuResult>
 {
     // シーンのアセットの名前。共通の背景は、このシーンに置いておけばよい
-    protected override string SceneName => "Menu";
+    protected override string GetSceneName(MenuArgs args) => "Menu";
 
     protected override async UniTask<MenuResult> RunAsync(MenuArgs args, CancellationToken cancellationToken)
     {
@@ -173,7 +169,7 @@ public sealed class MenuSession : Session<MenuArgs, MenuResult>
         var content = AddLayer();
         var header = AddLayer();
 
-        // まとめて出す。奥の Layer から生成し、全部が揃ってから入場が届き、覆いが外れる
+        // まとめて出す。奥の Layer から生成し、全部がそろってから入場が届く
         var top = new MenuTopScreen();
         await ShowAsync(content.With(top), header.With(new MenuHeaderScreen()));
 
@@ -186,7 +182,7 @@ public sealed class MenuSession : Session<MenuArgs, MenuResult>
                     // 中身の Layer だけを入れ替える。ヘッダーは出たまま
                     await ShowAndWaitAsync(content, new MenuCharacterScreen(), default, cancellationToken);
                     top = new MenuTopScreen();
-                    await ShowAsync(content.With(top));
+                    await ShowAsync(content, top);
                     break;
 
                 case MenuTopResult.BackToTitle:
@@ -201,16 +197,17 @@ public sealed class MenuSession : Session<MenuArgs, MenuResult>
 ```
 
 ```csharp
-var result = await new MenuSession().CallAsync(this, args, cancellationToken);
+var result = await CallAsync(new MenuSession(), args, cancellationToken);
 ```
 
 - Session の中身は `RunAsync` に書きます。戻り値が、Session の結果になります。
-- **Session は、実行時に必ずシーンを1つ持ちます。** `SceneName` を上書きした Session は、そのシーンを追加で読み込みます。上書きしない Session には、基盤が空のシーンを作ります（アセットを読まないので、すぐできます）。Screen のプレハブから生成した物は、このシーンに置かれます。
+- **Session は、実行時に必ずシーンを1つ持ちます。** `GetSceneName` でシーンの名前を返す Session は、そのシーンを追加で読み込みます。名前は引数から決められ、聞かれるのは最初の1回だけです。返さない Session には、基盤が空のシーンを作ります（アセットを読まないので、すぐできます）。Screen のプレハブから生成した物は、このシーンに置かれます。
 - **シーンを動かすコードは、Session に書きます。** シーンの中の部品は `Require<T>()` で受け取ります。シーンができた直後は `OnSceneLoaded`、降ろされる直前は `OnSceneUnload` に届きます。
 - **Screen を動かせるのは、Session の中だけです。** `AddLayer` が返すのは、置き場を指すだけの値（`SessionLayer`）です。外へ渡しても、渡された側は中の Screen を動かせません。
-- `ShowAsync(layer.With(screen))` は、Layer に Screen を出します。別の Screen が載っていれば、入れ替えます。割り当てを複数渡すと、まとめて出します。
+- `ShowAsync(layer, screen, args)` は、Layer に Screen を出します。別の Screen が出ていれば、入れ替えます。複数の Layer にまとめて出すときは、`ShowAsync(a.With(...), b.With(...))` と書きます。
 - `ShowAndWaitAsync(layer, screen)` は、出して、結果を待って、閉じて破棄するまでを1つにまとめたものです。
-- `CloseAsync(layer)` は、Layer の Screen を閉じます。
+- `CloseScreenAsync(layer)` は、Layer の Screen を閉じます。Layer は残ります。
+- **同じ Session の中で重ねた Screen は、奥の Layer への入力を止めません。** ポップアップのプレハブには、奥への入力を遮る、全画面の透明な Image（`raycastTarget` を有効にする）を置いてください。
 - 入れ替えで出ていく Screen は、既定では破棄されます。`layer.With(screen, disposePrevious: false)` で出すと、前の Screen は閉じるだけで残り、後でもう一度出せます。
 - 結果の要らない Session と Screen は、`Session<TArgs>`、`Screen<TArgs>` と書けます。引数も要らなければ、`Screen<ValueTuple>` です。
 - Screen を出さず、ほかの Session を順に呼ぶだけの Session も書けます。
@@ -220,16 +217,17 @@ var result = await new MenuSession().CallAsync(this, args, cancellationToken);
 ```csharp
 public sealed class BattleSession : Session<BattleArgs, BattleResult>
 {
-    protected override string SceneName => "Battle";
+    // 引数でシーンを選べる
+    protected override string GetSceneName(BattleArgs args) => $"Battle{args.StageId}";
 
-    // 下のシーンを降ろして、メモリを空ける。閉じると、下は作り直される
+    // メモリを空けるため、背後の Session をアンロードする。閉じると、背後は再生成される
     protected override BelowMode BelowMode => BelowMode.Unload;
 
     protected override async UniTask<BattleResult> RunAsync(BattleArgs args, CancellationToken cancellationToken)
     {
-        // シーンの中の部品を、型で受け取る
+        // シーンの中のコンポーネントを、型で受け取る
         var battle = Require<BattleDirector>();
-        await ShowAsync(AddLayer().With(new BattleHudScreen()));
+        await ShowAsync(AddLayer(), new BattleHudScreen());
         return await battle.PlayAsync(args, cancellationToken);
     }
 }
@@ -243,7 +241,6 @@ Session を呼ぶと、下にある Session は覆われます。覆われた下
 | --- | --- | --- |
 | `BelowMode.Deactivate`（既定） | 止める（シーンのルートを非アクティブにする）。閉じたら元に戻す | ふつうの画面 |
 | `BelowMode.Unload` | 降ろす（シーンごと破棄する）。閉じたら作り直す | メモリを多く使う画面 |
-| `BelowMode.KeepActive` | そのまま動かす | 下を見せたまま重ねたいとき |
 
 ```csharp
 // Session の場合
@@ -253,9 +250,9 @@ protected override BelowMode BelowMode => BelowMode.Unload;
 protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
 ```
 
-降ろされている間も、下の Session と Screen の本体は残り、`await` の続きから再開します。作り直されると、Session にはもう一度 `OnSceneLoaded` が、Screen にはもう一度 `OnPrefabLoaded` が届きます。
+降ろされている間も、下の Session と Screen の本体は残り、`await` の続きから再開します。作り直されると、Session にはもう一度 `OnSceneLoaded` が、Screen にはもう一度 `OnPrefabInstantiated` が届きます。
 
-どれを選んでも、上に Session が積まれた時点から、下の Session には入力が届きません。
+どちらを選んでも、上に Session が積まれた時点から、下の Session には入力が届きません。
 
 - 基盤が、下の Session のシーンの中にある当たり判定の部品（uGUI の `GraphicRaycaster`、カメラの `PhysicsRaycaster` など）を切り、戻ったときに元に戻します。
 - 下の Session のシーンで選択されていた UI は、選択が外れます。キーやパッドの移動で、選択が下の UI へ移ったときも、元に戻します。
@@ -265,7 +262,7 @@ protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
 
 - 止めるのは、上の Session が見せる物を出したときです。見せる物は、アセットから読み込んだシーンと、Screen のプレハブから生成した物です。それまでは、下を見せたままにします。上を読み込んでいる間に、何も無い画面が見えないようにするためです。
 - 画面を覆う演出の間は、上を読み込む前に止めます。演出を使わないときは、上を読み込んでから出し終えるまで、上と下が両方動きます。カメラや AudioListener が、その間だけ2つになります。
-- Screen を出さない Session も、その上で呼んだ Screen が下を隠したら（止めた、降ろした）、自分が閉じるまで下を止めたままにします。呼んだ Screen が閉じるたびに、下が見えたり作り直されたりしないようにするためです。下を見せたままにしたいときは、その Session の扱いを `KeepActive` にします。
+- Screen を出さない Session も、その上で呼んだ Screen が下を隠したら（止めた、降ろした）、自分が閉じるまで下を止めたままにします。呼んだ Screen が閉じるたびに、下が見えたり作り直されたりしないようにするためです。下を見せたまま重ねたい画面は、同じ Session の手前の Layer に、Screen として出してください。
 - Screen を出さない Session が、Screen を順に呼ぶとき、画面を覆う演出を使わないと、1つ目が閉じてから2つ目が出るまで、何も無い画面が見えます。
 - 止めている間、シーンの中のコルーチンは止まり、再開しません。Animator は初期状態に戻ります。戻ったときに作り直せるように書いてください。
 - 止めるのは、止める時点でアクティブだった、シーンのルートの GameObject です。元から非アクティブだった物には、触りません。
@@ -276,7 +273,20 @@ protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
 - 降ろすのは、呼んだ時点です。画面を覆う演出を使わないと、上を読み込み終えるまで、何も無い画面が見えます。
 - 基盤が作った空のシーンも、降ろされます。そのシーンに自分で置いた物は、一緒に破棄されます。
 
-開発中は、ルートを呼ぶときの設定で `new SessionOptions { AlwaysUnloadBelow = true }` を渡すと、どの Session を呼んだときも下を降ろします。作り直せない作りを、早く見つけられます。
+**再生成できない作りを探す書き方**
+
+自分のプロジェクトの Session のベースクラスで `BelowMode` を切り替えると、どの呼び出しでも、背後の Session をアンロードできます。再生成したときに壊れる画面を、早く見つけられます。普段は無効にしておき、確かめるときだけ有効にしてください。
+
+```csharp
+// 自分のプロジェクトの Session は、これを継承する
+public abstract class GameSession<TArgs, TResult> : Session<TArgs, TResult>
+{
+    protected sealed override BelowMode BelowMode =>
+        DebugSwitches.AlwaysUnloadBelow ? BelowMode.Unload : BelowModeInGame;
+
+    protected virtual BelowMode BelowModeInGame => BelowMode.Deactivate;
+}
+```
 
 ### 5. 先に読んでおく
 
@@ -284,10 +294,10 @@ Screen のプレハブのアセットを、出す前に読んでおけます。
 
 ```csharp
 // 探索の Session の中。メニューを開く前に、メニューが使うプレハブを読んでおく
-Preload(MenuSession.PreloadKeys);
+PreloadPrefabs(MenuSession.PreloadKeys);
 
 // Screen を1つだけ読んでおく
-var preload = Preload(MenuCharacterScreen.Key);
+var preload = PreloadPrefabs(MenuCharacterScreen.Key);
 ```
 
 ```csharp
@@ -303,7 +313,7 @@ public sealed class MenuSession : Session<MenuArgs, MenuResult>
 }
 ```
 
-- `Preload` には、キーを何個でも渡せます。同じキーが重なっていても、読むのは1回です。
+- `PreloadPrefabs` には、キーを何個でも渡せます。同じキーが重なっていても、読むのは1回です。
 - 何を先に読むかを、どこに並べておくかは、利用する側の書き方です。上のように、呼ばれる Session に static で並べておくと、呼ぶ側が中身を知らずに済みます。
 - 先読みは、アセットを読み込んで持っておくだけで、生成はしません。出す手順は、先読みをしてもしなくても同じです。違うのは、速さだけです。
 - 読んだアセットは、先読みした Session が閉じると、手放されます。途中で手放したいときは、返された物を破棄（`Dispose`）します。
@@ -319,39 +329,39 @@ public sealed class MenuSession : Session<MenuArgs, MenuResult>
 Screen に届く通知は、次の順です。
 
 ```
-InitializeAsync            最初に出されるときに1回
-  ┌ OnPrefabLoading        プレハブから生成する直前。返した物は、生成の後に破棄される
-  │ OnPrefabLoaded         生成した直後（待つ処理があれば OnPrefabLoadedAsync）
-  │   EnterAsync(Opened)   Layer に出された
-  │   ExitAsync(Paused)    上に Session が呼ばれて、覆われた
-  │   EnterAsync(Resumed)  上の Session が閉じて、先頭に戻った
-  │   ExitAsync(Closed)    Layer から閉じられる
-  └ OnPrefabUnload         生成した物を破棄する直前
-DisposeCore                破棄されるときに1回
+InitializeAsync              最初に出されるときに1回
+  ┌ OnPrefabInstantiated     インスタンスを生成した直後（待つ処理があれば OnPrefabInstantiatedAsync）
+  │   EnterAsync(Opened)     Layer に出た
+  │   ExitAsync(Paused)      別の Session が呼ばれて、背後に回った
+  │   EnterAsync(Resumed)    呼ばれた Session が閉じて、最前面に戻った
+  │   ExitAsync(Closed)      Layer から閉じる
+  └ OnPrefabInstanceDestroy  インスタンスを破棄する直前
+DisposeCore                  破棄されるときに1回
 ```
 
 Session に届く通知は、次の順です。
 
 ```
-┌ OnSceneLoading           シーンができる直前。返した物は、シーンができた後に破棄される
-│ OnSceneLoaded            シーンができた直後（待つ処理があれば OnSceneLoadedAsync）
+┌ OnSceneLoaded            シーンを用意した直後（待つ処理があれば OnSceneLoadedAsync）
 │   RunAsync               中身。戻り値が結果になる
-│   OnCoveredAsync         上に Session が呼ばれて、覆われた
-│   OnUncoveredAsync       上の Session が閉じて、先頭に戻った
-└ OnSceneUnload            シーンを降ろす直前
+│   OnPausedAsync          別の Session が呼ばれて、背後に回った
+│   OnResumedAsync         呼ばれた Session が閉じて、最前面に戻った
+└ OnSceneUnload            シーンをアンロードする直前
 ```
 
-- `OnPrefabLoaded` と `OnPrefabUnload`、`OnSceneLoaded` と `OnSceneUnload` は、必ず対で届きます。作り直されると、もう一度届きます。
-- 配線（ボタンの登録など）は `OnPrefabLoaded` に、解除は `OnPrefabUnload` に書きます。
+- `OnPrefabInstantiated` と `OnPrefabInstanceDestroy`、`OnSceneLoaded` と `OnSceneUnload` は、必ず対で届きます。作り直されると、もう一度届きます。
+- 配線（ボタンの登録など）は `OnPrefabInstantiated` に、解除は `OnPrefabInstanceDestroy` に書きます。
+- フックの名前は、過去形（`OnSceneLoaded`、`OnPrefabInstantiated`）が「直後。もう使える」、原形（`OnSceneUnload`、`OnPrefabInstanceDestroy`）が「直前。まだ使える」です。
+- `OnPrefabInstantiated` の時点で済んでいるのは、アクティブなコンポーネントの `Awake` と `OnEnable` までです。`Start` は、まだ走っていません。`OnSceneLoaded` も、既定の読み込み方では同じです。自作の `ISceneLoader` では、読み込みが終わってから返すまでが遅れると、`Start` が先に走ります。
 - 残したい状態は、Session や Screen のフィールドに持ちます。シーンとプレハブの側は、いつ作り直されてもよいように書きます。
-- **`Require<T>()` で受け取った部品は、作り直されると別の物になります。** 降ろされた後に、前の部品を使わないでください。`OnSceneLoaded` や `OnPrefabLoaded` で受け取り直します。
-- 寿命は、トークンで受け取れます。`LifetimeToken` は破棄されると、Screen の `PrefabToken` は生成した物が破棄されると、Session の `SceneToken` はシーンが降ろされると、キャンセルされます。
-- 覆われたまま閉じられる Screen（上から順にまとめて閉じられる場合）には、`ExitAsync(Closed)` は届きません。最後に届いた `ExitAsync(Paused)` の後に、`OnPrefabUnload` と `DisposeCore` が届きます。同じ場合、Session にも `OnUncoveredAsync` は届きません。
+- **`Require<T>()` で受け取った部品は、作り直されると別の物になります。** 降ろされた後に、前の部品を使わないでください。`OnSceneLoaded` や `OnPrefabInstantiated` で受け取り直します。
+- 寿命は、トークンで受け取れます。`LifetimeToken` は破棄されると、Screen の `PrefabInstanceToken` は生成した物が破棄されると、Session の `SceneToken` はシーンが降ろされると、キャンセルされます。
+- 覆われたまま閉じられる Screen（上から順にまとめて閉じられる場合）には、`ExitAsync(Closed)` は届きません。最後に届いた `ExitAsync(Paused)` の後に、`OnPrefabInstanceDestroy` と `DisposeCore` が届きます。同じ場合、Session にも `OnResumedAsync` は届きません。
 
 ### 順序の保証
 
-- **覆われるとき**：その Session の全部の Screen に、手前の Layer から `ExitAsync(Paused)` が届き、その後に Session の `OnCoveredAsync` が届きます。
-- **戻るとき**：Session の `OnUncoveredAsync` が届き、その後に全部の Screen に、奥の Layer から `EnterAsync(Resumed)` が届きます。作り直されていれば、それが分かります（`isSceneReloaded`、`context.IsReloaded`）。
+- **覆われるとき**：その Session の全部の Screen に、手前の Layer から `ExitAsync(Paused)` が届き、その後に Session の `OnPausedAsync` が届きます。
+- **戻るとき**：Session の `OnResumedAsync` が届き、その後に全部の Screen に、奥の Layer から `EnterAsync(Resumed)` が届きます。作り直されていれば、それが分かります（`isSceneReloaded`、`context.IsReloaded`）。
 - **まとめて出すとき**：渡した順に関係なく、奥の Layer から生成します。全部が揃ってから、奥の Layer から入場が届きます。
 - **降ろすとき**：上の Session から。その中では、手前の Layer の Screen の物から破棄し、最後にシーンを降ろします。
 - **作り直すとき**：下の Session から。その中では、シーンを先に用意し、奥の Layer の Screen から生成し直します。全部が揃ってから、再開が届きます。
@@ -383,29 +393,36 @@ Session に届く通知は、次の順です。
 - `disposePrevious: false` で残してあった Screen は、失敗しても破棄されません。閉じた状態に戻るので、もう一度出せます。
 - 入れ替えの場合、アセットの読み込みで失敗したときは、載っていた Screen はそのまま残ります。その後で失敗したときは、載っていた Screen はすでに閉じています。
 - `RunAsync` が例外で終わると、Session は閉じ、降ろしていた下を作り直してから、例外が `CallAsync` の `await` 側に返ります。
-- 戻るときに、降ろしてあったシーンを作り直せなかった場合は、ログに出して、シーンが無いまま再開します。Screen には、物が無いまま `EnterAsync(Resumed)` が届きます（`IsPrefabLoaded` が false）。
+- 戻るときに、降ろしてあったシーンを作り直せなかった場合は、ログに出して、シーンが無いまま再開します。Screen には、物が無いまま `EnterAsync(Resumed)` が届きます（`HasPrefabInstance` が false）。
   - 次に基盤がその Session を整えるとき（Screen を出すとき、上に Session を呼んだとき、上から戻るとき）に、もう一度シーンを用意します。Screen を出すときに用意できなければ、`ShowAsync` が例外になります。
-  - 用意できたことは、`OnSceneLoaded` と `OnPrefabLoaded` で、その場で届きます。`isSceneReloaded` と `context.IsReloaded` は、次に戻ったときの通知で true になります。
-- 閉じる途中のフック（`ExitAsync`、`OnPrefabUnload`、`OnSceneUnload`、`DisposeCore`）の例外は、ログに出して、閉じる処理を続けます。
+  - 用意できたことは、`OnSceneLoaded` と `OnPrefabInstantiated` で、その場で届きます。`isSceneReloaded` と `context.IsReloaded` は、次に戻ったときの通知で true になります。
+- 閉じる途中のフック（`ExitAsync`、`OnPrefabInstanceDestroy`、`OnSceneUnload`、`DisposeCore`）の例外は、ログに出して、閉じる処理を続けます。
 
 **DI ライブラリと使うとき**
 
 - DI のコンテナは、Unity の側（シーンやプレハブに置いたコンポーネント）で組み立てます。Session や Screen の本体が持つのは、コンテナではなく状態です。
-- Session の中で共有したいコンテナは、Session のシーンに置きます。Screen は、`OnPrefabLoading` で「次に組み立てるコンテナの親」を指定します。シーンが先に用意され、Screen の物が先に破棄されるので、親子の順が守られます。
+- Session の中で共有したいコンテナは、Session のシーンに置きます。Screen のプレハブに置いたコンテナは、自動の組み立てを切っておき、`OnPrefabInstantiated` の中で、親を指定して組み立てます。シーンが先に用意され、Screen のインスタンスが先に破棄されるので、親子の順が守られます。
+- 手動で組み立てると、注入は、ほかのコンポーネントの `Awake` の後になります。注入された物は、`Start` 以降で使ってください。
 - Screen どうしで親子にしたいときは、奥の Layer の Screen のプレハブに親を置きます。奥から生成され、手前から破棄されます。
-- 破棄の順が守られるのは、`OnPrefabUnload` が届く順です。プレハブから生成した GameObject の破棄は、フレームの終わりまで遅れます。コンテナの破棄の順を確実にしたいときは、`OnPrefabUnload` の中で破棄してください。
+- 破棄の順が守られるのは、`OnPrefabInstanceDestroy` が届く順です。プレハブから生成した GameObject の破棄は、フレームの終わりまで遅れます。コンテナの破棄の順を確実にしたいときは、`OnPrefabInstanceDestroy` の中で破棄してください。
 - 呼ばれた Session のコンテナの親に、呼んだ側のコンテナを使わないでください。呼んだ側のシーンは、降ろされることがあります。
 
 ```csharp
-// VContainer の例。作り直されるたびに呼ばれるので、そのたびに、Session のシーンのスコープを取り直す
-protected override IDisposable OnPrefabLoading() => LifetimeScope.EnqueueParent(_sessionScope());
+// VContainer の例。プレハブに置いた LifetimeScope は、Inspector で autoRun を切っておく。
+// 再生成のたびに呼ばれるので、そのたびに、Session のシーンのスコープを取り直す
+protected override void OnPrefabInstantiated()
+{
+    var scope = Require<BattleHudScope>();
+    scope.parentReference.Object = _getSessionScope();
+    scope.Build();
+}
 ```
 
 ---
 
 ## ⚠️ 既知の制限
 
-- **Session をまたいで出し続ける物は、基盤では保証しません。** 下の Session の物は、上に呼ばれた Session が「下をそのまま」を選んだときだけ見え、その場合も、上の Session より奥で、触れません。共通のヘッダーや背景を共有したい画面どうしは、同じ Session の Screen にしてください。それでも Session をまたいで出したい物（デバッグ表示、通信中の表示など）は、基盤の外に置きます（`DontDestroyOnLoad` の Canvas。`sortingOrder` を 32700 以上にすると、基盤が付ける順より手前になります）。寿命と入力の整理は、利用する側で行います。
+- **Session をまたいで出し続ける物は、基盤では保証しません。** 下の Session の物は、上の Session が見せる物を出すと、非アクティブになるか、アンロードされます。共通のヘッダーや背景を共有したい画面どうしは、同じ Session の Screen にしてください。それでも Session をまたいで出したい物（デバッグ表示、通信中の表示など）は、基盤の外に置きます（`DontDestroyOnLoad` の Canvas。`sortingOrder` を 32700 以上にすると、基盤が付ける順より手前になります）。寿命と入力の整理は、利用する側で行います。
 
 - **Unity 7（7000.0）以降が必要です。** C# 14 でコンパイルします。C# 9 のままのビルド先では、コンパイルできません。
 - **Screen が持てるのは、プレハブだけです。** シーンを持てるのは Session です。シーンを使う画面は、Session として書きます。1つの Session の中で、シーンを入れ替えることはできません。
@@ -413,9 +430,9 @@ protected override IDisposable OnPrefabLoading() => LifetimeScope.EnqueueParent(
 - **途中から再開する仕組みはありません。** 待っている処理の続きは、メモリの上にしかありません。
 - **描画の順は、Layer の通し番号で決まります。** Session のシーンと、足した Layer に、下の Session から順に通し番号が付きます。Session のシーンが、その Session の最初の番号で、一番奥です。上に呼んだ Session は、下の続きの番号から始まります。Canvas の `sortingOrder` は「通し番号 × 100 + その中での順」になります。`SessionLayer.Index` は、Session の中の番号のままです。
 - **積まれている Session のシーンと Layer は、合わせて327まで、1つのシーンと1つの Screen のプレハブに置ける Canvas は、それぞれ100までです。** `sortingOrder` の数値の上限のためです。Session ごとの Layer の数と、重ねる Session の数には、これとは別の上限はありません。Screen を単独で呼ぶと、番号を2つ使います（シーンと、Screen を載せる Layer）。
-- **アクティブなシーンは、一番上の、アセットのシーンを持つ Session のシーンになります。** 照明の設定は、アクティブなシーンに従います。下を見せたまま、UI だけのシーンを持つ Session を重ねると、見えている下のシーンの照明が、上のシーンの設定に変わります。その場合は、上の Session にシーンを宣言せず、プレハブの Screen だけにしてください。アセットのシーンを持つ Session が、そのコンテキストから無くなると、呼ぶ前にアクティブだったシーンに戻します。Session が開いている間に、アクティブなシーンを自分で変えても、基盤が上書きします。ルートを2つ同時に走らせ、どちらにもアセットのシーンを持つ Session があるときに、どれがアクティブになるかは、決めていません。
+- **アクティブなシーンは、一番上の、アセットのシーンを持つ Session のシーンになります。** 照明の設定は、アクティブなシーンに従います。アセットのシーンを持つ Session が、そのコンテキストから無くなると、呼ぶ前にアクティブだったシーンに戻します。Session が開いている間に、アクティブなシーンを自分で変えても、基盤が上書きします。ルートを2つ同時に走らせ、どちらにもアセットのシーンを持つ Session があるときに、どれがアクティブになるかは、決めていません。
 - **描画の順を付けるのは Canvas だけです。** 3D の物やカメラの前後は、利用する側で決めます。順を付けるのは、読み込んだ時点にあった Canvas だけです。
-- **入力を遮るのは、Session のシーンの中にある当たり判定の部品（`BaseRaycaster` を継承した物）と、uGUI の選択だけです。** それ以外の入力（キーやパッドを直接読む処理、`OnMouseDown`、UI Toolkit など）は、`ExitAsync(Paused)` や `OnCoveredAsync` で止めてください。
+- **入力を遮るのは、Session のシーンの中にある当たり判定の部品（`BaseRaycaster` を継承した物）と、uGUI の選択だけです。** それ以外の入力（キーやパッドを直接読む処理、`OnMouseDown`、UI Toolkit など）は、`ExitAsync(Paused)` や `OnPausedAsync` で止めてください。
   - Session のシーンの外に置いた物（シーンをまたいで残す物など）の当たり判定は、切りません。
   - 覆われている間に、後から作られた当たり判定の部品も、切りません。
 - **フックの中で、そのフックの中で結果が出る Screen を待たないでください。** 待ち始めたのが操作の外だと、止まります。結果は、操作が終わってから届くためです。

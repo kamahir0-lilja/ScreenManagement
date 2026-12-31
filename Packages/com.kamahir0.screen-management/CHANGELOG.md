@@ -13,16 +13,16 @@
   - `Session<TArgs, TResult>` は、呼んで結果を待つ単位です。中身を `RunAsync` に書き、その戻り値が結果になります。
   - `Screen<TArgs, TResult>` は、Session の Layer に出す画面です。単独で呼ぶこともできます。
   - `SessionLayer` は、Session の中の Screen の置き場を指す値です。Session が自由に足します。共通の背景やヘッダーは、別の Layer に出します。
-  - Screen を出す、閉じる、出して待つ、の操作は、Session のメソッド（`ShowAsync`、`CloseAsync`、`ShowAndWaitAsync`）です。Session の中からだけ呼べます。
+  - Screen を出す、閉じる、出して待つ、の操作は、Session のメソッド（`ShowAsync`、`CloseScreenAsync`、`ShowAndWaitAsync`）です。Session の中からだけ呼べます。
   - 結果の要らない Session と Screen は、`Session<TArgs>`、`Screen<TArgs>` と書けます。
   - `AwaitableGameScreen`、`GameScreen`、`GameScreenGroup`、`GameFlow`、`GameScreenContext` は無くなりました。
 - **Session がシーンを持ち、Screen がプレハブを持つ形にしました。**
-  - Session は、実行時に必ずシーンを1つ持ちます。`SceneName` を上書きして、シーンの名前を返すと、そのシーンを追加で読み込みます。上書きしない Session には、基盤が空のシーンを作ります。
-  - Screen が持てるのは、プレハブだけです。`PrefabKey` を上書きして、プレハブのキーを返します。プレハブから生成した物は、所属する Session のシーンに置かれます。
-  - シーンを動かすコードは、Session に書きます。Session に、シーンの前後のフック（`OnSceneLoaded` など）と、覆われた・戻ったの通知（`OnCoveredAsync`、`OnUncoveredAsync`）が届きます。
-  - 公開の名前から「View」を無くしました。Screen のフックは `OnPrefabLoading`、`OnPrefabLoaded`、`OnPrefabUnload`、トークンは `PrefabToken` です。
-- **誰が呼んだかを、呼ぶときに渡します。** `CallAsync` の最初の引数に、Session か Screen を渡します。Session と Screen の中からは `this` を渡します。
-- **下の Session の扱いは、呼ばれる側が選びます。** 止める（既定）、降ろす、そのまま、の3つです。止める・降ろすの単位は、Session のシーンです。以前は、画面のビューの種類（シーンは降ろす、プレハブは残す）で決まっていました。
+  - Session は、実行時に必ずシーンを1つ持ちます。`GetSceneName` で、引数からシーンの名前を決めて返すと、そのシーンを追加で読み込みます。返さない Session には、基盤が空のシーンを作ります。
+  - Screen が持てるのは、プレハブだけです。`GetPrefabKey` で、引数からプレハブのキーを決めて返します。プレハブから生成した物は、所属する Session のシーンに置かれます。
+  - シーンを動かすコードは、Session に書きます。Session に、シーンの前後のフック（`OnSceneLoaded` など）と、覆われた・戻ったの通知（`OnPausedAsync`、`OnResumedAsync`）が届きます。
+  - 公開の名前から「View」を無くしました。Screen のフックは `OnPrefabInstantiated`、`OnPrefabInstanceDestroy`、トークンは `PrefabInstanceToken` です。
+- **Session と Screen を呼べるのは、Session と Screen の中からだけです。** `CallAsync(new BattleSession(), args, cancellationToken)` と書きます。外から呼べるのは、ルートを呼ぶ `SessionRoot.RunAsync` だけです。
+- **下の Session の扱いは、呼ばれる側が選びます。** 非アクティブにする（既定）、アンロードする、の2つです。止める・降ろすの単位は、Session のシーンです。以前は、画面のビューの種類（シーンは降ろす、プレハブは残す）で決まっていました。
 - **覆われた下の Session は、既定で止まります（シーンのルートが非アクティブになります）。** 以前は、動き続けていました。
 - **下の Session には、入力が届きません。** 基盤が、下の Session のシーンの中にある当たり判定の部品を切り、戻ったときに元に戻します。以前は、上の画面のビューごとに、入力を遮る板を置いていました。
 - **複数の Layer にまとめて出すときは、奥の Layer から生成します。**
@@ -30,9 +30,9 @@
 - **操作の途中に別の操作をすると、例外になります。** ライフサイクルのフックの中から操作した場合も同じです。
 - **ライフサイクルの通知は、Session から中の全部の Screen に届きます。** 覆われるときは手前の Layer から、戻るときは奥の Layer から届きます。
 - **降ろす順と作り直す順を決めました。** 降ろすのは、上の Session から。その中では、手前の Layer の Screen の物を先に破棄し、最後にシーンを降ろします。作り直すのは、下の Session から。その中では、シーンを先に用意し、奥の Layer の Screen から生成し直します。
-- **寿命を、キャンセル用のトークンで受け取れます（`LifetimeToken`、`PrefabToken`、`SceneToken`）。** R3 があるときだけ使えた `Lifetime` と `ViewLifetime` は無くなりました。
+- **寿命を、キャンセル用のトークンで受け取れます（`LifetimeToken`、`PrefabInstanceToken`、`SceneToken`）。** R3 があるときだけ使えた `Lifetime` と `ViewLifetime` は無くなりました。
 - **シーンのロード中のキャンセルは、ロードの完了を待ってから返ります。** ロードは途中で止められないため、完了を待ち、ロードされたシーンをアンロードしてから `OperationCanceledException` を投げます。
-- **一番下の Session は、`SessionRoot.RunAsync` で呼びます。** 設定は `SessionOptions` で渡します。コンテキスト（`SessionContext`）は、基盤が中で作るようになり、外からは作れず、呼ぶ側として渡すこともできなくなりました。積まれている Session の上に呼べるのは、先頭の Session と、その Screen だけです。設定は、呼んだ時点で写し取られ、途中では変えられません。
+- **一番下の Session は、`SessionRoot.RunAsync` で呼びます。** 設定は `SessionOptions` で渡します。コンテキスト（`SessionContext`）は、基盤が中で作るようになり、外からは作れなくなりました。積まれている Session の上に呼べるのは、先頭の Session と、その Screen だけです。設定は、呼んだ時点で写し取られ、途中では変えられません。
 - **`IPrefabProvider` の形を変えました。** `LoadAsync` は、読み込んだプレハブと、それを解放する物の組（`LoadedPrefab`）を返します。`Unload(key)` は無くなりました。読み込み口は、参照を数えなくてよくなりました。基盤が、キーごとの参照の数を1か所で数え、同じキーの同時の読み込みを1回にまとめ、最後の利用者が手放したときに、それを1回だけ破棄します。
 - **`AddressablePrefabProvider` は、キャッシュと参照カウンタを持たなくなりました。** 読み込み1回につき、Addressables のハンドルを1つ持ちます。
 - **描画の順は、Layer の通し番号で付けます。** Session のシーンと Layer に、下の Session から順に通し番号を付け、Canvas の `sortingOrder` を「通し番号 × 100 + その中での順」にします。1つの Session の Layer の数（19）と、重ねる Session の数（32）の上限は無くなり、全体で327までになりました。
@@ -41,11 +41,9 @@
 
 ### Added
 
-- 読み込みを囲むフック（Screen の `OnPrefabLoading`、Session の `OnSceneLoading`）。DI ライブラリのスコープの親を、読み込みの間だけ指定できます。
-- 読み込んだ直後のフックの、待つ処理を書ける版（`OnPrefabLoadedAsync`、`OnSceneLoadedAsync`）。
-- 開発用の設定 `SessionOptions.AlwaysUnloadBelow`。どの Session を呼んだときも、下を降ろします。
+- 読み込んだ直後のフックの、待つ処理を書ける版（`OnPrefabInstantiatedAsync`、`OnSceneLoadedAsync`）。
 - 部品を型で受け取る `Require<T>()`。Screen はプレハブから生成した物の中から、Session はシーンの中から受け取ります。見つからなければ、例外になります。
-- プレハブのアセットの先読み（`Preload(キーの並び)`）。読んだアセットは、先読みした Session が閉じると手放されます。
+- プレハブのアセットの先読み（`PreloadPrefabs(キーの並び)`）。読んだアセットは、先読みした Session が閉じると手放されます。
 - PlayMode テストを `Tests` に追加しました。テスト用のシーンも同梱しています。
 
 ### Removed

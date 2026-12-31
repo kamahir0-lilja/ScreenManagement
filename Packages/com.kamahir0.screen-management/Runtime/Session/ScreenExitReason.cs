@@ -1,18 +1,12 @@
 namespace Lilja.ScreenManagement
 {
-    /// <summary>
-    /// Screen に退場が届いた理由。
-    /// </summary>
+    /// <summary> 退場が届いた理由 </summary>
     public enum ScreenExitReason
     {
-        /// <summary>
-        /// Layer から閉じられる。
-        /// </summary>
+        /// <summary> Layer から閉じる </summary>
         Closed,
 
-        /// <summary>
-        /// 上に Session が呼ばれ、載っている Session が覆われる。
-        /// </summary>
+        /// <summary> Session が背後に回る </summary>
         Paused,
     }
 }

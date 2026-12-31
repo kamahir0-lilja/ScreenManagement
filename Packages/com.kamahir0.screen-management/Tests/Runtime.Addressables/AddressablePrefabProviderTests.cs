@@ -20,7 +20,10 @@ namespace Lilja.ScreenManagement.Tests
     /// テストの間だけ、プレハブのアセットを作って、Addressables に登録する。
     /// ハンドルが持たれている数は、同じキーを自分でも読み込んでおいて、そのハンドルの参照の数で見る。
     /// </summary>
-    public sealed class AddressablePrefabProviderTests : ScreenManagementTestBase, IPrebuildSetup, IPostBuildCleanup
+    public sealed class AddressablePrefabProviderTests
+        : ScreenManagementTestBase,
+            IPrebuildSetup,
+            IPostBuildCleanup
     {
         private const string Key = "LiljaScreenManagementTests/Probe";
         private const string Folder = "Assets/LiljaScreenManagementAddressablesTest";
@@ -33,7 +36,10 @@ namespace Lilja.ScreenManagement.Tests
 #if UNITY_EDITOR
             // 元から Addressables の設定があるプロジェクトには、触らない（設定や、読み込み方の選択を、変えてしまうため）。
             // その場合は、準備をせず、テストは飛ばす
-            if (AddressableAssetSettingsDefaultObject.SettingsExists || AssetDatabase.IsValidFolder(SettingsFolder))
+            if (
+                AddressableAssetSettingsDefaultObject.SettingsExists
+                || AssetDatabase.IsValidFolder(SettingsFolder)
+            )
             {
                 return;
             }
@@ -51,7 +57,10 @@ namespace Lilja.ScreenManagement.Tests
             AssetDatabase.Refresh();
 
             var settings = AddressableAssetSettingsDefaultObject.GetSettings(true);
-            var entry = settings.CreateOrMoveEntry(AssetDatabase.AssetPathToGUID(path), settings.DefaultGroup);
+            var entry = settings.CreateOrMoveEntry(
+                AssetDatabase.AssetPathToGUID(path),
+                settings.DefaultGroup
+            );
             entry.address = Key;
             // アセットデータベースから直接読む方式。バンドルを作らずに動かせる
             settings.ActivePlayModeDataBuilderIndex = 0;
@@ -69,7 +78,9 @@ namespace Lilja.ScreenManagement.Tests
                 return;
             }
 
-            EditorBuildSettings.RemoveConfigObject(AddressableAssetSettingsDefaultObject.kDefaultConfigObjectName);
+            EditorBuildSettings.RemoveConfigObject(
+                AddressableAssetSettingsDefaultObject.kDefaultConfigObjectName
+            );
             AssetDatabase.DeleteAsset(SettingsFolder);
             AssetDatabase.DeleteAsset(Folder);
             AssetDatabase.SaveAssets();
@@ -93,7 +104,11 @@ namespace Lilja.ScreenManagement.Tests
 
             var handle = Addressables.LoadAssetAsync<GameObject>(Key);
             await handle.ToUniTask();
-            Assert.AreEqual(AsyncOperationStatus.Succeeded, handle.Status, "テスト用のアセットを読み込めること");
+            Assert.AreEqual(
+                AsyncOperationStatus.Succeeded,
+                handle.Status,
+                "テスト用のアセットを読み込めること"
+            );
             return handle;
         }
 
@@ -104,7 +119,8 @@ namespace Lilja.ScreenManagement.Tests
         {
             var locations = Addressables.LoadResourceLocationsAsync(Key, typeof(GameObject));
             await locations.ToUniTask();
-            var found = locations.Status == AsyncOperationStatus.Succeeded && locations.Result.Count > 0;
+            var found =
+                locations.Status == AsyncOperationStatus.Succeeded && locations.Result.Count > 0;
             Addressables.Release(locations);
             if (!found)
             {
@@ -138,10 +154,18 @@ namespace Lilja.ScreenManagement.Tests
                     Assert.IsTrue(load.Prefab != null);
                     Assert.IsNotNull(load.Prefab.GetComponent<TestView>());
                     Assert.IsNotNull(load.Release, "解放する物を返す");
-                    Assert.AreEqual(before + 1, await Count(probe), "読み込み1回につき、ハンドルを1つ持つ");
+                    Assert.AreEqual(
+                        before + 1,
+                        await Count(probe),
+                        "読み込み1回につき、ハンドルを1つ持つ"
+                    );
 
                     load.Release.Dispose();
-                    Assert.AreEqual(before, await Count(probe), "返された物を破棄すると、ハンドルを解放する");
+                    Assert.AreEqual(
+                        before,
+                        await Count(probe),
+                        "返された物を破棄すると、ハンドルを解放する"
+                    );
 
                     load.Release.Dispose();
                     Assert.AreEqual(before, await Count(probe), "2回破棄しても、解放は1回だけ");
@@ -199,7 +223,11 @@ namespace Lilja.ScreenManagement.Tests
                 var probe = await Probe();
                 try
                 {
-                    Assert.AreEqual(1, await Count(probe), "待つのをやめた読み込みのハンドルは、残っていない");
+                    Assert.AreEqual(
+                        1,
+                        await Count(probe),
+                        "待つのをやめた読み込みのハンドルは、残っていない"
+                    );
                 }
                 finally
                 {
@@ -218,7 +246,10 @@ namespace Lilja.ScreenManagement.Tests
                 {
                     var provider = new AddressablePrefabProvider();
                     var caught = await TestAsync.Settle(
-                        provider.LoadAsync("LiljaScreenManagementTests/NoSuchKey", CancellationToken.None),
+                        provider.LoadAsync(
+                            "LiljaScreenManagementTests/NoSuchKey",
+                            CancellationToken.None
+                        ),
                         "読み込み"
                     );
                     Assert.IsNotNull(caught, "読み込めないキーは、例外になる");
@@ -239,7 +270,10 @@ namespace Lilja.ScreenManagement.Tests
                 {
                     var before = await Count(probe);
                     var log = new EventLog();
-                    var options = new SessionOptions { PrefabProvider = new AddressablePrefabProvider() };
+                    var options = new SessionOptions
+                    {
+                        PrefabProvider = new AddressablePrefabProvider(),
+                    };
                     var first = new ProbeScreen("First", log, Key);
                     var second = new ProbeScreen("Second", log, Key);
                     var whileShown = -1;
@@ -256,7 +290,11 @@ namespace Lilja.ScreenManagement.Tests
                             whileShown = await Count(probe);
 
                             await back.CloseAsync();
-                            Assert.AreEqual(whileShown, await Count(probe), "まだ1つが使っている間は、解放しない");
+                            Assert.AreEqual(
+                                whileShown,
+                                await Count(probe),
+                                "まだ1つが使っている間は、解放しない"
+                            );
                             await front.CloseAsync();
                             afterClose = await Count(probe);
                             return "end";

@@ -8,148 +8,109 @@ using UnityEngine.SceneManagement;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary>
-    /// Session を積む場所と、共通の設定（既定の演出、アセットの読み込み方）をまとめたもの。
-    /// ルートの Session を呼ぶたび（<see cref="SessionRoot"/>）に、基盤が1つ作る。外からは作れず、ここから Session を呼ぶこともできない。
-    /// Session と Screen の <c>Context</c> から、今の状態を読める。
-    /// </summary>
+    /// <summary> ルートの Session を呼ぶたびに1つできる、Session のスタックと、共通の設定 </summary>
     public sealed class SessionContext
     {
-        private SessionContext()
-        {
-            PrefabCache = new PrefabCache(() => _prefabProvider);
-        }
+        /// <summary> 画面を隠す、既定の演出。null なら隠さない </summary>
+        public ITransition Transition { get; }
 
-        /// <summary>
-        /// 新しいコンテキストを作る。設定は、ここで写し取る。後から設定を書き換えても、動いているコンテキストには届かない。
-        /// </summary>
-        internal static SessionContext Create(SessionOptions options)
-        {
-            return new SessionContext
-            {
-                Transition = options?.Transition,
-                _prefabProvider = options?.PrefabProvider ?? new ResourcesPrefabProvider(),
-                _sceneLoader = options?.SceneLoader ?? new DefaultSceneLoader(),
-                AlwaysUnloadBelow = options?.AlwaysUnloadBelow ?? false,
-            };
-        }
+        /// <summary> プレハブの読み込み方 </summary>
+        public IPrefabProvider PrefabProvider { get; }
 
-        /// <summary>
-        /// Session を呼ぶとき・閉じるときに画面を覆う、既定の演出。null なら覆わない。
-        /// </summary>
-        public ITransition Transition { get; internal set; }
+        /// <summary> シーンの読み込み方 </summary>
+        public ISceneLoader SceneLoader { get; }
 
-        /// <summary> プレハブの読み込み口 </summary>
-        public IPrefabProvider PrefabProvider
-        {
-            get => _prefabProvider;
-            internal set => _prefabProvider = value ?? throw new ArgumentNullException(nameof(value));
-        }
+        /// <summary> スタックにある Session。奥から手前の順 </summary>
+        public IReadOnlyList<SessionBase> Sessions { get; }
 
-        /// <summary> シーンの読み込み口 </summary>
-        public ISceneLoader SceneLoader
-        {
-            get => _sceneLoader;
-            internal set => _sceneLoader = value ?? throw new ArgumentNullException(nameof(value));
-        }
-
-        /// <summary>
-        /// 呼ばれている Session。下から上の順。
-        /// </summary>
-        public IReadOnlyList<ISession> Sessions => _sessions ??= _stack.AsReadOnly();
-
-        /// <summary>
-        /// 操作（Session を呼ぶ・閉じる、Screen を出す・閉じる）の途中かどうか。
-        /// 途中に別の操作をすると <see cref="ScreenOperationException"/> になる。
-        /// </summary>
+        /// <summary> 操作（Session を呼ぶ・閉じる、Screen を出す・閉じる）の途中か </summary>
         public bool IsOperating => _operation != null;
 
-        /// <summary>
-        /// 開発用。true にすると、どの Session を呼んだときも、下のビューを降ろす。
-        /// 作り直せないビューを、どの呼び出しでも見つけるために使う。
-        /// </summary>
-        public bool AlwaysUnloadBelow { get; internal set; }
+        private readonly List<SessionCore> _stack = new();
+        private readonly List<SessionBase> _sessions = new();
+        private string _operation;
+        private static int _sceneSerial;
 
-        internal List<SessionBase> Stack => _stack;
-
-        internal SessionBase Top => _stack.Count > 0 ? _stack[^1] : null;
-
-        /// <summary> 覆いを外している途中なら、その終わりを知らせる合図。途中でなければ null </summary>
-        internal UniTaskCompletionSource Uncovering { get; set; }
-
-        /// <summary> 基盤がアクティブなシーンを変える前に、アクティブだったシーン。シーンを持つ Session が無くなったら、ここへ戻す </summary>
-        internal Scene OriginalActiveScene { get; set; }
-
-        internal bool HasOriginalActiveScene { get; set; }
-
-        /// <summary> 読み込んだプレハブのアセットのキャッシュ </summary>
-        internal PrefabCache PrefabCache { get; }
-
-        /// <summary> 基盤が作るシーンの名前。同じ名前では作れないので、通し番号を付ける </summary>
-        internal static string NextSceneName(SessionBase session)
+        internal SessionContext(SessionOptions options)
         {
-            // 通し番号は、コンテキストをまたいで数える。コンテキストごとに数えると、コンテキストを2つ使ったときに、同じ名前になって作れない。
-            // static だが、増えるだけの番号で、Play をまたいで残っても困らない
-            // 経緯: session-scene / テスト: Two_contexts_can_hold_sessions_at_the_same_time
-            var serial = Interlocked.Increment(ref _sceneSerial);
-            return $"{session.SceneLabel}#{serial}";
+            Transition = options?.Transition;
+            PrefabProvider = options?.PrefabProvider ?? new ResourcesPrefabProvider();
+            SceneLoader = options?.SceneLoader ?? new DefaultSceneLoader();
+            PrefabCache = new PrefabCache(PrefabProvider);
+            // 書き込める型に戻せないように、包んで見せる
+            Sessions = new ReadOnlyCollection<SessionBase>(_sessions);
         }
 
-        /// <summary> 選択の見張りが動いているか </summary>
-        internal bool IsGuardingSelection { get; set; }
+        internal IReadOnlyList<SessionCore> Stack => _stack;
 
-        /// <summary> 見張りが最後に見た、覆われていない物への選択。覆われた物に選択が移ったときに、ここへ戻す </summary>
-        internal GameObject LastAllowedSelection { get; set; }
+        internal SessionCore Top => _stack.Count > 0 ? _stack[^1] : null;
 
-        /// <summary> 始まった操作の通し番号。同じ操作の途中かどうかを見分けるために使う </summary>
+        internal PrefabCache PrefabCache { get; }
+
+        /// <summary> 始まった操作の通し番号 </summary>
         internal int OperationSerial { get; private set; }
 
-        /// <summary> 今、画面を覆っている演出。覆っていなければ null </summary>
-        internal ITransition Cover { get; set; }
+        /// <summary> 今の操作の通し番号。操作の途中でなければ 0 </summary>
+        internal int RunningOperationSerial => IsOperating ? OperationSerial : 0;
 
-        /// <summary>
-        /// 操作を始める。別の操作の途中なら例外にする。返り値を破棄すると、操作が終わる。
-        /// </summary>
+        /// <summary> 今、画面を隠している演出。隠していなければ null </summary>
+        internal ITransition HidingTransition { get; set; }
+
+        /// <summary> 隠した画面を見せる演出の途中なら、その終わりの合図。途中でなければ null </summary>
+        internal UniTaskCompletionSource TransitioningIn { get; set; }
+
+        /// <summary> 基盤が変える前に、アクティブだったシーン。変えていなければ null </summary>
+        internal Scene? OriginalActiveScene { get; set; }
+
+        internal bool IsGuardingSelection { get; set; }
+
+        /// <summary> 最後に見た、最前面の Session での選択 </summary>
+        internal GameObject LastAllowedSelection { get; set; }
+
+        internal void Push(SessionCore session)
+        {
+            _stack.Add(session);
+            _sessions.Add(session.Owner);
+        }
+
+        internal void Remove(SessionCore session)
+        {
+            _stack.Remove(session);
+            _sessions.Remove(session.Owner);
+        }
+
+        /// <summary> 操作を始める。別の操作の途中なら例外。戻り値の Dispose で終わる </summary>
+        // 待たせずに拒む。待たせると、フックの中から操作したときに、互いに待ち合って止まる
+        // 経緯: session-screen-layer / テスト: Operation_from_hook_is_rejected_instead_of_hanging
         internal OperationScope BeginOperation(string name)
         {
-            // 待たせずに拒む。待たせると、フックの中から操作したときに、互いに待ち合って止まる
-            // 経緯: session-screen-layer / テスト: Operation_during_operation_is_rejected, Operation_from_hook_is_rejected_instead_of_hanging
             if (_operation != null)
             {
                 throw new ScreenOperationException(
-                    $"別の操作（{_operation}）の途中です。「{name}」は、前の操作が終わってから行ってください。ライフサイクルのフックの中からは、操作できません。"
+                    $"別の操作（{_operation}）の途中です。「{name}」は、前の操作が終わってから行ってください。フックの中からは、操作できません。"
                 );
             }
+
             _operation = name;
             OperationSerial++;
             return new OperationScope(this);
         }
 
+        // コンテキストをまたいで数える。同じ名前のシーンは、作れないため
+        // 経緯: session-scene / テスト: Two_contexts_can_hold_sessions_at_the_same_time
+        internal static string NextSceneName(string label) =>
+            $"{label}#{Interlocked.Increment(ref _sceneSerial)}";
+
         internal readonly struct OperationScope : IDisposable
         {
-            internal OperationScope(SessionContext context)
+            private readonly SessionContext _context;
+
+            public OperationScope(SessionContext context)
             {
                 _context = context;
             }
 
-            public void Dispose()
-            {
-                if (_context != null)
-                {
-                    _context._operation = null;
-                }
-            }
-
-            private readonly SessionContext _context;
+            public void Dispose() => _context._operation = null;
         }
-
-        private readonly List<SessionBase> _stack = new();
-
-        // 中のリストを、そのまま外に渡さない（書き込める型に戻せてしまう）
-        private ReadOnlyCollection<SessionBase> _sessions;
-        private string _operation;
-        private static int _sceneSerial;
-        private IPrefabProvider _prefabProvider;
-        private ISceneLoader _sceneLoader;
     }
 }

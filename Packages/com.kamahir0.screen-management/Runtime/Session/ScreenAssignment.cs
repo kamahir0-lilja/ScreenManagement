@@ -4,30 +4,32 @@ using Cysharp.Threading.Tasks;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary>
-    /// 「どの Layer に、どの Screen を出すか」の1件分。<see cref="SessionLayer.With{TArgs, TResult}"/> で作る。
-    /// </summary>
+    /// <summary> 「この Layer に、この Screen を出す」の1件分。<see cref="SessionLayer"/> の With で作る </summary>
     public readonly struct ScreenAssignment
     {
+        internal ScreenLayer Layer { get; }
+
+        internal ScreenCore Screen { get; }
+
+        internal Func<string> GetPrefabKey { get; }
+
+        internal Func<CancellationToken, UniTask> InitializeAsync { get; }
+
+        internal bool DisposePrevious { get; }
+
         internal ScreenAssignment(
             ScreenLayer layer,
-            ScreenBase screen,
-            Func<CancellationToken, UniTask> initialize,
+            ScreenCore screen,
+            Func<string> getPrefabKey,
+            Func<CancellationToken, UniTask> initializeAsync,
             bool disposePrevious
         )
         {
             Layer = layer;
             Screen = screen;
-            Initialize = initialize;
+            GetPrefabKey = getPrefabKey;
+            InitializeAsync = initializeAsync;
             DisposePrevious = disposePrevious;
         }
-
-        internal ScreenLayer Layer { get; }
-
-        internal ScreenBase Screen { get; }
-
-        internal Func<CancellationToken, UniTask> Initialize { get; }
-
-        internal bool DisposePrevious { get; }
     }
 }
