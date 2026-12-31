@@ -12,7 +12,7 @@ namespace Lilja.ScreenManagement
     {
         private SessionContext()
         {
-            Assets = new PrefabAssets(() => _prefabProvider);
+            PrefabCache = new PrefabCache(() => _prefabProvider);
         }
 
         /// <summary>
@@ -77,8 +77,8 @@ namespace Lilja.ScreenManagement
 
         internal bool HasOriginalActiveScene { get; set; }
 
-        /// <summary> プレハブのアセットの握りを数える場所 </summary>
-        internal PrefabAssets Assets { get; }
+        /// <summary> 読み込んだプレハブのアセットのキャッシュ </summary>
+        internal PrefabCache PrefabCache { get; }
 
         /// <summary> 基盤が作るシーンの名前。同じ名前では作れないので、通し番号を付ける </summary>
         internal string NextSceneName(SessionBase session)

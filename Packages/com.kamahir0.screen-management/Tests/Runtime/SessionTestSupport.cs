@@ -99,7 +99,7 @@ namespace Lilja.ScreenManagement.Tests
             Fail(exception);
         }
 
-        protected override string ResolvePrefabKey() => _prefabKey;
+        protected override string PrefabKey => _prefabKey;
 
         protected override BelowMode BelowModeWhenCalledAlone => AloneMode;
 
@@ -265,30 +265,16 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary> キーを指定して先読みする（テストから呼べるようにしたもの） </summary>
-        public IDisposable PreloadKey(string prefabKey)
+        public IDisposable PreloadKey(params string[] prefabKeys)
         {
-            return Preload(prefabKey);
-        }
-
-        /// <summary> Screen の型を指定して先読みする（テストから呼べるようにしたもの） </summary>
-        public IDisposable PreloadOf<TScreen>()
-            where TScreen : IPrefabScreen<TScreen>
-        {
-            return Preload<TScreen>();
-        }
-
-        /// <summary> Session の型を指定して先読みする（テストから呼べるようにしたもの） </summary>
-        public IDisposable PreloadSessionOf<TSession>()
-            where TSession : IPreloadableSession<TSession>
-        {
-            return PreloadSession<TSession>();
+            return Preload(prefabKeys);
         }
 
         protected override BelowMode BelowMode => _below;
 
         protected override ITransition Transition => _transition;
 
-        protected override string ResolveSceneName() => _scene;
+        protected override string SceneName => _scene;
 
         protected override IDisposable OnSceneLoading()
         {

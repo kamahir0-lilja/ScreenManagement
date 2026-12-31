@@ -164,7 +164,7 @@ namespace Lilja.ScreenManagement.Tests
             return key;
         }
 
-        /// <summary> 決まったキーで、雛形を登録する。Screen の型に宣言したキーに合わせるときに使う </summary>
+        /// <summary> 決まったキーで、雛形を登録する。Screen が返すキーに合わせるときに使う </summary>
         public static void Register(string key, Action<GameObject> build = null)
         {
             var root = NewTemplate(key, key.Replace('/', '_'));
@@ -283,7 +283,7 @@ namespace Lilja.ScreenManagement.Tests
 
         #region IPrefabProvider
 
-        public async UniTask<PrefabLoad> LoadAsync(string key, CancellationToken cancellationToken)
+        public async UniTask<LoadedPrefab> LoadAsync(string key, CancellationToken cancellationToken)
         {
             LoadCount++;
             _loadCounts[key] = LoadCountOf(key) + 1;
@@ -296,13 +296,13 @@ namespace Lilja.ScreenManagement.Tests
                 throw exception;
             }
             return ReturnsRelease
-                ? new PrefabLoad(TestPrefabs.Get(key), new Release(this, key))
-                : new PrefabLoad(TestPrefabs.Get(key));
+                ? new LoadedPrefab(TestPrefabs.Get(key), new Release(this, key))
+                : new LoadedPrefab(TestPrefabs.Get(key));
         }
 
         #endregion
 
-        /// <summary> false にすると、解放する握りを返さない（Resources の読み込み口と同じ形） </summary>
+        /// <summary> false にすると、解放する物を返さない（Resources の読み込み口と同じ形） </summary>
         public bool ReturnsRelease { get; set; } = true;
 
         /// <summary>

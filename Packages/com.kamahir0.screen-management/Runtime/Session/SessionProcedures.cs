@@ -259,7 +259,7 @@ namespace Lilja.ScreenManagement
                     Log("Session を閉じる手続き", exception);
                 }
 
-                // 中の Screen の物を全部破棄してから、シーンを降ろす。先読みの握りも、ここで手放す
+                // 中の Screen の物を全部破棄してから、シーンを降ろす。先読みした物も、ここで手放す
                 // 経緯: session-scene / テスト: Session_scene_is_unloaded_when_session_closes, Preloaded_prefab_is_released_when_session_closes
                 await RunSafelyAsync(
                     () => CloseSceneAsync(context, session),
@@ -482,7 +482,7 @@ namespace Lilja.ScreenManagement
                             }
                         }
 
-                        // 出そうとした Screen を片付けて、先に握ったアセットを手放す
+                        // 出そうとした Screen を片付けて、先に取ったアセットへの参照を手放す
                         // 経緯: session-scene / テスト: Failed_cover_releases_acquired_assets
                         DiscardUnshown(session, ordered, kept);
                         throw;
@@ -608,7 +608,7 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// 出そうとしている全部の Screen のアセットを、並べて先に読む。
         /// 1つでも失敗したら、全部の読み込みが終わるのを待ってから、出そうとした Screen を片付けて、原因を返す。
-        /// 片付けないと、先読みできた分のアセットを握ったままになり、Screen も破棄されない
+        /// 片付けないと、先読みできた分のアセットへの参照を持ったままになり、Screen も破棄されない
         /// </summary>
         // 経緯: session-screen-layer / テスト: Preload_failure_disposes_screens_and_releases_preloaded_assets
         private static async UniTask PreloadAllAsync(
@@ -666,8 +666,8 @@ namespace Lilja.ScreenManagement
                     continue;
                 }
 
-                // 先に握ったアセットを手放す
-                screen.ReleaseHold();
+                // 先に取ったアセットへの参照を手放す
+                screen.ReleasePrefabReference();
                 if (kept.Contains(screen))
                 {
                     continue;

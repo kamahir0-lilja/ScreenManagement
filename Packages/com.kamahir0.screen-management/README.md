@@ -67,9 +67,7 @@ using Lilja.ScreenManagement;
 | `SessionRoot` | 一番下の Session（ルート）を呼ぶ入口。アプリの起動の所から呼ぶ |
 | `SessionOptions` | ルートを呼ぶときに渡す設定（既定の演出、アセットの読み込み方） |
 | `Session<TArgs, TResult>` | 呼んで結果を待つ単位。中で Layer を足し、Screen を出し、結果を決める |
-| `ISceneSession<TSelf>` | Session に付けると、シーンのアセットを持つ Session になる |
 | `Screen<TArgs, TResult>` | Layer に出す画面。単独で呼ぶこともできる |
-| `IPrefabScreen<TSelf>` | Screen に付けると、プレハブを持つ Screen になる |
 | `SessionLayer` | Session の中の Screen の置き場を指す値。1つの Layer に載る Screen は1つ |
 | `ITransition` | 画面を覆う演出（フェードなど） |
 
@@ -95,7 +93,7 @@ while (!token.IsCancellationRequested)
 - 同時に走らせるルートは、1つにしてください。2つ走らせると、描画の順とアクティブなシーンが重なります。
 - `Transition` は、Session を呼ぶとき・閉じるときに画面を覆う演出です。省くと覆いません。
 - プレハブは、既定では `Resources` から読みます。Addressables を使う場合は `PrefabProvider = new AddressablePrefabProvider()` を渡します。
-- 自前の読み込み口は、`IPrefabProvider` を実装します。`LoadAsync` で、読み込んだプレハブと、それを解放する握り（`IDisposable`）を、`PrefabLoad` にして返します。参照を数える必要はありません。基盤が、キーごとに1回だけ読み込み、最後の利用者が手放したときに、握りを1回だけ破棄します。
+- 自前の読み込み口は、`IPrefabProvider` を実装します。`LoadAsync` で、読み込んだプレハブと、それを解放する物（`IDisposable`）を、`LoadedPrefab` にして返します。参照を数える必要はありません。基盤が、キーごとに1回だけ読み込み、最後の利用者が手放したときに、それを1回だけ破棄します。
 - シーンは、既定では名前で追加の読み込みをします（Build Settings に登録したシーン）。読み込み方を変える場合は `SceneLoader` を渡します。
 
 ### 2. Screen を書いて、呼ぶ
@@ -103,10 +101,12 @@ while (!token.IsCancellationRequested)
 単純な画面は、Screen を1つ書くだけで呼べます。
 
 ```csharp
-public sealed class NameInputScreen : Screen<string, string>, IPrefabScreen<NameInputScreen>
+public sealed class NameInputScreen : Screen<string, string>
 {
-    // プレハブのキー。型に宣言するので、インスタンスを作らずに先読みできる
-    public static string PrefabKey => "Screens/NameInput";
+    // プレハブのキー。定数にしておくと、先読みするときに、同じ文字列を指せる
+    public const string Key = "Screens/NameInput";
+
+    protected override string PrefabKey => Key;
 
     protected override UniTask InitializeAsync(string defaultName, CancellationToken cancellationToken)
     {
@@ -147,8 +147,8 @@ var name = await new NameInputScreen().CallAsync(this, "ななし");
 var name2 = await SessionRoot.RunAsync(new NameInputScreen(), "ななし");
 ```
 
-- `IPrefabScreen<TSelf>` を付けない Screen は、プレハブを持ちません（ロジックだけの Screen）。
-- プレハブのキーを実行時に決めたいときは、`ResolvePrefabKey()` を上書きします。
+- `PrefabKey` を上書きしない Screen は、プレハブを持ちません（ロジックだけの Screen）。
+- `PrefabKey` は、最初に出すときに、1回だけ読まれます。引数が届く前なので、引数では変えられません（コンストラクタで受け取った値では、変えられます）。
 - 単独で呼んだ Screen には、基盤が Session を1つ用意します。
 
 Screen や Session の中から別の画面を呼ぶときは、**自分自身を「呼ぶ側」として渡します**。誰が呼んだかを、基盤が知るためです。
@@ -162,10 +162,10 @@ var result = await new BattleSession().CallAsync(this, args, cancellationToken);
 複数の Screen を組み合わせるとき、シーンを使うとき、共通の背景やヘッダーを出したいとき、結果を自分で組み立てたいときは、Session を書きます。
 
 ```csharp
-public sealed class MenuSession : Session<MenuArgs, MenuResult>, ISceneSession<MenuSession>
+public sealed class MenuSession : Session<MenuArgs, MenuResult>
 {
     // シーンのアセットの名前。共通の背景は、このシーンに置いておけばよい
-    public static string SceneName => "Menu";
+    protected override string SceneName => "Menu";
 
     protected override async UniTask<MenuResult> RunAsync(MenuArgs args, CancellationToken cancellationToken)
     {
@@ -205,7 +205,7 @@ var result = await new MenuSession().CallAsync(this, args, cancellationToken);
 ```
 
 - Session の中身は `RunAsync` に書きます。戻り値が、Session の結果になります。
-- **Session は、実行時に必ずシーンを1つ持ちます。** `ISceneSession<TSelf>` を付けた Session は、そのシーンを追加で読み込みます。付けない Session には、基盤が空のシーンを作ります（アセットを読まないので、すぐできます）。Screen のプレハブから生成した物は、このシーンに置かれます。
+- **Session は、実行時に必ずシーンを1つ持ちます。** `SceneName` を上書きした Session は、そのシーンを追加で読み込みます。上書きしない Session には、基盤が空のシーンを作ります（アセットを読まないので、すぐできます）。Screen のプレハブから生成した物は、このシーンに置かれます。
 - **シーンを動かすコードは、Session に書きます。** シーンの中の部品は `Require<T>()` で受け取ります。シーンができた直後は `OnSceneLoaded`、降ろされる直前は `OnSceneUnload` に届きます。
 - **Screen を動かせるのは、Session の中だけです。** `AddLayer` が返すのは、置き場を指すだけの値（`SessionLayer`）です。外へ渡しても、渡された側は中の Screen を動かせません。
 - `ShowAsync(layer.With(screen))` は、Layer に Screen を出します。別の Screen が載っていれば、入れ替えます。割り当てを複数渡すと、まとめて出します。
@@ -218,9 +218,9 @@ var result = await new MenuSession().CallAsync(this, args, cancellationToken);
 シーンを使う Session の例です。
 
 ```csharp
-public sealed class BattleSession : Session<BattleArgs, BattleResult>, ISceneSession<BattleSession>
+public sealed class BattleSession : Session<BattleArgs, BattleResult>
 {
-    public static string SceneName => "Battle";
+    protected override string SceneName => "Battle";
 
     // 下のシーンを降ろして、メモリを空ける。閉じると、下は作り直される
     protected override BelowMode BelowMode => BelowMode.Unload;
@@ -284,27 +284,31 @@ Screen のプレハブのアセットを、出す前に読んでおけます。
 
 ```csharp
 // 探索の Session の中。メニューを開く前に、メニューが使うプレハブを読んでおく
-PreloadSession<MenuSession>();
+Preload(MenuSession.PreloadKeys);
 
 // Screen を1つだけ読んでおく
-var preload = Preload<MenuCharacterScreen>();
+var preload = Preload(MenuCharacterScreen.Key);
 ```
 
 ```csharp
-// 呼ばれる側が、自分が使うプレハブを宣言する。呼ぶ側は、中身を知らなくてよい
-public sealed class MenuSession : Session<MenuArgs, MenuResult>, IPreloadableSession<MenuSession>
+// 呼ばれる側が、自分が使うプレハブのキーを並べておく。呼ぶ側は、中身を知らなくてよい
+public sealed class MenuSession : Session<MenuArgs, MenuResult>
 {
-    public static void DeclarePreload(PreloadList list)
+    public static readonly string[] PreloadKeys =
     {
-        list.Screen<MenuTopScreen>().Screen<MenuHeaderScreen>().Screen<MenuCharacterScreen>();
-    }
+        MenuTopScreen.Key,
+        MenuHeaderScreen.Key,
+        MenuCharacterScreen.Key,
+    };
 }
 ```
 
-- 先読みは、アセットを握るだけで、生成はしません。出す手順は、先読みをしてもしなくても同じです。違うのは、速さだけです。
-- 握りは、先読みした Session が閉じると、手放されます。途中で手放したいときは、返された物を破棄（`Dispose`）します。
+- `Preload` には、キーを何個でも渡せます。同じキーが重なっていても、読むのは1回です。
+- 何を先に読むかを、どこに並べておくかは、利用する側の書き方です。上のように、呼ばれる Session に static で並べておくと、呼ぶ側が中身を知らずに済みます。
+- 先読みは、アセットを読み込んで持っておくだけで、生成はしません。出す手順は、先読みをしてもしなくても同じです。違うのは、速さだけです。
+- 読んだアセットは、先読みした Session が閉じると、手放されます。途中で手放したいときは、返された物を破棄（`Dispose`）します。
 - 先読みに失敗しても、例外にはなりません（ログに出ます）。出すときに、もう一度読み込みます。
-- 下を降ろす Session を上に呼んでも、先読みの握りは手放されません。空けたいときは、呼ぶ前に破棄してください。
+- 下を降ろす Session を上に呼んでも、先読みしたアセットは手放されません。空けたいときは、呼ぶ前に破棄してください。
 - 先に読めるのは、プレハブだけです。シーンは、先に読めません。
 - 先読みを呼べるのは、`RunAsync` が走っている間です。呼ばれた直後の `OnSceneLoaded` の中では、まだ呼べません。`RunAsync` が終わった後も、呼べません。
 
@@ -403,7 +407,7 @@ protected override IDisposable OnPrefabLoading() => LifetimeScope.EnqueueParent(
 
 - **Session をまたいで出し続ける物は、基盤では保証しません。** 下の Session の物は、上に呼ばれた Session が「下をそのまま」を選んだときだけ見え、その場合も、上の Session より奥で、触れません。共通のヘッダーや背景を共有したい画面どうしは、同じ Session の Screen にしてください。それでも Session をまたいで出したい物（デバッグ表示、通信中の表示など）は、基盤の外に置きます（`DontDestroyOnLoad` の Canvas。`sortingOrder` を 32700 以上にすると、基盤が付ける順より手前になります）。寿命と入力の整理は、利用する側で行います。
 
-- **Unity 7（7000.0）以降が必要です。** C# 14 の機能（型に宣言する static のメンバーなど）を使っています。C# 9 のままのビルド先では、コンパイルできません。
+- **Unity 7（7000.0）以降が必要です。** C# 14 でコンパイルします。C# 9 のままのビルド先では、コンパイルできません。
 - **Screen が持てるのは、プレハブだけです。** シーンを持てるのは Session です。シーンを使う画面は、Session として書きます。1つの Session の中で、シーンを入れ替えることはできません。
 - **一緒に見える入れ子は1段です。** Session と、その Layer に出した Screen までです。それより深い階層は、Session が Session を呼ぶ形（上が覆う）で作ります。
 - **途中から再開する仕組みはありません。** 待っている処理の続きは、メモリの上にしかありません。

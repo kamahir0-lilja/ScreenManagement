@@ -17,8 +17,8 @@
   - 結果の要らない Session と Screen は、`Session<TArgs>`、`Screen<TArgs>` と書けます。
   - `AwaitableGameScreen`、`GameScreen`、`GameScreenGroup`、`GameFlow`、`GameScreenContext` は無くなりました。
 - **Session がシーンを持ち、Screen がプレハブを持つ形にしました。**
-  - Session は、実行時に必ずシーンを1つ持ちます。`ISceneSession<TSelf>` を付けて、シーンの名前を static で宣言すると、そのシーンを追加で読み込みます。付けない Session には、基盤が空のシーンを作ります。
-  - Screen が持てるのは、プレハブだけです。`IPrefabScreen<TSelf>` を付けて、プレハブのキーを static で宣言します。プレハブから生成した物は、所属する Session のシーンに置かれます。
+  - Session は、実行時に必ずシーンを1つ持ちます。`SceneName` を上書きして、シーンの名前を返すと、そのシーンを追加で読み込みます。付けない Session には、基盤が空のシーンを作ります。
+  - Screen が持てるのは、プレハブだけです。`PrefabKey` を上書きして、プレハブのキーを返します。プレハブから生成した物は、所属する Session のシーンに置かれます。
   - シーンを動かすコードは、Session に書きます。Session に、シーンの前後のフック（`OnSceneLoaded` など）と、覆われた・戻ったの通知（`OnCoveredAsync`、`OnUncoveredAsync`）が届きます。
   - 公開の名前から「View」を無くしました。Screen のフックは `OnPrefabLoading`、`OnPrefabLoaded`、`OnPrefabUnload`、トークンは `PrefabToken` です。
 - **誰が呼んだかを、呼ぶときに渡します。** `CallAsync` の最初の引数に、Session か Screen を渡します。Session と Screen の中からは `this` を渡します。
@@ -33,7 +33,7 @@
 - **寿命を、キャンセル用のトークンで受け取れます（`LifetimeToken`、`PrefabToken`、`SceneToken`）。** R3 があるときだけ使えた `Lifetime` と `ViewLifetime` は無くなりました。
 - **シーンのロード中のキャンセルは、ロードの完了を待ってから返ります。** ロードは途中で止められないため、完了を待ち、ロードされたシーンをアンロードしてから `OperationCanceledException` を投げます。
 - **一番下の Session は、`SessionRoot.RunAsync` で呼びます。** 設定は `SessionOptions` で渡します。コンテキスト（`SessionContext`）は、基盤が中で作るようになり、外からは作れず、呼ぶ側として渡すこともできなくなりました。積まれている Session の上に呼べるのは、先頭の Session と、その Screen だけです。設定は、呼んだ時点で写し取られ、途中では変えられません。
-- **`IPrefabProvider` の形を変えました。** `LoadAsync` は、読み込んだプレハブと、それを解放する握りの組（`PrefabLoad`）を返します。`Unload(key)` は無くなりました。読み込み口は、参照を数えなくてよくなりました。基盤が、キーごとの握りの数を1か所で数え、同じキーの同時の読み込みを1回にまとめ、最後の利用者が手放したときに、握りを1回だけ破棄します。
+- **`IPrefabProvider` の形を変えました。** `LoadAsync` は、読み込んだプレハブと、それを解放する物の組（`LoadedPrefab`）を返します。`Unload(key)` は無くなりました。読み込み口は、参照を数えなくてよくなりました。基盤が、キーごとの参照の数を1か所で数え、同じキーの同時の読み込みを1回にまとめ、最後の利用者が手放したときに、それを1回だけ破棄します。
 - **`AddressablePrefabProvider` は、キャッシュと参照カウンタを持たなくなりました。** 読み込み1回につき、Addressables のハンドルを1つ持ちます。
 - **描画の順は、Layer の通し番号で付けます。** Session のシーンと Layer に、下の Session から順に通し番号を付け、Canvas の `sortingOrder` を「通し番号 × 100 + その中での順」にします。1つの Session の Layer の数（19）と、重ねる Session の数（32）の上限は無くなり、全体で327までになりました。
 - **アクティブなシーンを、基盤が決めます。** 一番上の、アセットのシーンを持つ Session のシーンをアクティブにします。そういう Session が無くなると、呼ぶ前にアクティブだったシーンに戻します。基盤が作った空のシーンは、アクティブにしません。
@@ -45,7 +45,7 @@
 - 読み込んだ直後のフックの、待つ処理を書ける版（`OnPrefabLoadedAsync`、`OnSceneLoadedAsync`）。
 - 開発用の設定 `SessionOptions.AlwaysUnloadBelow`。どの Session を呼んだときも、下を降ろします。
 - 部品を型で受け取る `Require<T>()`。Screen はプレハブから生成した物の中から、Session はシーンの中から受け取ります。見つからなければ、例外になります。
-- プレハブのアセットの先読み（`Preload<TScreen>()`、`Preload(key)`、`PreloadSession<TSession>()`）。握りは、先読みした Session が閉じると手放されます。
+- プレハブのアセットの先読み（`Preload(キーの並び)`）。読んだアセットは、先読みした Session が閉じると手放されます。
 - PlayMode テストを `Tests` に追加しました。テスト用のシーンも同梱しています。
 
 ### Removed

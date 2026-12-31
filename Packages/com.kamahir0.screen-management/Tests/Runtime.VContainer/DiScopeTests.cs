@@ -59,7 +59,7 @@ namespace Lilja.ScreenManagement.Tests
         {
             public BackScope Scope => PrefabInstance != null ? Require<BackScope>() : null;
 
-            protected override string ResolvePrefabKey() => _key;
+            protected override string PrefabKey => _key;
 
             private readonly string _key = ScopePrefab<BackScope>();
         }
@@ -73,7 +73,7 @@ namespace Lilja.ScreenManagement.Tests
 
             public FrontScope Scope => PrefabInstance != null ? Require<FrontScope>() : null;
 
-            protected override string ResolvePrefabKey() => _key;
+            protected override string PrefabKey => _key;
 
             // 生成の間だけ、次に組み立てるスコープの親を指定する。
             // 作り直されるたびに呼ばれるので、そのたびに、親の今のスコープを取り直す

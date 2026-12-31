@@ -162,11 +162,11 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary>
-        /// シーンのアセットを、型に宣言した Session。
+        /// シーンのアセットを持つ Session。
         /// </summary>
-        private sealed class SceneSession : Session<string, string>, ISceneSession<SceneSession>
+        private sealed class SceneSession : Session<string, string>
         {
-            public static string SceneName => SceneSessionTests.SceneName;
+            protected override string SceneName => SceneSessionTests.SceneName;
 
             public bool Running { get; private set; }
 

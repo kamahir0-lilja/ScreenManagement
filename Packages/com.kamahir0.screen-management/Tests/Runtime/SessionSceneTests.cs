@@ -1164,7 +1164,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual("scope failed", caught.Message);
                 Assert.IsInstanceOf<ScreenOperationException>(partAfterFailure, "破棄を待っている物の部品は、Session の部品として返らない");
                 Assert.AreEqual(0, opened.Scene.rootCount, "生成した物は、残らない");
-                Assert.AreEqual(1, context.Prefabs().UnloadCountOf(key), "握ったアセットは、手放される");
+                Assert.AreEqual(1, context.Prefabs().UnloadCountOf(key), "アセットへの参照は、手放される");
                 Assert.IsFalse(log.Contains("S:PrefabLoaded"));
 
                 release.TrySetResult("end");

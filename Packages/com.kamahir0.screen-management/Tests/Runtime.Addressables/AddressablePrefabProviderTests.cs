@@ -18,7 +18,7 @@ namespace Lilja.ScreenManagement.Tests
     /// <summary>
     /// Addressables の読み込み口を、本物の Addressables で動かす。
     /// テストの間だけ、プレハブのアセットを作って、Addressables に登録する。
-    /// 握っている数は、同じキーを自分でも読み込んでおいて、そのハンドルの参照の数で見る。
+    /// ハンドルが持たれている数は、同じキーを自分でも読み込んでおいて、そのハンドルの参照の数で見る。
     /// </summary>
     public sealed class AddressablePrefabProviderTests
         : ScreenManagementTestBase,
@@ -82,14 +82,14 @@ public void Setup()
         #endregion
 
         /// <summary>
-        /// 同じキーを自分でも読み込んでおく。このハンドルの参照の数が、「自分の1 + ほかが握っている数」になる。
+        /// 同じキーを自分でも読み込んでおく。このハンドルの参照の数が、「自分の1 + ほかが持っている数」になる。
         /// </summary>
         private static async UniTask<AsyncOperationHandle<GameObject>> Probe()
         {
             await Ready();
 
             // 先に、Addressables の初期化を済ませる。初期化の前に読み込むと、初期化を待つ別の処理に包まれたハンドルが返り、
-            // その参照の数は、アセットを握っている数にならない
+            // その参照の数は、アセットが持たれている数にならない
             var initialize = Addressables.InitializeAsync(false);
             await initialize.ToUniTask();
             Addressables.Release(initialize);
@@ -116,7 +116,7 @@ public void Setup()
         }
 
         /// <summary>
-        /// 握られている数を読む。Addressables は、完了済みの処理にコールバックを足すと、次のフレームまで、参照を一時的に1つ増やす。
+        /// 持たれている数を読む。Addressables は、完了済みの処理にコールバックを足すと、次のフレームまで、参照を一時的に1つ増やす。
         /// 読み込んだ直後に数えると、その分が混ざるので、数フレーム待ってから読む。
         /// </summary>
         private static async UniTask<int> Count(AsyncOperationHandle<GameObject> probe)
@@ -138,11 +138,11 @@ public void Setup()
                     var load = await provider.LoadAsync(Key, CancellationToken.None);
                     Assert.IsTrue(load.Prefab != null);
                     Assert.IsNotNull(load.Prefab.GetComponent<TestView>());
-                    Assert.IsNotNull(load.Release, "解放する握りを返す");
-                    Assert.AreEqual(before + 1, await Count(probe), "読み込み1回につき、ハンドルを1つ握る");
+                    Assert.IsNotNull(load.Release, "解放する物を返す");
+                    Assert.AreEqual(before + 1, await Count(probe), "読み込み1回につき、ハンドルを1つ持つ");
 
                     load.Release.Dispose();
-                    Assert.AreEqual(before, await Count(probe), "握りを破棄すると、ハンドルを解放する");
+                    Assert.AreEqual(before, await Count(probe), "返された物を破棄すると、ハンドルを解放する");
 
                     load.Release.Dispose();
                     Assert.AreEqual(before, await Count(probe), "2回破棄しても、解放は1回だけ");
@@ -192,7 +192,7 @@ public void Setup()
                 var caught = await TestAsync.Settle(task, "読み込み");
                 Assert.IsInstanceOf<OperationCanceledException>(caught);
 
-                // 読み込みそのものが終わるのを待ってから、残っている握りを数える
+                // 読み込みそのものが終わるのを待ってから、残っているハンドルを数える
                 var probe = await Probe();
                 try
                 {
@@ -245,7 +245,7 @@ public void Setup()
                     var session = new ScriptSession(
                         async (s, _, _) =>
                         {
-                            // 同じキーの Screen を2つ出す。基盤が1回にまとめるので、Addressables から見た握りは1つ
+                            // 同じキーの Screen を2つ出す。基盤が1回にまとめるので、Addressables から見たハンドルは1つ
                             var back = s.NewLayer();
                             var front = s.NewLayer();
                             await back.ShowAsync(first, "a");
@@ -261,7 +261,7 @@ public void Setup()
                     );
                     await TestAsync.Result(SessionRoot.RunAsync(session, "args", options), "結果");
 
-                    Assert.AreEqual(before + 1, whileShown, "基盤は、1つのキーにつき、読み込み口の握りを1つだけ持つ");
+                    Assert.AreEqual(before + 1, whileShown, "基盤は、1つのキーにつき、読み込み口のハンドルを1つだけ持つ");
                     Assert.AreEqual(before, afterClose, "最後の1つが閉じたら、解放する");
                 }
                 finally

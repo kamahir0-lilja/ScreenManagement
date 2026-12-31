@@ -14,7 +14,7 @@
     "confirmed": "9c1181b1a0dd"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "if (LayerBase + 1 + _layers.Count > SessionProcedures.MaxLayerSerial)",
     "to": "if (false)",
     "test": "Session_can_add_layers_up_to_the_total_limit",
@@ -28,7 +28,7 @@
     "confirmed": "ca0204d293fa"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
     "from": "if (!IsLoadedNotified)",
     "to": "if (false)",
     "test": "Too_many_canvases_fails_show_without_view_hooks",

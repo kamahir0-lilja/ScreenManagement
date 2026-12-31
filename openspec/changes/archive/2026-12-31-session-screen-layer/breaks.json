@@ -49,14 +49,14 @@
     "confirmed": "c29cedcec224"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
     "from": "for (var upper = count - 1; upper >= 0; upper--)",
     "to": "for (var upper = 0; upper < count; upper++)",
     "test": "Sessions_are_unloaded_from_top_and_restored_from_bottom",
     "confirmed": "b4126735c9c7"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
     "from": "for (var i = 0; i < count; i++)",
     "to": "for (var i = count - 1; i >= 0; i--)",
     "test": "Sessions_are_unloaded_from_top_and_restored_from_bottom",
@@ -70,7 +70,7 @@
     "confirmed": "2e4dc982fe7b"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
     "from": "for (var i = 0; i < session.LayerList.Count; i++)",
     "to": "for (var i = session.LayerList.Count - 1; i >= 0; i--)",
     "test": "Unload_and_restore_follow_layer_order",
@@ -91,14 +91,14 @@
     "confirmed": "c3057dd0827b"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
     "from": "                _lifetime.Cancel();",
     "to": "                _lifetime.Cancel(); _lifetime.Dispose();",
     "test": "View_token_is_canceled_when_view_is_unloaded",
     "confirmed": "62214f7af2f3"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "_lowerRegistration = lowerToken.Register(CancelLifetime);",
     "to": "_lowerRegistration = default;",
     "test": "Canceling_lower_session_closes_upper_sessions_first",
@@ -119,28 +119,28 @@
     "confirmed": "1ac2d0f82872"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "|| _callerToken.IsCancellationRequested",
     "to": "",
     "test": "Cancel_does_not_resume_lower_session_when_upper_was_called_later",
     "confirmed": "bd91ef3e2241"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "|| _callerToken.IsCancellationRequested",
     "to": "",
     "test": "Cancel_with_shared_token_does_not_resume_lower_session",
     "confirmed": "a66cdc694540"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "|| _lowerToken.IsCancellationRequested;",
     "to": ";",
     "test": "Cancel_does_not_resume_middle_session_of_three",
     "confirmed": "431c8f286dd0"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
     "from": "SessionProcedures.Log($\"{GetType().Name} の寿命の通知\", exception);",
     "to": "throw;",
     "test": "Exception_in_lifetime_callback_does_not_leave_session_stacked",
@@ -168,35 +168,35 @@
     "confirmed": "5049ad4342b1"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
     "from": "if (session.IsEnding)\n                {\n                    continue;",
     "to": "if (false)\n                {\n                    continue;",
     "test": "Screen_closed_while_unloaded_gets_view_unload_only_once",
     "confirmed": "9d248ae567fd"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
     "from": "if (session.IsEnding)\n                {\n                    continue;",
     "to": "if (false)\n                {\n                    continue;",
     "test": "Canceled_lower_session_is_not_shown_again_before_closing",
     "confirmed": "83aa9a4bcef4"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
     "from": "if (mode == BelowMode.Deactivate && !session.CoversBelow)",
     "to": "if (false)",
     "test": "Lower_view_stays_until_upper_session_shows_a_screen",
     "confirmed": "b40aa4463260"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
     "from": "for (var i = stack.IndexOf(session); i >= 0; i--)",
     "to": "for (int i = stack.IndexOf(session), first = i; i >= first; i--)",
     "test": "Lower_stays_hidden_between_screens_called_by_session_without_views",
     "confirmed": "13ac6d8db92b"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
     "from": "if (EffectiveBelowMode(context, stack[i]) == BelowMode.KeepActive)",
     "to": "if (false)",
     "test": "Lower_stays_active_under_keep_active_screen_called_by_session_without_views",
@@ -210,7 +210,7 @@
     "confirmed": "62d7ce6f441c"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
     "from": "raycaster.enabled = false;",
     "to": "",
     "test": "Lower_session_gets_no_input_from_the_moment_upper_is_called",
@@ -329,14 +329,14 @@
     "confirmed": "7429d2050364"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
     "from": "GuardSelectionAsync(context).Forget();",
     "to": "",
     "test": "Selection_does_not_stay_on_lower_session_kept_active",
     "confirmed": "851352bd3d54"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.View.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
     "from": "if (raycaster.enabled)",
     "to": "if (true)",
     "test": "Covering_disables_enabled_raycasters_and_restores_only_those",

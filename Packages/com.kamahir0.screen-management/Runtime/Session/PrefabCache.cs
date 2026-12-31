@@ -8,44 +8,10 @@ using UnityEngine;
 namespace Lilja.ScreenManagement
 {
     /// <summary>
-    /// プレハブのアセットを握っている、という印。破棄すると、握りを1つ手放す。
-    /// 何度破棄しても、手放すのは1回だけ。
+    /// 読み込んだプレハブのアセットの、キーごとのキャッシュ。コンテキストに1つ。
+    /// キーごとに、参照（<see cref="PrefabReference"/>）の数を数える。最初の参照で読み込み、最後の参照が手放されたら、解放する。
     /// </summary>
-    internal sealed class PrefabHold : IDisposable
-    {
-        internal PrefabHold(PrefabAssets owner, PrefabAssets.Entry entry)
-        {
-            _owner = owner;
-            _entry = entry;
-        }
-
-        /// <summary> 握っているキー </summary>
-        public string Key => _entry.Key;
-
-        /// <summary> 読み込んだプレハブ。読み込みが終わるまでは null </summary>
-        public GameObject Prefab => _entry.Prefab;
-
-        public void Dispose()
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            _owner.Release(_entry);
-        }
-
-        private readonly PrefabAssets _owner;
-        private readonly PrefabAssets.Entry _entry;
-        private bool _disposed;
-    }
-
-    /// <summary>
-    /// プレハブのアセットの握りを、キーごとに数える。数える場所は、コンテキストにつき、ここ1つ。
-    /// 最初の握りでアセットを読み込み、最後の握りが手放されたら、読み込み口に解放を頼む。
-    /// </summary>
-    internal sealed class PrefabAssets
+    internal sealed class PrefabCache
     {
         internal sealed class Entry
         {
@@ -53,34 +19,32 @@ namespace Lilja.ScreenManagement
             public IPrefabProvider Provider;
             public GameObject Prefab;
 
-            /// <summary> 読み込み口が返した、解放する握り。解放が要らなければ null </summary>
+            /// <summary> 読み込み口が返した、解放する参照。解放が要らなければ null </summary>
             public IDisposable Release;
             public int Count;
             public bool IsLoaded;
             public UniTaskCompletionSource Completion = new();
         }
 
-        public PrefabAssets(Func<IPrefabProvider> provider)
+        public PrefabCache(Func<IPrefabProvider> provider)
         {
             _provider = provider;
         }
 
-        /// <summary> 握られているキーの数（テストと診断用） </summary>
-        public int HeldKeyCount => _entries.Count;
+        /// <summary> 参照されているキーの数（テストと診断用） </summary>
+        public int ReferencedKeyCount => _entries.Count;
 
         /// <summary>
-        /// キーのアセットを握り、読み込みが終わるのを待つ。
-        /// 待つのをやめたとき、読み込めなかったときは、握りを手放してから、例外を投げる。
+        /// キーのアセットへの参照を、1つ取る。そのキーの最初の参照なら、読み込みを始める。読み込みの終わりは、待たない。
         /// </summary>
-        public async UniTask<PrefabHold> AcquireAsync(string key, CancellationToken cancellationToken)
+        public PrefabReference Acquire(string key)
         {
             if (string.IsNullOrEmpty(key))
             {
                 throw new ArgumentException("[Lilja.ScreenManagement] プレハブのキーが空です。", nameof(key));
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            // 同じキーを同時に握ろうとしても、読み込みは1回にまとめる。後から来た側は、最初の読み込みの終わりを待つ
+            // 同じキーの参照を同時に取ろうとしても、読み込みは1回にまとめる。後から来た側は、最初の読み込みの終わりを待つ
             // 経緯: session-scene / テスト: Same_prefab_key_is_loaded_once_while_loading
             var isFirst = !_entries.TryGetValue(key, out var entry);
             if (isFirst)
@@ -89,34 +53,47 @@ namespace Lilja.ScreenManagement
                 _entries.Add(key, entry);
             }
 
-            // 数えてから、読み込みを始める。読み込みがその場で終わる読み込み口だと、数える前に「誰も握っていない」と見えてしまう
+            // 数えてから、読み込みを始める。読み込みがその場で終わる読み込み口だと、数える前に「誰も参照していない」と判断して、すぐ解放してしまう
             entry.Count++;
-            var hold = new PrefabHold(this, entry);
+            var reference = new PrefabReference(this, entry);
             if (isFirst)
             {
                 LoadAsync(entry).Forget();
             }
+
+            return reference;
+        }
+
+        /// <summary>
+        /// キーのアセットへの参照を取り、読み込みが終わるのを待つ。
+        /// 待つのをやめたとき、読み込めなかったときは、参照を手放してから、例外を投げる。
+        /// </summary>
+        public async UniTask<PrefabReference> AcquireAsync(string key, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var reference = Acquire(key);
             try
             {
-                await entry.Completion.Task.AttachExternalCancellation(cancellationToken);
+                await reference.WhenLoadedAsync(cancellationToken);
             }
             catch
             {
-                // 別のスレッドでキャンセルされると、ここへはそのスレッドで来る。握りを数える所と、この後の片付けは、メインスレッドで行う
+                // 別のスレッドでキャンセルされると、ここへはそのスレッドで来る。参照を数える所と、この後の片付けは、メインスレッドで行う
                 // 経緯: session-scene / テスト: Show_canceled_from_another_thread_cleans_up_on_main_thread
                 await UniTask.SwitchToMainThread();
-                hold.Dispose();
+                reference.Dispose();
                 throw;
             }
 
-            return hold;
+            return reference;
         }
 
         internal void Release(Entry entry)
         {
             entry.Count--;
-            // 読み込みの途中なら、解放は読み込みが終わったときに行う。途中で頼むと、読み込み口が、まだ読み込んでいないキーの解放を受け取る
-            // 経緯: session-scene / テスト: Prefab_released_while_loading_is_unloaded_after_load
+            // 読み込みの途中なら、片付けは読み込みが終わったときに行う。途中で片付けると、続いている読み込みをキャッシュが忘れ、
+            // その間に同じキーを参照した側が、もう一度読み込みを始める
+            // 経緯: simplify-types / テスト: Prefab_reacquired_while_loading_joins_the_same_load
             if (entry.Count > 0 || !entry.IsLoaded)
             {
                 return;
@@ -129,13 +106,13 @@ namespace Lilja.ScreenManagement
         {
             try
             {
-                // 握っている側が1人でも残っているかもしれないので、読み込みは途中で止めない
+                // 参照している側が1人でも残っているかもしれないので、読み込みは途中で止めない
                 var load = await entry.Provider.LoadAsync(entry.Key, CancellationToken.None);
                 await UniTask.SwitchToMainThread();
                 var prefab = load.Prefab;
                 if (prefab == null)
                 {
-                    // プレハブの無い結果。握りだけ返されていたら、破棄してから失敗にする
+                    // プレハブの無い結果。解放する物だけ返されていたら、破棄してから失敗にする
                     load.Release?.Dispose();
                     throw new FileNotFoundException(
                         $"[Lilja.ScreenManagement] キー '{entry.Key}' のプレハブを読み込めませんでした。"
@@ -179,7 +156,7 @@ namespace Lilja.ScreenManagement
             Forget(entry);
             entry.IsLoaded = false;
             entry.Prefab = null;
-            // 読み込み口が返した握りを、1回だけ破棄する。解放が要らない読み込み口は、握りを返さない
+            // 読み込み口が返した、解放する物を、1回だけ破棄する。解放が要らない読み込み口は、それを返さない
             // 経緯: prefab-provider-lease / テスト: Prefab_asset_is_loaded_and_released_once_per_screen, Provider_without_release_works
             var release = entry.Release;
             entry.Release = null;

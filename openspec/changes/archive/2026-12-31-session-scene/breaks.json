@@ -84,21 +84,21 @@
     "confirmed": "d915a64e9fc6"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
     "from": "if (!IsLoadedNotified)",
     "to": "if (false)",
     "test": "Too_many_canvases_fails_show_without_view_hooks",
     "confirmed": "78a388f2e4c0"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
     "from": "                _lifetime.Cancel();",
     "to": "                _lifetime.Cancel(); _lifetime.Dispose();",
     "test": "View_token_is_canceled_when_view_is_unloaded",
     "confirmed": "a3fb323d0238"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "_lowerRegistration = lowerToken.Register(CancelLifetime);",
     "to": "_lowerRegistration = default;",
     "test": "Canceling_lower_session_closes_upper_sessions_first",
@@ -119,28 +119,28 @@
     "confirmed": "5dbdbd7dcb6b"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "|| _callerToken.IsCancellationRequested",
     "to": "",
     "test": "Cancel_does_not_resume_lower_session_when_upper_was_called_later",
     "confirmed": "b03227382f38"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "|| _callerToken.IsCancellationRequested",
     "to": "",
     "test": "Cancel_with_shared_token_does_not_resume_lower_session",
     "confirmed": "915bcf475a89"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "|| _lowerToken.IsCancellationRequested;",
     "to": ";",
     "test": "Cancel_does_not_resume_middle_session_of_three",
     "confirmed": "c276f4f93838"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
     "from": "SessionProcedures.Log($\"{GetType().Name} の寿命の通知\", exception);",
     "to": "throw;",
     "test": "Exception_in_lifetime_callback_does_not_leave_session_stacked",
@@ -218,7 +218,7 @@
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
-    "from": "                    screen.ReleaseHold();\n                    screen.PrefabState = ScreenPrefabState.NotLoaded;",
+    "from": "                    screen.ReleasePrefabReference();\n                    screen.PrefabState = ScreenPrefabState.NotLoaded;",
     "to": "                    screen.PrefabState = ScreenPrefabState.NotLoaded;",
     "test": "Initialize_failure_releases_preloaded_assets",
     "confirmed": "b0c8fde1f982"
@@ -329,18 +329,11 @@
     "confirmed": "053c07ecf7d2"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/PrefabAssets.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/PrefabCache.cs",
     "from": "var isFirst = !_entries.TryGetValue(key, out var entry);",
     "to": "_entries.Remove(key); var isFirst = !_entries.TryGetValue(key, out var entry);",
     "test": "Same_prefab_key_is_loaded_once_while_loading",
     "confirmed": "877a8ecab4ef"
-  },
-  {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/PrefabAssets.cs",
-    "from": "if (entry.Count > 0 || !entry.IsLoaded)",
-    "to": "if (entry.Count > 0)",
-    "test": "Prefab_released_while_loading_is_unloaded_after_load",
-    "confirmed": "9d435d8c6a4d"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",

@@ -1,6 +1,6 @@
 [
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "            if (slot.Owner != this)\n",
     "to": "            if (false)\n",
     "test": "Covered_session_cannot_close_layer_of_upper_session",

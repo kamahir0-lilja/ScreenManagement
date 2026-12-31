@@ -55,34 +55,44 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
         Lose,
     }
 
-    public sealed class MenuTopScreen : Screen<ValueTuple, MenuTopResult>, IPrefabScreen<MenuTopScreen>
+    public sealed class MenuTopScreen : Screen<ValueTuple, MenuTopResult>
     {
-        public static string PrefabKey => "Screens/MenuTop";
+        public const string Key = "Screens/MenuTop";
+
+        protected override string PrefabKey => Key;
     }
 
-    public sealed class MenuHeaderScreen : Screen<ValueTuple>, IPrefabScreen<MenuHeaderScreen>
+    public sealed class MenuHeaderScreen : Screen<ValueTuple>
     {
-        public static string PrefabKey => "Screens/MenuHeader";
+        public const string Key = "Screens/MenuHeader";
+
+        protected override string PrefabKey => Key;
     }
 
-    public sealed class MenuCharacterScreen : Screen<ValueTuple>, IPrefabScreen<MenuCharacterScreen>
+    public sealed class MenuCharacterScreen : Screen<ValueTuple>
     {
-        public static string PrefabKey => "Screens/MenuCharacter";
+        public const string Key = "Screens/MenuCharacter";
+
+        protected override string PrefabKey => Key;
     }
 
-    public sealed class BattleHudScreen : Screen<ValueTuple>, IPrefabScreen<BattleHudScreen>
+    public sealed class BattleHudScreen : Screen<ValueTuple>
     {
-        public static string PrefabKey => "Screens/BattleHud";
+        public const string Key = "Screens/BattleHud";
+
+        protected override string PrefabKey => Key;
     }
 
     #endregion
 
     #region 2. Screen を書いて、呼ぶ
 
-    public sealed class NameInputScreen : Screen<string, string>, IPrefabScreen<NameInputScreen>
+    public sealed class NameInputScreen : Screen<string, string>
     {
-        // プレハブのキー。型に宣言するので、インスタンスを作らずに先読みできる
-        public static string PrefabKey => "Screens/NameInput";
+        // プレハブのキー。定数にしておくと、先読みするときに、同じ文字列を指せる
+        public const string Key = "Screens/NameInput";
+
+        protected override string PrefabKey => Key;
 
         protected override UniTask InitializeAsync(string defaultName, CancellationToken cancellationToken)
         {
@@ -118,19 +128,18 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     #region 3. Session を書く／5. 先に読んでおく
 
-    public sealed class MenuSession
-        : Session<MenuArgs, MenuResult>,
-            ISceneSession<MenuSession>,
-            IPreloadableSession<MenuSession>
+    public sealed class MenuSession : Session<MenuArgs, MenuResult>
     {
         // シーンのアセットの名前。共通の背景は、このシーンに置いておけばよい
-        public static string SceneName => "Menu";
+        protected override string SceneName => "Menu";
 
-        // 呼ばれる側が、自分が使うプレハブを宣言する。呼ぶ側は、中身を知らなくてよい
-        public static void DeclarePreload(PreloadList list)
+        // 呼ばれる側が、自分が使うプレハブのキーを並べておく。呼ぶ側は、中身を知らなくてよい
+        public static readonly string[] PreloadKeys =
         {
-            list.Screen<MenuTopScreen>().Screen<MenuHeaderScreen>().Screen<MenuCharacterScreen>();
-        }
+            MenuTopScreen.Key,
+            MenuHeaderScreen.Key,
+            MenuCharacterScreen.Key,
+        };
 
         protected override async UniTask<MenuResult> RunAsync(MenuArgs args, CancellationToken cancellationToken)
         {
@@ -164,9 +173,9 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
         }
     }
 
-    public sealed class BattleSession : Session<BattleArgs, BattleResult>, ISceneSession<BattleSession>
+    public sealed class BattleSession : Session<BattleArgs, BattleResult>
     {
-        public static string SceneName => "Battle";
+        protected override string SceneName => "Battle";
 
         // 下のシーンを降ろして、メモリを空ける。閉じると、下は作り直される
         protected override BelowMode BelowMode => BelowMode.Unload;
@@ -188,10 +197,10 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
         protected override async UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
         {
             // メニューを開く前に、メニューが使うプレハブを読んでおく
-            PreloadSession<MenuSession>();
+            Preload(MenuSession.PreloadKeys);
 
             // Screen を1つだけ読んでおく
-            var preload = Preload<MenuCharacterScreen>();
+            var preload = Preload(MenuCharacterScreen.Key);
 
             var name = await new NameInputScreen().CallAsync(this, "ななし", cancellationToken);
             var menu = await new MenuSession().CallAsync(this, default, cancellationToken);

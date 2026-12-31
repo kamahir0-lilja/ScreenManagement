@@ -21,7 +21,7 @@ namespace Lilja.ScreenManagement
 
         private const string PlaceholderSceneName = "ScreenManagementPlaceholder";
 
-        // 1回の処理の中だけで使う、使い回しの入れ物。使った後は必ず空にする（Play をまたいで物を握らないため）
+        // 1回の処理の中だけで使う、使い回しの入れ物。使った後は必ず空にする（Play をまたいで物を持ち続けないため）
         private static readonly List<BaseRaycaster> _raycasterBuffer = new(8);
         private static readonly List<Canvas> _canvasBuffer = new(16);
         private static readonly List<GameObject> _rootBuffer = new(8);
@@ -189,7 +189,7 @@ namespace Lilja.ScreenManagement
         #region Screen のプレハブ
 
         /// <summary>
-        /// Screen のプレハブのアセットを握る。生成はしない。出す操作の最初に、まとめて呼ぶ。
+        /// Screen のプレハブのアセットへの参照を取る。生成はしない。出す操作の最初に、まとめて呼ぶ。
         /// </summary>
         private static async UniTask AcquirePrefabAsync(
             SessionContext context,
@@ -198,12 +198,12 @@ namespace Lilja.ScreenManagement
         )
         {
             var key = screen.GetPrefabKey();
-            if (key == null || screen.Hold != null || screen.PrefabState == ScreenPrefabState.Loaded)
+            if (key == null || screen.PrefabReference != null || screen.PrefabState == ScreenPrefabState.Loaded)
             {
                 return;
             }
 
-            screen.Hold = await context.Assets.AcquireAsync(key, cancellationToken);
+            screen.PrefabReference = await context.PrefabCache.AcquireAsync(key, cancellationToken);
         }
 
         /// <summary>
@@ -234,7 +234,7 @@ namespace Lilja.ScreenManagement
                 // 所属する Session のシーンに、直接生成する。生成してから移すと、Awake の時点では別のシーンにいることになる
                 // 経緯: session-scene / テスト: Prefab_is_instantiated_into_session_scene
                 instance = UnityEngine.Object.Instantiate(
-                    screen.Hold.Prefab,
+                    screen.PrefabReference.Prefab,
                     new InstantiateParameters { scene = session.Scene }
                 );
                 // 生成を囲む処理の片付けは、生成した物を Screen から見える状態にしてから行う
@@ -264,7 +264,7 @@ namespace Lilja.ScreenManagement
                     }
                 }
 
-                screen.ReleaseHold();
+                screen.ReleasePrefabReference();
                 throw;
             }
 
@@ -286,7 +286,7 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary>
-        /// Screen のプレハブから生成した物を破棄し、アセットの握りを手放す。
+        /// Screen のプレハブから生成した物を破棄し、アセットへの参照を手放す。
         /// </summary>
         /// <param name="screen">対象の Screen</param>
         /// <param name="temporarily">上の Session の都合で降ろすなら true。閉じるなら false</param>
@@ -300,10 +300,10 @@ namespace Lilja.ScreenManagement
             {
                 if (!temporarily)
                 {
-                    // 生成した物は無いが、出す操作の途中で先に読んだアセットを握っていることがある。最後の片付けでは、それも手放す。
+                    // 生成した物は無いが、出す操作の途中で先に読んだアセットへの参照を持っていることがある。最後の片付けでは、それも手放す。
                     // 飛ばすと、先に読んだ後（初期化など）で失敗した Screen のアセットが、解放されないまま残る
                     // 経緯: session-screen-layer / テスト: Initialize_failure_releases_preloaded_assets
-                    screen.ReleaseHold();
+                    screen.ReleasePrefabReference();
                     screen.PrefabState = ScreenPrefabState.NotLoaded;
                 }
 
@@ -340,7 +340,7 @@ namespace Lilja.ScreenManagement
                 }
             }
 
-            screen.ReleaseHold();
+            screen.ReleasePrefabReference();
             screen.PrefabState = unloaded;
         }
 
