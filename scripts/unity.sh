@@ -1,10 +1,10 @@
 #!/bin/bash
-# テスト用のプロジェクト（TestProject）を、バッチモードの Unity で動かす。引数はそのまま Unity に渡す。
+# このリポジトリの Unity プロジェクトを、バッチモードの Unity で動かす。引数はそのまま Unity に渡す。
 # エディタの場所は UNITY_EDITOR、開くプロジェクトは UNITY_PROJECT、ログの場所は UNITY_LOG で変えられる。
-# エディタの既定は、Unity Hub が入れた、TestProject の ProjectVersion.txt と同じ版。
+# エディタの既定は、Unity Hub が入れた、ProjectSettings/ProjectVersion.txt と同じ版。
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-project="${UNITY_PROJECT:-$root/TestProject}"
+project="${UNITY_PROJECT:-$root}"
 version="$(sed -n 's/^m_EditorVersion: //p' "$project/ProjectSettings/ProjectVersion.txt")"
 editor="${UNITY_EDITOR:-/Applications/Unity/Hub/Editor/$version/Unity.app/Contents/MacOS/Unity}"
 if [ ! -x "$editor" ]; then

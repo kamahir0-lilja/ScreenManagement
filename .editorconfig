@@ -12,7 +12,7 @@ indent_size = 4
 max_line_length = 120
 
 # 解析の重大度は、このパッケージのコードにだけ効かせる。
-# [*.cs] に書くと、TestProject/Library/PackageCache にある、ほかのパッケージのコードにも効いてしまう。
+# [*.cs] に書くと、Library/PackageCache にある、ほかのパッケージのコードにも効いてしまう。
 [Packages/com.kamahir0.screen-management/**.cs]
 
 # scripts/analyze.sh は、ここで none にした物を除き、警告を1件でも残すと落ちる（警告をすべてエラーとして扱う）。

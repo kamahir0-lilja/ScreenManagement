@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "Packages", "com.kamahir0.screen-management");
+const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "Packages", "com.kamahir0.screen-management");
 const readJson = (path) => JSON.parse(readFileSync(join(packageRoot, path), "utf8"));
 
 test("package_follows_unity_conventions", () => {
@@ -48,7 +48,7 @@ test("package_targets_unity_7", () => {
 
   // テストを動かす Unity の版。宣言した版と同じ系列で動かす。
   // 先の系列（7000.1 など）で動かすと、宣言した版に無い機能を使っていても気づけない
-  const versionFile = join(packageRoot, "..", "..", "TestProject", "ProjectSettings", "ProjectVersion.txt");
+  const versionFile = join(packageRoot, "..", "..", "ProjectSettings", "ProjectVersion.txt");
   const version = /^m_EditorVersion: (\d+\.\d+)\./m.exec(readFileSync(versionFile, "utf8"));
   assert.ok(version, "テスト用のプロジェクトに、Unity の版が書かれている");
   assert.equal(version[1], declared, "テストは、宣言した版と同じ系列の Unity で動かす");

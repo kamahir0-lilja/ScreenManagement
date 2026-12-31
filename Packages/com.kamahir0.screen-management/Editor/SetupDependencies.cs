@@ -4,7 +4,7 @@ using UnityEditor.PackageManager;
 using UnityEditor.PackageManager.Requests;
 using UnityEngine;
 
-namespace Lilja.ScreenManagement.Setup.Editor
+namespace Lilja.ScreenManagement.Editor
 {
     [InitializeOnLoad]
     internal static class SetupDependencies

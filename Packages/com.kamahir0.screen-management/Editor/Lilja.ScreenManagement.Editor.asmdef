@@ -1,6 +1,6 @@
 {
-  "name": "Lilja.ScreenManagement.Setup.Editor",
-  "rootNamespace": "Lilja.ScreenManagement.Setup.Editor",
+  "name": "Lilja.ScreenManagement.Editor",
+  "rootNamespace": "Lilja.ScreenManagement.Editor",
   "references": [],
   "includePlatforms": [
     "Editor"

@@ -2,24 +2,28 @@
 # パッケージのコードに、IDE が出す種類の指摘（static にできる、using を足せば短く書ける、など）が残っていないかを調べる。
 # 1件でもあれば、指摘を表示して 0 以外で終わる。何をエラーにするかは、直下の .editorconfig に書く。
 #   scripts/analyze.sh
-# Unity 7 が asmdef から作るソリューション（TestProject.slnx）を、Unity の外から、解析用の構成（Analysis）で調べる。
-# 出力は TestProject/Library/MSBuild の Analysis のフォルダに分かれるので、Unity のビルド結果には触らない。
+# Unity 7 が asmdef から作るソリューション（直下の .slnx）を、Unity の外から、解析用の構成（Analysis）で調べる。
+# 出力は Library/MSBuild の Analysis のフォルダに分かれるので、Unity のビルド結果には触らない。
 # Unity と同時には動かさない（同じ Library を使う）。
 set -uo pipefail
 # -P は、シンボリックリンクを解いた場所にする。リンクのままだと、.editorconfig の節がコードに当たらない。
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
-project="${UNITY_PROJECT:-$root/TestProject}"
+project="${UNITY_PROJECT:-$root}"
 package="$root/Packages/com.kamahir0.screen-management"
 log="$project/Logs/analyze.log"
 
 # ソリューションとプロジェクトのファイルは Unity が作る。元になる物（asmdef、依存するパッケージ、プロジェクトの設定）が
-# 前に作らせたときより新しければ、作らせる。Unity は、中身が同じファイルを書き直さないので、作らせた時刻は別に残す。
+# 前に作らせたときより新しいか、asmdef の顔ぶれが違うか、ソリューションが無ければ、作らせる。
+# Unity は、中身が同じファイルを書き直さないので、作らせた時刻と、そのときの asmdef の一覧を、別に残す。
+solution="$project/$(basename "$project").slnx"
 stamp="$project/Library/analyze-projects.stamp"
-if [ ! -f "$stamp" ] || [ -n "$(find "$package" "$project/Packages" "$project/ProjectSettings" \
-  \( -name '*.asmdef' -o -name '*.json' -o -name ProjectSettings.asset -o -name ProjectVersion.txt \) -newer "$stamp")" ]; then
+assemblies="$(find "$package" -name '*.asmdef' | sort)"
+if [ ! -f "$solution" ] || [ "$assemblies" != "$(cat "$stamp" 2>/dev/null)" ] ||
+  [ -n "$(find "$package" "$project/Packages/manifest.json" "$project/ProjectSettings" \
+    \( -name '*.asmdef' -o -name '*.json' -o -name ProjectSettings.asset -o -name ProjectVersion.txt \) -newer "$stamp")" ]; then
   echo "Unity を1回動かして、ソリューションのファイルを作る" >&2
   "$root/scripts/unity.sh" -quit || exit 1
-  touch "$stamp"
+  echo "$assemblies" > "$stamp"
 fi
 
 mkdir -p "$(dirname "$log")"
@@ -28,10 +32,10 @@ status=0
 # ビルドの設定。dotnet format にはプロパティを渡す引数が無いので、どちらにも環境変数で渡す。
 export Configuration=Analysis
 export CustomBeforeMicrosoftCommonProps="$root/scripts/analysis.props"
-# パッケージは TestProject の外にあるので、Unity のプロジェクトの場所を教える。SolutionPath は、Unity の SDK の版を書いた
+# 解析のビルドに、Unity のプロジェクトの場所を教える。SolutionPath は、Unity の SDK の版を書いた
 # global.json を探し始める場所にもなる。渡さないと、dotnet format が、まっさらな PC で SDK を見つけられない。
 export SolutionDir="$project/"
-export SolutionPath="$project/$(basename "$project").slnx"
+export SolutionPath="$solution"
 
 # ビルドで出る指摘。コンパイラの警告、.NET の解析（CAxxxx）、書き方の解析（IDExxxx）、Unity の解析。
 "$root/scripts/dotnet.sh" build "$SolutionPath" --no-restore -v:m >> "$log" 2>&1 || status=1

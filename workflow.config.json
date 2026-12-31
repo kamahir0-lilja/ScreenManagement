@@ -35,15 +35,15 @@
       "failed": "^FAIL {test}$"
     },
     {
-      "tests": "^tests/.*\\.test\\.mjs$",
-      "run": "node --test --test-reporter=tap --test-name-pattern={test} tests/package.test.mjs",
+      "tests": "^tools/package/.*\\.test\\.mjs$",
+      "run": "node --test --test-reporter=tap --test-name-pattern={test} tools/package/package.test.mjs",
       "failed": "^not ok \\d+ - {test}$"
     }
   ],
   "verify": [
     [
       "npm run --silent test:workflow",
-      "node --test tests/package.test.mjs",
+      "node --test tools/package/package.test.mjs",
       "./scripts/dotnet.sh csharpier check Packages/com.kamahir0.screen-management"
     ],
     "./scripts/analyze.sh",
@@ -51,6 +51,6 @@
   ],
   "spikePaths": [
     "spike/",
-    "TestProject/Assets/Spike/"
+    "Assets/Spike/"
   ]
 }

@@ -430,7 +430,7 @@ protected override IDisposable OnPrefabLoading() => LifetimeScope.EnqueueParent(
 
 ### テスト
 
-テストは `Packages/com.kamahir0.screen-management/Tests` にあります。パッケージを参照するだけの小さなプロジェクト（`TestProject`）で動かします。
+テストは `Packages/com.kamahir0.screen-management/Tests` にあります。このリポジトリの直下が、そのまま Unity プロジェクトになっていて、そこで動かします。
 
 ```bash
 ./scripts/test-unity.sh
@@ -440,7 +440,7 @@ protected override IDisposable OnPrefabLoading() => LifetimeScope.EnqueueParent(
 ./scripts/test-unity.sh PlayMode <テスト名>
 ```
 
-Unity のエディタは、`TestProject/ProjectSettings/ProjectVersion.txt` と同じ版を使います。別の場所のエディタを使うときは、環境変数 `UNITY_EDITOR` で指定します。
+Unity のエディタは、`ProjectSettings/ProjectVersion.txt` と同じ版を使います。別の場所のエディタを使うときは、環境変数 `UNITY_EDITOR` で指定します。
 
 ほかのプロジェクトでテストを動かすときは、`Packages/manifest.json` の `testables` に `com.kamahir0.screen-management` を足します。
 
@@ -467,7 +467,7 @@ CSharpier は、リポジトリ単位の dotnet tool です。最初に1回、�
 ./scripts/analyze.sh
 ```
 
-`scripts/analyze.sh` は、Unity 7 がアセンブリ定義から作るソリューション（`TestProject.slnx`）を、Unity の外から調べます。using を足せば短く書ける名前（`System.Threading.Interlocked` など）も、「名前を簡素化できます」（IDE0001、IDE0002）として出ます。ソリューションのファイルが無いか古いときは、先に Unity を1回動かして作ります。Unity と同時には動かせません。調べるのは、テスト用のプロジェクトでコンパイルされるコードだけです（`#if` で外れている部分は調べません）。
+`scripts/analyze.sh` は、Unity 7 がアセンブリ定義から作るソリューション（直下の `.slnx`）を、Unity の外から調べます。using を足せば短く書ける名前（`System.Threading.Interlocked` など）も、「名前を簡素化できます」（IDE0001、IDE0002）として出ます。ソリューションのファイルが無いか古いときは、先に Unity を1回動かして作ります。Unity と同時には動かせません。調べるのは、このプロジェクトでコンパイルされるコードだけです（`#if` で外れている部分は調べません）。
 
 何を指摘にするかは、直下の `.editorconfig` に書いてあります。Rider や Visual Studio も同じファイルを読みます。ただし、using を足せば短く書ける名前は、using がまだ無い間は、エディタの上には出ません。指摘を外すときは、理由を添えて、`.editorconfig` か、その場所の `#pragma warning disable` に書きます。
 

@@ -4,7 +4,7 @@
 #   scripts/test-unity.sh PlayMode <テスト名>   1件だけ
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-project="${UNITY_PROJECT:-$root/TestProject}"
+project="${UNITY_PROJECT:-$root}"
 platforms="${1:-PlayMode}"
 filter="${2:-}"
 status=0

@@ -7,7 +7,7 @@
 # エディタの場所は UNITY_EDITOR で変えられる。既定は scripts/unity.sh と同じ。
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-project="${UNITY_PROJECT:-$root/TestProject}"
+project="${UNITY_PROJECT:-$root}"
 version="$(sed -n 's/^m_EditorVersion: //p' "$project/ProjectSettings/ProjectVersion.txt")"
 editor="${UNITY_EDITOR:-/Applications/Unity/Hub/Editor/$version/Unity.app/Contents/MacOS/Unity}"
 # macOS では、エディタの実行ファイルの2つ上（Contents）の Resources にある。

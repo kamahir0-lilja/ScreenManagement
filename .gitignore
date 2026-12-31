@@ -30,9 +30,6 @@
 /NuGet.config
 /global.json
 /*.slnx
-/TestProject/NuGet.config
-/TestProject/global.json
-/TestProject/*.slnx
 
 # OS generated
 .DS_Store
@@ -50,17 +47,12 @@ node_modules/
 dist/
 .claude/settings.local.json
 
-# テスト用の Unity プロジェクト
-/TestProject/[Ll]ibrary/
-/TestProject/[Tt]emp/
-/TestProject/[Ll]ogs/
-/TestProject/[Uu]ser[Ss]ettings/
-/TestProject/[Oo]bj/
-/TestProject/*.csproj
-/TestProject/*.sln
+# 開発者が手元だけで試す物。Assets/Sandbox/ のほかの物は、要るときに作ってコミットする
+/Assets/Sandbox/Local/
+/Assets/Sandbox/Local.meta
+
 # PlayMode テストの途中で Unity を止めると残る、テスト用の一時シーン
-/TestProject/Assets/InitTestScene*
+/Assets/InitTestScene*
 
 # Unity 7 が作る、中身の読めないパッケージ管理の設定（何が入っているか確かめられないので載せない）
 /ProjectSettings/PackageManager.policy
-/TestProject/ProjectSettings/PackageManager.policy
