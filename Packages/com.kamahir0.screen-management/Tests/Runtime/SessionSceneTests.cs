@@ -593,7 +593,7 @@ namespace Lilja.ScreenManagement.Tests
                     scene =>
                     {
                         var root = TestSceneLoader.AddRoot(scene, "Root", typeof(RectTransform));
-                        for (var i = 0; i < 41; i++)
+                        for (var i = 0; i < 101; i++)
                         {
                             var child = new GameObject($"Canvas{i}", typeof(RectTransform), typeof(Canvas));
                             child.transform.SetParent(root.transform, false);

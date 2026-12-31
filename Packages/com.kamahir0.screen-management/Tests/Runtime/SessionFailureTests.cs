@@ -338,7 +338,7 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 // 1つのビューに置ける数を超える Canvas を持つビュー
-                var crowded = new ProbeScreen("Crowded", log, TestPrefabs.Canvases(41));
+                var crowded = new ProbeScreen("Crowded", log, TestPrefabs.Canvases(101));
                 Exception caught = null;
 
                 var task = Run(

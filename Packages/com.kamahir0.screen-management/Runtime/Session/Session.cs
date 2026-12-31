@@ -37,11 +37,6 @@ namespace Lilja.ScreenManagement
     /// </summary>
     public abstract class SessionBase : ISession, ISessionCallerInternal
     {
-        /// <summary>
-        /// 1つの Session に足せる Layer の数。描画の順の数値の幅で決まる。
-        /// </summary>
-        public const int MaxLayerCount = 19;
-
         // 外のアセンブリから、この型を直接継承させない
         private protected SessionBase() { }
 
@@ -241,10 +236,12 @@ namespace Lilja.ScreenManagement
         protected SessionLayer AddLayer()
         {
             SessionProcedures.RequireOperable(this, "Layer を足す");
-            if (_layers.Count >= MaxLayerCount)
+            // Canvas の順の数値に収まるのは、通し番号の上限まで
+            // 経緯: layer-serial-order / テスト: Session_can_add_layers_up_to_the_total_limit
+            if (LayerBase + 1 + _layers.Count > SessionProcedures.MaxLayerSerial)
             {
                 throw new ScreenOperationException(
-                    $"1つの Session に足せる Layer は {MaxLayerCount} までです。"
+                    $"Layer の通し番号を使い切りました。積まれている Session のシーンと Layer は、合わせて {SessionProcedures.MaxLayerSerial + 1} までです。"
                 );
             }
 
@@ -484,6 +481,12 @@ namespace Lilja.ScreenManagement
             || _lowerToken.IsCancellationRequested;
 
         internal List<ScreenLayer> LayerList => _layers;
+
+        /// <summary>
+        /// Layer の通し番号の、この Session の最初の番号。Session のシーンが使う。足した Layer は、その続きを使う。
+        /// 呼ばれたときに決まり、閉じるまで変わらない
+        /// </summary>
+        internal int LayerBase { get; set; }
 
         /// <summary> この Session が出したことがあり、まだ破棄していない Screen </summary>
         internal HashSet<ScreenBase> OwnedScreens { get; } = new();

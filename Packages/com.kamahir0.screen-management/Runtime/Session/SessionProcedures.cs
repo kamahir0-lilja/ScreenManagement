@@ -67,6 +67,10 @@ namespace Lilja.ScreenManagement
                     }
                     await CoverAsync(context, session.GetTransition() ?? context.Transition);
                     context.Stack.Add(session);
+                    // Layer の通し番号の、この Session の最初の番号。下の Session が使っている番号の続きから始める。
+                    // 覆われている Session は Layer を足せないので、上の Session が開いている間、下の番号は増えない
+                    // 経緯: layer-serial-order / テスト: Canvas_order_follows_layer_serial_across_sessions
+                    session.LayerBase = lower == null ? 0 : lower.LayerBase + 1 + lower.LayerList.Count;
                     await ReconcileAsync(context);
                     // Session のシーンを用意する。Screen のプレハブから生成した物の置き場になる
                     await OpenFirstSceneAsync(context, session);

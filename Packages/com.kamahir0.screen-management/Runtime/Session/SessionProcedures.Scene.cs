@@ -13,14 +13,11 @@ namespace Lilja.ScreenManagement
     /// </summary>
     internal static partial class SessionProcedures
     {
-        // 描画の順の数値の割り振り。Canvas の順は 32767 までなので、深さ・Layer・Canvas の数に上限がある。
-        // 1つの Session が使う幅は 1000。その中の割り振りは次のとおり。
-        //   0 〜 39     Session のシーンに元からある Canvas（40個）
-        //   40 〜 799   Layer（19枚）× 1つの Screen のプレハブの Canvas（40個）
-        //   800 〜 999  空けてある。全部の Layer より手前で、上の Session より奥
-        private const int OrdersPerSession = 1000;
-        private const int OrdersPerLayer = 40;
-        private const int MaxSessionDepth = 32;
+        // 描画の順の数値の割り振り。
+        // Session のシーンと、足した Layer に、積まれている Session を通して、下から順に通し番号を付ける。
+        // Canvas の順は「通し番号 × 100 + その中での順」。Canvas の順は 32767 までなので、通し番号は 326 まで。
+        internal const int OrdersPerLayer = 100;
+        internal const int MaxLayerSerial = 326;
 
         private const string PlaceholderSceneName = "ScreenManagementPlaceholder";
 
@@ -84,11 +81,12 @@ namespace Lilja.ScreenManagement
             CancellationToken cancellationToken
         )
         {
-            var depth = context.Stack.IndexOf(session);
-            if (depth >= MaxSessionDepth)
+            // Session のシーンにも、通し番号が1つ要る。使い切っていたら、呼べない
+            // 経緯: layer-serial-order / テスト: Session_cannot_be_called_when_no_layer_serial_is_left
+            if (session.LayerBase > MaxLayerSerial)
             {
                 throw new ScreenOperationException(
-                    $"Session を {MaxSessionDepth} 段より深く重ねることはできません。"
+                    $"Layer の通し番号を使い切りました。積まれている Session のシーンと Layer は、合わせて {MaxLayerSerial + 1} までです。"
                 );
             }
 
@@ -126,8 +124,7 @@ namespace Lilja.ScreenManagement
                     ApplyCanvasOrder(
                         $"{session.GetType().Name} のシーン",
                         session.Scene.GetRootGameObjects(),
-                        depth,
-                        0
+                        session.LayerBase
                     );
                 }
 
@@ -286,8 +283,7 @@ namespace Lilja.ScreenManagement
                 ApplyCanvasOrder(
                     $"{screen.GetType().Name} のプレハブ",
                     new[] { screen.PrefabRoot },
-                    context.Stack.IndexOf(session),
-                    screen.Slot.Index + 1
+                    session.LayerBase + 1 + screen.Slot.Index
                 );
                 await screen.InvokeOnPrefabLoadedAsync(cancellationToken);
             }
@@ -362,9 +358,8 @@ namespace Lilja.ScreenManagement
         /// </summary>
         /// <param name="owner">例外の文面に出す、持ち主の名前</param>
         /// <param name="roots">Canvas を探すルート</param>
-        /// <param name="depth">Session の深さ</param>
-        /// <param name="range">Session の中の範囲の番号。0 が Session のシーン、1 以上が Layer</param>
-        private static void ApplyCanvasOrder(string owner, GameObject[] roots, int depth, int range)
+        /// <param name="serial">Layer の通し番号。Session のシーンは、その Session の最初の番号を使う</param>
+        private static void ApplyCanvasOrder(string owner, GameObject[] roots, int serial)
         {
             if (roots == null || roots.Length == 0)
             {
@@ -389,13 +384,14 @@ namespace Lilja.ScreenManagement
                 if (_canvasBuffer.Count > OrdersPerLayer)
                 {
                     throw new ScreenOperationException(
-                        $"{owner}に Canvas が {_canvasBuffer.Count} 個あります。1つの範囲に置ける Canvas は {OrdersPerLayer} 個までです。"
+                        $"{owner}に Canvas が {_canvasBuffer.Count} 個あります。1つのシーン、1つのプレハブに置ける Canvas は {OrdersPerLayer} 個までです。"
                     );
                 }
 
                 // 元の順を保ったまま、割り振られた範囲に並べ直す
                 _canvasBuffer.Sort((a, b) => a.sortingOrder.CompareTo(b.sortingOrder));
-                var baseOrder = depth * OrdersPerSession + range * OrdersPerLayer;
+                // 経緯: layer-serial-order / テスト: Canvas_order_follows_layer_serial_across_sessions
+                var baseOrder = serial * OrdersPerLayer;
                 for (var i = 0; i < _canvasBuffer.Count; i++)
                 {
                     var canvas = _canvasBuffer[i];

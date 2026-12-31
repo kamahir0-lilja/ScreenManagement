@@ -382,5 +382,35 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.IsTrue(disposedAtFailure, "失敗した時点で、破棄まで済んでいる");
                 Assert.IsTrue(b.IsDisposedProbe);
             });
+
+        [UnityTest]
+        public IEnumerator Provider_without_release_works() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                // 解放する握りを返さない読み込み口（Resources の読み込み口と同じ形）
+                context.Prefabs().ReturnsRelease = false;
+                var key = TestPrefabs.Custom("NoRelease");
+                var first = new ProbeScreen("First", log, key);
+                var second = new ProbeScreen("Second", log, key);
+
+                await Run(
+                    context,
+                    async session =>
+                    {
+                        var layer = session.NewLayer();
+                        await layer.ShowAsync(first, "a");
+                        await layer.CloseAsync();
+                        // 手放した後でも、もう一度読み込める
+                        await layer.ShowAsync(second, "b");
+                        Assert.IsTrue(second.Root != null);
+                    }
+                );
+
+                Assert.AreEqual(2, context.Prefabs().LoadCountOf(key), "最後の1つが手放したら、次は読み込み直す");
+                Assert.AreEqual(0, context.Prefabs().UnloadCount);
+                Assert.IsTrue(second.IsDisposedProbe);
+            });
     }
 }

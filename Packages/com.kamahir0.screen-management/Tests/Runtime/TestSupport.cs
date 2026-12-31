@@ -283,7 +283,7 @@ namespace Lilja.ScreenManagement.Tests
 
         #region IPrefabProvider
 
-        public async UniTask<GameObject> LoadAsync(string key, CancellationToken cancellationToken)
+public async UniTask<PrefabLoad> LoadAsync(string key, CancellationToken cancellationToken)
         {
             LoadCount++;
             _loadCounts[key] = LoadCountOf(key) + 1;
@@ -295,16 +295,36 @@ namespace Lilja.ScreenManagement.Tests
             {
                 throw exception;
             }
-            return TestPrefabs.Get(key);
-        }
-
-        public void Unload(string key)
-        {
-            UnloadCount++;
-            _unloadCounts[key] = UnloadCountOf(key) + 1;
+            return ReturnsRelease
+                ? new PrefabLoad(TestPrefabs.Get(key), new Release(this, key))
+                : new PrefabLoad(TestPrefabs.Get(key));
         }
 
         #endregion
+
+        /// <summary> false にすると、解放する握りを返さない（Resources の読み込み口と同じ形） </summary>
+        public bool ReturnsRelease { get; set; } = true;
+
+        /// <summary>
+        /// 破棄された回数を、そのまま数える。2回破棄されたら、2と数える（基盤が1回だけ破棄することを、確かめるため）。
+        /// </summary>
+        private sealed class Release : IDisposable
+        {
+            public Release(TestPrefabProvider owner, string key)
+            {
+                _owner = owner;
+                _key = key;
+            }
+
+            public void Dispose()
+            {
+                _owner.UnloadCount++;
+                _owner._unloadCounts[_key] = _owner.UnloadCountOf(_key) + 1;
+            }
+
+            private readonly TestPrefabProvider _owner;
+            private readonly string _key;
+        }
 
         private readonly Dictionary<string, int> _loadCounts = new();
         private readonly Dictionary<string, int> _unloadCounts = new();

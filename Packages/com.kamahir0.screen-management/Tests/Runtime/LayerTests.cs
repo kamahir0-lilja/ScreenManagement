@@ -367,6 +367,114 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
+        public IEnumerator Canvas_order_follows_layer_serial_across_sessions() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                var back = new ProbeScreen("Back", log, TestPrefabs.Canvases(2));
+                var front = new ProbeScreen("Front", log, TestPrefabs.Canvases(1));
+                var upper = new ProbeScreen("Upper", log, TestPrefabs.Canvases(1)) { AloneMode = BelowMode.KeepActive };
+
+                var task = Run(
+                    context,
+                    async (session, cancellationToken) =>
+                    {
+                        // 通し番号：この Session のシーンが 0、足した Layer が 1 と 2
+                        var backLayer = session.NewLayer();
+                        var frontLayer = session.NewLayer();
+                        await backLayer.ShowAsync(back, "b");
+                        await frontLayer.ShowAsync(front, "f");
+                        Assert.AreEqual(0, backLayer.Index, "Layer の番号は、Session の中の番号のまま");
+                        Assert.AreEqual(1, frontLayer.Index);
+                        Assert.AreEqual(100, back.Canvases[0].sortingOrder, "通し番号 1 の Layer は、100 から");
+                        Assert.AreEqual(101, back.Canvases[1].sortingOrder);
+                        Assert.AreEqual(200, front.Canvases[0].sortingOrder, "通し番号 2 の Layer は、200 から");
+
+                        // 上に呼んだ Session は、続きの番号を使う。シーンが 3、Layer が 4
+                        var upperTask = upper.CallAsync(session, "u", cancellationToken);
+                        await TestAsync.Until(() => log.Contains("Upper:Enter(Opened)"), "上の表示");
+                        Assert.AreEqual(400, upper.Canvases[0].sortingOrder);
+                        upper.Finish("x");
+                        await upperTask;
+
+                        // 上が閉じたら、その番号は空く。次に足した Layer は、通し番号 3
+                        var third = new ProbeScreen("Third", log, TestPrefabs.Canvases(1));
+                        await session.NewLayer().ShowAsync(third, "t");
+                        Assert.AreEqual(300, third.Canvases[0].sortingOrder);
+                    }
+                );
+
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Session_can_add_layers_up_to_the_total_limit() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                var last = new ProbeScreen("Last", log, TestPrefabs.Canvases(1));
+                Exception tooMany = null;
+
+                var task = Run(
+                    context,
+                    async (session, _) =>
+                    {
+                        // シーンが通し番号 0 を使うので、足せる Layer は 326 枚（通し番号 1 から 326）
+                        var layer = default(SessionLayer);
+                        for (var i = 0; i < 326; i++)
+                        {
+                            layer = session.NewLayer();
+                        }
+                        await layer.ShowAsync(last, "l");
+                        Assert.AreEqual(32600, last.Canvases[0].sortingOrder);
+
+                        try
+                        {
+                            session.NewLayer();
+                        }
+                        catch (Exception exception)
+                        {
+                            tooMany = exception;
+                        }
+                    }
+                );
+
+                await TestAsync.Result(task, "結果");
+                Assert.IsInstanceOf<ScreenOperationException>(tooMany, "Canvas の順の数値に収まらない Layer は、足せない");
+            });
+
+        [UnityTest]
+        public IEnumerator Session_cannot_be_called_when_no_layer_serial_is_left() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                Exception caught = null;
+
+                var task = Run(
+                    context,
+                    async (session, cancellationToken) =>
+                    {
+                        for (var i = 0; i < 326; i++)
+                        {
+                            session.NewLayer();
+                        }
+
+                        // 通し番号を使い切っている。上に呼ぶ Session のシーンに、番号を割り当てられない。
+                        // 上の Session は、Layer を足さない（足す所の検査ではなく、呼ぶ所の検査で止まることを見る）
+                        var upper = new ScriptSession((_, _, _) => UniTask.FromResult("end"));
+                        caught = await TestAsync.Settle(upper.CallAsync(session, "u", cancellationToken), "上の呼び出し");
+                    }
+                );
+
+                await TestAsync.Result(task, "結果");
+                Assert.IsInstanceOf<ScreenOperationException>(caught);
+                Assert.AreEqual(0, context.Sessions.Count);
+            });
+
+        [UnityTest]
         public IEnumerator Layers_are_drawn_in_added_order() =>
             UniTask.ToCoroutine(async () =>
             {

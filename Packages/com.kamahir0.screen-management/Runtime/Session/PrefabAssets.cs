@@ -52,6 +52,9 @@ namespace Lilja.ScreenManagement
             public string Key;
             public IPrefabProvider Provider;
             public GameObject Prefab;
+
+            /// <summary> 読み込み口が返した、解放する握り。解放が要らなければ null </summary>
+            public IDisposable Release;
             public int Count;
             public bool IsLoaded;
             public UniTaskCompletionSource Completion = new();
@@ -127,16 +130,20 @@ namespace Lilja.ScreenManagement
             try
             {
                 // 握っている側が1人でも残っているかもしれないので、読み込みは途中で止めない
-                var prefab = await entry.Provider.LoadAsync(entry.Key, CancellationToken.None);
+                var load = await entry.Provider.LoadAsync(entry.Key, CancellationToken.None);
                 await UniTask.SwitchToMainThread();
+                var prefab = load.Prefab;
                 if (prefab == null)
                 {
+                    // プレハブの無い結果。握りだけ返されていたら、破棄してから失敗にする
+                    load.Release?.Dispose();
                     throw new FileNotFoundException(
                         $"[Lilja.ScreenManagement] キー '{entry.Key}' のプレハブを読み込めませんでした。"
                     );
                 }
 
                 entry.Prefab = prefab;
+                entry.Release = load.Release;
                 entry.IsLoaded = true;
             }
             catch (Exception exception)
@@ -172,9 +179,13 @@ namespace Lilja.ScreenManagement
             Forget(entry);
             entry.IsLoaded = false;
             entry.Prefab = null;
+            // 読み込み口が返した握りを、1回だけ破棄する。解放が要らない読み込み口は、握りを返さない
+            // 経緯: prefab-provider-lease / テスト: Prefab_asset_is_loaded_and_released_once_per_screen, Provider_without_release_works
+            var release = entry.Release;
+            entry.Release = null;
             try
             {
-                entry.Provider.Unload(entry.Key);
+                release?.Dispose();
             }
             catch (Exception exception)
             {

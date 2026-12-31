@@ -1,0 +1,258 @@
+using System;
+using System.Collections;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.AddressableAssets;
+using UnityEngine.ResourceManagement.AsyncOperations;
+using UnityEngine.TestTools;
+#if UNITY_EDITOR
+using UnityEditor;
+using UnityEditor.AddressableAssets;
+using UnityEditor.AddressableAssets.Settings;
+#endif
+
+namespace Lilja.ScreenManagement.Tests
+{
+    /// <summary>
+    /// Addressables の読み込み口を、本物の Addressables で動かす。
+    /// テストの間だけ、プレハブのアセットを作って、Addressables に登録する。
+    /// 握っている数は、同じキーを自分でも読み込んでおいて、そのハンドルの参照の数で見る。
+    /// </summary>
+    public sealed class AddressablePrefabProviderTests
+        : ScreenManagementTestBase,
+            IPrebuildSetup,
+            IPostBuildCleanup
+    {
+        private const string Key = "LiljaScreenManagementTests/Probe";
+        private const string Folder = "Assets/LiljaScreenManagementAddressablesTest";
+        private const string SettingsFolder = "Assets/AddressableAssetsData";
+
+        #region IPrebuildSetup / IPostBuildCleanup
+
+        public void Setup()
+        {
+#if UNITY_EDITOR
+            // 設定が無ければ作る。作った場合は、後で消す（フォルダの有無で見分ける）
+            if (!AssetDatabase.IsValidFolder(Folder))
+            {
+                AssetDatabase.CreateFolder("Assets", "LiljaScreenManagementAddressablesTest");
+            }
+            if (!AssetDatabase.IsValidFolder(SettingsFolder))
+            {
+                System.IO.File.WriteAllText($"{Folder}/CreatedSettings.txt", "テストが Addressables の設定を作った印");
+            }
+
+            var root = new GameObject("AddressableProbe", typeof(RectTransform));
+            root.AddComponent<TestView>();
+            var path = $"{Folder}/Probe.prefab";
+            PrefabUtility.SaveAsPrefabAsset(root, path);
+            UnityEngine.Object.DestroyImmediate(root);
+            AssetDatabase.Refresh();
+
+            var settings = AddressableAssetSettingsDefaultObject.GetSettings(true);
+            var entry = settings.CreateOrMoveEntry(AssetDatabase.AssetPathToGUID(path), settings.DefaultGroup);
+            entry.address = Key;
+            // アセットデータベースから直接読む方式。バンドルを作らずに動かせる
+            settings.ActivePlayModeDataBuilderIndex = 0;
+            EditorUtility.SetDirty(settings);
+            AssetDatabase.SaveAssets();
+#endif
+        }
+
+        public void Cleanup()
+        {
+#if UNITY_EDITOR
+            var createdSettings = System.IO.File.Exists($"{Folder}/CreatedSettings.txt");
+            var settings = AddressableAssetSettingsDefaultObject.GetSettings(false);
+            if (settings != null)
+            {
+                settings.RemoveAssetEntry(AssetDatabase.AssetPathToGUID($"{Folder}/Probe.prefab"));
+            }
+
+            AssetDatabase.DeleteAsset(Folder);
+            if (createdSettings)
+            {
+                // 作った設定は、プロジェクトの設定（EditorBuildSettings）にも登録される。両方消す
+                EditorBuildSettings.RemoveConfigObject(AddressableAssetSettingsDefaultObject.kDefaultConfigObjectName);
+                AssetDatabase.DeleteAsset(SettingsFolder);
+            }
+
+            AssetDatabase.SaveAssets();
+#endif
+        }
+
+        #endregion
+
+        /// <summary>
+        /// 同じキーを自分でも読み込んでおく。このハンドルの参照の数が、「自分の1 + ほかが握っている数」になる。
+        /// </summary>
+        private static async UniTask<AsyncOperationHandle<GameObject>> Probe()
+        {
+            // 先に、Addressables の初期化を済ませる。初期化の前に読み込むと、初期化を待つ別の処理に包まれたハンドルが返り、
+            // その参照の数は、アセットを握っている数にならない
+            var initialize = Addressables.InitializeAsync(false);
+            await initialize.ToUniTask();
+            Addressables.Release(initialize);
+
+            var handle = Addressables.LoadAssetAsync<GameObject>(Key);
+            await handle.ToUniTask();
+            Assert.AreEqual(AsyncOperationStatus.Succeeded, handle.Status, "テスト用のアセットを読み込めること");
+            return handle;
+        }
+
+        /// <summary>
+        /// 握られている数を読む。Addressables は、完了済みの処理にコールバックを足すと、次のフレームまで、参照を一時的に1つ増やす。
+        /// 読み込んだ直後に数えると、その分が混ざるので、数フレーム待ってから読む。
+        /// </summary>
+        private static async UniTask<int> Count(AsyncOperationHandle<GameObject> probe)
+        {
+            await UniTask.DelayFrame(3);
+            return probe.ReferenceCount;
+        }
+
+        [UnityTest]
+        public IEnumerator Load_holds_one_handle_and_release_gives_it_back_once() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var probe = await Probe();
+                try
+                {
+                    var before = await Count(probe);
+                    var provider = new AddressablePrefabProvider();
+
+                    var load = await provider.LoadAsync(Key, CancellationToken.None);
+                    Assert.IsTrue(load.Prefab != null);
+                    Assert.IsNotNull(load.Prefab.GetComponent<TestView>());
+                    Assert.IsNotNull(load.Release, "解放する握りを返す");
+                    Assert.AreEqual(before + 1, await Count(probe), "読み込み1回につき、ハンドルを1つ握る");
+
+                    load.Release.Dispose();
+                    Assert.AreEqual(before, await Count(probe), "握りを破棄すると、ハンドルを解放する");
+
+                    load.Release.Dispose();
+                    Assert.AreEqual(before, await Count(probe), "2回破棄しても、解放は1回だけ");
+                }
+                finally
+                {
+                    Addressables.Release(probe);
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Each_load_holds_its_own_handle() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var probe = await Probe();
+                try
+                {
+                    var before = await Count(probe);
+                    var provider = new AddressablePrefabProvider();
+
+                    var first = await provider.LoadAsync(Key, CancellationToken.None);
+                    var second = await provider.LoadAsync(Key, CancellationToken.None);
+                    Assert.AreEqual(before + 2, await Count(probe), "読み込み口は、まとめない。数えるのは Addressables");
+
+                    first.Release.Dispose();
+                    Assert.AreEqual(before + 1, await Count(probe));
+                    second.Release.Dispose();
+                    Assert.AreEqual(before, await Count(probe));
+                }
+                finally
+                {
+                    Addressables.Release(probe);
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Canceled_load_does_not_leave_a_handle() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var provider = new AddressablePrefabProvider();
+                using var cancellation = new CancellationTokenSource();
+
+                // まだ誰も読み込んでいない状態で読み込みを始め、終わる前に、待つのをやめる
+                var task = provider.LoadAsync(Key, cancellation.Token);
+                cancellation.Cancel();
+                var caught = await TestAsync.Settle(task, "読み込み");
+                Assert.IsInstanceOf<OperationCanceledException>(caught);
+
+                // 読み込みそのものが終わるのを待ってから、残っている握りを数える
+                var probe = await Probe();
+                try
+                {
+                    Assert.AreEqual(1, await Count(probe), "待つのをやめた読み込みのハンドルは、残っていない");
+                }
+                finally
+                {
+                    Addressables.Release(probe);
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Unknown_key_fails() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                // Addressables が、見つからないキーをエラーとしてログに出す
+                LogAssert.ignoreFailingMessages = true;
+                try
+                {
+                    var provider = new AddressablePrefabProvider();
+                    var caught = await TestAsync.Settle(
+                        provider.LoadAsync("LiljaScreenManagementTests/NoSuchKey", CancellationToken.None),
+                        "読み込み"
+                    );
+                    Assert.IsNotNull(caught, "読み込めないキーは、例外になる");
+                    Assert.IsNotInstanceOf<OperationCanceledException>(caught);
+                }
+                finally
+                {
+                    LogAssert.ignoreFailingMessages = false;
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Screen_holds_the_asset_only_while_shown() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var probe = await Probe();
+                try
+                {
+                    var before = await Count(probe);
+                    var log = new EventLog();
+                    var context = SessionContext.Create(prefabProvider: new AddressablePrefabProvider());
+                    var first = new ProbeScreen("First", log, Key);
+                    var second = new ProbeScreen("Second", log, Key);
+                    var whileShown = -1;
+                    var afterClose = -1;
+
+                    var session = new ScriptSession(
+                        async (s, _, _) =>
+                        {
+                            // 同じキーの Screen を2つ出す。基盤が1回にまとめるので、Addressables から見た握りは1つ
+                            var back = s.NewLayer();
+                            var front = s.NewLayer();
+                            await back.ShowAsync(first, "a");
+                            await front.ShowAsync(second, "b");
+                            whileShown = await Count(probe);
+
+                            await back.CloseAsync();
+                            Assert.AreEqual(whileShown, await Count(probe), "まだ1つが使っている間は、解放しない");
+                            await front.CloseAsync();
+                            afterClose = await Count(probe);
+                            return "end";
+                        }
+                    );
+                    await TestAsync.Result(session.CallAsync(context, "args"), "結果");
+
+                    Assert.AreEqual(before + 1, whileShown, "基盤は、1つのキーにつき、読み込み口の握りを1つだけ持つ");
+                    Assert.AreEqual(before, afterClose, "最後の1つが閉じたら、解放する");
+                }
+                finally
+                {
+                    Addressables.Release(probe);
+                }
+            });
+    }
+}

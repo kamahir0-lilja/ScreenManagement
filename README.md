@@ -80,6 +80,7 @@ var context = SessionContext.Create(transition: new MyFade());
 
 - `transition` は、Session を呼ぶとき・閉じるときに画面を覆う演出です。省くと覆いません。
 - プレハブは、既定では `Resources` から読みます。Addressables を使う場合は `prefabProvider: new AddressablePrefabProvider()` を渡します。
+- 自前の読み込み口は、`IPrefabProvider` を実装します。`LoadAsync` で、読み込んだプレハブと、それを解放する握り（`IDisposable`）を、`PrefabLoad` にして返します。参照を数える必要はありません。基盤が、キーごとに1回だけ読み込み、最後の利用者が手放したときに、握りを1回だけ破棄します。
 - シーンは、既定では名前で追加の読み込みをします（Build Settings に登録したシーン）。読み込み方を変える場合は `sceneLoader` を渡します。
 
 ### 2. Screen を書いて、呼ぶ
@@ -386,7 +387,8 @@ protected override IDisposable OnPrefabLoading() => LifetimeScope.EnqueueParent(
 - **Screen が持てるのは、プレハブだけです。** シーンを持てるのは Session です。シーンを使う画面は、Session として書きます。1つの Session の中で、シーンを入れ替えることはできません。
 - **一緒に見える入れ子は1段です。** Session と、その Layer に出した Screen までです。それより深い階層は、Session が Session を呼ぶ形（上が覆う）で作ります。
 - **途中から再開する仕組みはありません。** 待っている処理の続きは、メモリの上にしかありません。
-- **1つの Session に足せる Layer は19まで、Session のシーンと1つの Screen のプレハブに置ける Canvas は、それぞれ40まで、重ねられる Session は32段までです。** 描画の順の数値の幅のためです。
+- **描画の順は、Layer の通し番号で決まります。** Session のシーンと、足した Layer に、下の Session から順に通し番号が付きます。Session のシーンが、その Session の最初の番号で、一番奥です。上に呼んだ Session は、下の続きの番号から始まります。Canvas の `sortingOrder` は「通し番号 × 100 + その中での順」になります。`SessionLayer.Index` は、Session の中の番号のままです。
+- **積まれている Session のシーンと Layer は、合わせて327まで、1つのシーンと1つの Screen のプレハブに置ける Canvas は、それぞれ100までです。** `sortingOrder` の数値の上限のためです。Session ごとの Layer の数と、重ねる Session の数には、これとは別の上限はありません。
 - **アクティブなシーンは、一番上の、アセットのシーンを持つ Session のシーンになります。** 照明の設定は、アクティブなシーンに従います。下を見せたまま、UI だけのシーンを持つ Session を重ねると、見えている下のシーンの照明が、上のシーンの設定に変わります。その場合は、上の Session にシーンを宣言せず、プレハブの Screen だけにしてください。アセットのシーンを持つ Session が、そのコンテキストから無くなると、呼ぶ前にアクティブだったシーンに戻します。Session が開いている間に、アクティブなシーンを自分で変えても、基盤が上書きします。コンテキストを2つ以上使い、どちらにもアセットのシーンを持つ Session があるときに、どれがアクティブになるかは、決めていません。
 - **描画の順を付けるのは Canvas だけです。** 3D の物やカメラの前後は、利用する側で決めます。順を付けるのは、読み込んだ時点にあった Canvas だけです。
 - **入力を遮るのは、Session のシーンの中にある当たり判定の部品（`BaseRaycaster` を継承した物）と、uGUI の選択だけです。** それ以外の入力（キーやパッドを直接読む処理、`OnMouseDown`、UI Toolkit など）は、`ExitAsync(Paused)` や `OnCoveredAsync` で止めてください。
