@@ -16,5 +16,5 @@ if [ ! -x "$dotnet" ]; then
   echo "Unity $version に付いている dotnet が見つからない: $dotnet（UNITY_EDITOR でエディタの場所を指定できる）" >&2
   exit 1
 fi
-# 表示は英語にそろえる。解析のスクリプトが、出力から指摘の行を拾うため。
-DOTNET_CLI_UI_LANGUAGE=en DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 exec "$dotnet" "$@"
+# 初回の案内は出させない。scripts/analyze.sh が、余計な出力を失敗とみなすため。
+DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 exec "$dotnet" "$@"

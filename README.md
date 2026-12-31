@@ -467,9 +467,9 @@ CSharpier は、リポジトリ単位の dotnet tool です。最初に1回、�
 ./scripts/analyze.sh
 ```
 
-`scripts/analyze.sh` は、Unity 7 がアセンブリ定義から作るプロジェクト（`.gen.csproj`）を、Unity の外から調べます。using を足せば短く書ける名前（`System.Threading.Interlocked` など）も、「名前を簡素化できます」（IDE0001、IDE0002）として出ます。プロジェクトのファイルが無いか古いときは、先に Unity を1回動かして作ります。Unity と同時には動かせません。調べるのは、テスト用のプロジェクトでコンパイルされるコードだけです（`#if` で外れている部分は調べません）。
+`scripts/analyze.sh` は、Unity 7 がアセンブリ定義から作るソリューション（`TestProject.slnx`）を、Unity の外から調べます。using を足せば短く書ける名前（`System.Threading.Interlocked` など）も、「名前を簡素化できます」（IDE0001、IDE0002）として出ます。ソリューションのファイルが無いか古いときは、先に Unity を1回動かして作ります。Unity と同時には動かせません。調べるのは、テスト用のプロジェクトでコンパイルされるコードだけです（`#if` で外れている部分は調べません）。
 
-何を指摘にするかは、直下の `.editorconfig` に書いてあります。Rider や Visual Studio も同じファイルを読むので、エディタの上でも同じ指摘が出ます。指摘を外すときは、理由を添えて、`.editorconfig` か、その場所の `#pragma warning disable` に書きます。
+何を指摘にするかは、直下の `.editorconfig` に書いてあります。Rider や Visual Studio も同じファイルを読みます。ただし、using を足せば短く書ける名前は、using がまだ無い間は、エディタの上には出ません。指摘を外すときは、理由を添えて、`.editorconfig` か、その場所の `#pragma warning disable` に書きます。
 
 ### 進め方
 

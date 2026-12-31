@@ -5,7 +5,7 @@
 -->
 <Project>
   <PropertyGroup>
-    <_LiljaIsOwnProject>$(MSBuildProjectDirectory.Replace('\', '/').Contains('/Packages/com.kamahir0.screen-management/'))</_LiljaIsOwnProject>
+    <_LiljaIsOwnProject>$(MSBuildProjectFullPath.Replace('\', '/').Contains('/Packages/com.kamahir0.screen-management/'))</_LiljaIsOwnProject>
   </PropertyGroup>
   <!-- このパッケージ: IDE の種類の指摘（IDExxxx）もビルドで出し、警告を1件でも残さない。 -->
   <PropertyGroup Condition="'$(_LiljaIsOwnProject)' == 'true'">

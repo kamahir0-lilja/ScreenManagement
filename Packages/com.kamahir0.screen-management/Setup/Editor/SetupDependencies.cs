@@ -1,5 +1,4 @@
-// UniTask が入っているプロジェクトでは、入れるメニューが要らないので、丸ごとコンパイルしない。
-#if UNITY_EDITOR && !LILJA_DEPENDENCY_UNITASK_PRESENT
+#if UNITY_EDITOR
 using UnityEditor;
 using UnityEditor.PackageManager;
 using UnityEditor.PackageManager.Requests;
@@ -13,16 +12,18 @@ namespace Lilja.ScreenManagement.Setup.Editor
         private static AddRequest _activeRequest;
         private static string _activePackageName;
 
-        // Unity がメニューから呼ぶ。コードからは呼ばれないので、使っていないように見える。
+        // InstallUniTask は Unity がメニューから呼び、InstallPackage は UniTask が入っていると誰も呼ばないので、使っていないように見える。
 #pragma warning disable IDE0051
+#if !LILJA_DEPENDENCY_UNITASK_PRESENT
         [MenuItem("Lilja/Dependencies/ScreenManagement/Install UniTask")]
         private static void InstallUniTask()
-#pragma warning restore IDE0051
         {
             InstallPackage("https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask", "UniTask");
         }
+#endif
 
         private static void InstallPackage(string gitUrl, string packageName)
+#pragma warning restore IDE0051
         {
             if (_activeRequest != null && !_activeRequest.IsCompleted)
             {

@@ -17,6 +17,8 @@ max_line_length = 120
 
 # scripts/analyze.sh は、ここで none にした物を除き、警告を1件でも残すと落ちる（警告をすべてエラーとして扱う）。
 # 下の error は、既定では警告より弱い（IDE の中のヒントにしかならない）指摘を、検査で落ちる強さに上げている。
+# 対象は、消せる・省ける・強くできる物。別の書き方を勧めるだけの指摘（コレクション式、プライマリコンストラクターなど）は、
+# 上げていない。
 
 # static にできるメンバー
 dotnet_diagnostic.CA1822.severity = error
@@ -46,8 +48,6 @@ dotnet_diagnostic.IDE1006.severity = error
 dotnet_diagnostic.CS1591.severity = none
 # アセンブリに版を付ける。Unity のアセンブリは版を付けない（版はパッケージの定義ファイルに書く）
 dotnet_diagnostic.CA1016.severity = none
-# 公開のフィールド。Unity では、MonoBehaviour の公開のフィールドが、インスペクターに出る保存先になる
-dotnet_diagnostic.CA1051.severity = none
 
 # 名前の規則: 今のコードの書き方をそのまま決まりにする。
 # 定数のフィールドは、大文字で始める
@@ -81,6 +81,8 @@ dotnet_naming_style.t_pascal.capitalization = pascal_case
 
 # テストのコードでだけ外す物。
 [Packages/com.kamahir0.screen-management/Tests/**.cs]
+# 公開のフィールド。テストの部品（MonoBehaviour）が、プレハブに保存する参照を、公開のフィールドで持つ
+dotnet_diagnostic.CA1051.severity = none
 # 名前の下線。テストの名前は、下線で区切って書く（変更記録と仕様が、この名前でテストを指す）
 dotnet_diagnostic.CA1707.severity = none
 # キャンセルのトークンを渡していない呼び出し。テストは、渡さない呼び方もわざと通す
