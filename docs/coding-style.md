@@ -4,7 +4,17 @@
 
 ## フォルダ
 
-`Runtime/` は、公開の型を `Session/`、`Screen/`、`Loaders/` に分け、internal の型を全部 `Internal/` に置く。Session の操作で使う型（`ScreenAssignment`、`ITransition` など）は `Session/` に置く。名前空間は、どれも `Lilja.ScreenManagement`。
+`Runtime/` は、役割で分ける。一緒に読む物を近くに置くため、公開かどうかでは分けない。公開かどうかは、コードの `internal` で分かる。
+
+| フォルダ | 置く物 |
+| --- | --- |
+| `Session/` | Session を呼ぶ・閉じる。Session のシーン、背後の Session の扱い |
+| `Screen/` | Screen を出す・閉じる。Screen のプレハブのインスタンス、Screen を単独で呼ぶための Session（`SingleScreenSession`）、受け付けられない操作の例外 |
+| `Layer/` | Screen の置き場と、描画の順 |
+| `Loaders/` | シーンとプレハブの読み込み |
+| `Transition/` | 画面を隠す・見せる演出 |
+
+直下に置く型は、複数のフォルダから使う補助（`ExceptionGuard`）だけ。名前空間は、どれも `Lilja.ScreenManagement`。
 
 ## メンバーの並び
 
