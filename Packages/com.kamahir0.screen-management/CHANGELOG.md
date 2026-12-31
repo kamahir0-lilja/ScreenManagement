@@ -17,7 +17,7 @@
   - 結果の要らない Session と Screen は、`Session<TArgs>`、`Screen<TArgs>` と書けます。
   - `AwaitableGameScreen`、`GameScreen`、`GameScreenGroup`、`GameFlow`、`GameScreenContext` は無くなりました。
 - **Session がシーンを持ち、Screen がプレハブを持つ形にしました。**
-  - Session は、実行時に必ずシーンを1つ持ちます。`SceneName` を上書きして、シーンの名前を返すと、そのシーンを追加で読み込みます。付けない Session には、基盤が空のシーンを作ります。
+  - Session は、実行時に必ずシーンを1つ持ちます。`SceneName` を上書きして、シーンの名前を返すと、そのシーンを追加で読み込みます。上書きしない Session には、基盤が空のシーンを作ります。
   - Screen が持てるのは、プレハブだけです。`PrefabKey` を上書きして、プレハブのキーを返します。プレハブから生成した物は、所属する Session のシーンに置かれます。
   - シーンを動かすコードは、Session に書きます。Session に、シーンの前後のフック（`OnSceneLoaded` など）と、覆われた・戻ったの通知（`OnCoveredAsync`、`OnUncoveredAsync`）が届きます。
   - 公開の名前から「View」を無くしました。Screen のフックは `OnPrefabLoading`、`OnPrefabLoaded`、`OnPrefabUnload`、トークンは `PrefabToken` です。

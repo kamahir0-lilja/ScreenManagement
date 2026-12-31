@@ -4,27 +4,27 @@
     "from": "                release?.Dispose();\n            }\n            catch (Exception exception)\n            {\n                SessionProcedures.Log($\"プレハブ '{entry.Key}' の解放\"",
     "to": "            }\n            catch (Exception exception)\n            {\n                SessionProcedures.Log($\"プレハブ '{entry.Key}' の解放\"",
     "test": "Prefab_asset_is_loaded_and_released_once_per_screen",
-    "confirmed": "023adfb8bb5e"
+    "confirmed": "ee32d208c239"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/PrefabCache.cs",
     "from": "                release?.Dispose();\n            }\n            catch (Exception exception)\n            {\n                SessionProcedures.Log($\"プレハブ '{entry.Key}' の解放\"",
     "to": "                release.Dispose();\n            }\n            catch (Exception exception)\n            {\n                SessionProcedures.Log($\"プレハブ '{entry.Key}' の解放\"",
     "test": "Provider_without_release_works",
-    "confirmed": "daa38cb0eb2e"
+    "confirmed": "03ac465105d8"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Loading/AddressablePrefabProvider.cs",
     "from": "                // 経緯: prefab-provider-lease / テスト: Canceled_load_does_not_leave_a_handle\n                ReleaseHandle(handle);\n                throw;",
     "to": "                // 経緯: prefab-provider-lease / テスト: Canceled_load_does_not_leave_a_handle\n                throw;",
     "test": "Canceled_load_does_not_leave_a_handle",
-    "confirmed": "a349204f4005"
+    "confirmed": "8caf3b3ebc2d"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Loading/AddressablePrefabProvider.cs",
     "from": "                if (_released)\n                {\n                    return;\n                }",
     "to": "                if (false)\n                {\n                    return;\n                }",
     "test": "Load_holds_one_handle_and_release_gives_it_back_once",
-    "confirmed": "30ba2f76ef9c"
+    "confirmed": "6313098330cf"
   }
 ]

@@ -302,6 +302,27 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
+        public IEnumerator Preload_failure_of_repeated_key_is_logged_once() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var key = TestPrefabs.Failing(new InvalidOperationException("repeated preload failed"));
+                var context = TestContext.Create();
+                // 同じキーを重ねて渡しても、失敗のログは1回だけ。2回出ると、期待していないログとして、テストが落ちる
+                LogAssert.Expect(LogType.Exception, new Regex("repeated preload failed"));
+
+                await Run(
+                    context,
+                    async session =>
+                    {
+                        session.PreloadKey(key, key);
+                        await UniTask.Yield();
+                        await UniTask.Yield();
+                        Assert.AreEqual(1, context.Prefabs().LoadCountOf(key), "同じキーが重なっていても、読み込みを試すのは1回");
+                    }
+                );
+            });
+
+        [UnityTest]
         public IEnumerator Preload_of_several_keys_loads_each_once() =>
             UniTask.ToCoroutine(async () =>
             {

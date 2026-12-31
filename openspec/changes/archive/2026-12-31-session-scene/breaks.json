@@ -88,28 +88,28 @@
     "from": "if (!IsLoadedNotified)",
     "to": "if (false)",
     "test": "Too_many_canvases_fails_show_without_view_hooks",
-    "confirmed": "78a388f2e4c0"
+    "confirmed": "f72ea0f7045b"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
     "from": "                _lifetime.Cancel();",
     "to": "                _lifetime.Cancel(); _lifetime.Dispose();",
     "test": "View_token_is_canceled_when_view_is_unloaded",
-    "confirmed": "a3fb323d0238"
+    "confirmed": "204d457d161f"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "_lowerRegistration = lowerToken.Register(CancelLifetime);",
     "to": "_lowerRegistration = default;",
     "test": "Canceling_lower_session_closes_upper_sessions_first",
-    "confirmed": "b50e5c92e573"
+    "confirmed": "49c4ea4e575f"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionContext.cs",
     "from": "if (_operation != null)",
     "to": "if (false)",
     "test": "Operation_during_operation_is_rejected",
-    "confirmed": "9fbb91893403"
+    "confirmed": "7f7df8765a91"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionContext.cs",
@@ -123,28 +123,28 @@
     "from": "|| _callerToken.IsCancellationRequested",
     "to": "",
     "test": "Cancel_does_not_resume_lower_session_when_upper_was_called_later",
-    "confirmed": "b03227382f38"
+    "confirmed": "56c32427e756"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "|| _callerToken.IsCancellationRequested",
     "to": "",
     "test": "Cancel_with_shared_token_does_not_resume_lower_session",
-    "confirmed": "915bcf475a89"
+    "confirmed": "ea2c57808ea6"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "|| _lowerToken.IsCancellationRequested;",
     "to": ";",
     "test": "Cancel_does_not_resume_middle_session_of_three",
-    "confirmed": "c276f4f93838"
+    "confirmed": "ad32442390e2"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
     "from": "SessionProcedures.Log($\"{GetType().Name} の寿命の通知\", exception);",
     "to": "throw;",
     "test": "Exception_in_lifetime_callback_does_not_leave_session_stacked",
-    "confirmed": "3f5bf8066ecd"
+    "confirmed": "28b88dd2f13e"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
@@ -221,7 +221,7 @@
     "from": "                    screen.ReleasePrefabReference();\n                    screen.PrefabState = ScreenPrefabState.NotLoaded;",
     "to": "                    screen.PrefabState = ScreenPrefabState.NotLoaded;",
     "test": "Initialize_failure_releases_preloaded_assets",
-    "confirmed": "b0c8fde1f982"
+    "confirmed": "f90b0805ae97"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
@@ -333,21 +333,21 @@
     "from": "var isFirst = !_entries.TryGetValue(key, out var entry);",
     "to": "_entries.Remove(key); var isFirst = !_entries.TryGetValue(key, out var entry);",
     "test": "Same_prefab_key_is_loaded_once_while_loading",
-    "confirmed": "877a8ecab4ef"
+    "confirmed": "f3999b37c656"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
     "from": "            if (part == null)\n",
     "to": "            if (false)\n",
     "test": "Require_throws_when_part_is_missing",
-    "confirmed": "07d4f7467ea0"
+    "confirmed": "73bc7c881ae3"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Session.cs",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
     "from": "            if (part == null)\n",
     "to": "            if (false)\n",
     "test": "Session_require_throws_when_part_is_missing",
-    "confirmed": "c599cccca271"
+    "confirmed": "aa0fde46c230"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
@@ -403,7 +403,7 @@
     "from": "                session.ReleasePreloads();\n\n                context.Stack.Remove(session);",
     "to": "\n                context.Stack.Remove(session);",
     "test": "Preloaded_prefab_is_released_when_session_closes",
-    "confirmed": "d8d632599e49"
+    "confirmed": "f2601c3963de"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
@@ -452,7 +452,7 @@
     "from": "                        DiscardUnshown(session, ordered, kept);\n                        throw;\n                    }\n\n                    coveredHere = true;",
     "to": "                        throw;\n                    }\n\n                    coveredHere = true;",
     "test": "Failed_cover_releases_acquired_assets",
-    "confirmed": "60d39c2e85d0"
+    "confirmed": "3bf9695742b1"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
@@ -480,7 +480,7 @@
     "from": "                    session.Retire(instance);\n                    UnityEngine.Object.Destroy(instance);",
     "to": "                    session.Retire(instance);",
     "test": "Loading_scope_dispose_failure_destroys_the_instance",
-    "confirmed": "72360db8fbd8"
+    "confirmed": "d2b8b880cbc4"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
@@ -497,11 +497,11 @@
     "confirmed": "420e999b58c9"
   },
   {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/PrefabAssets.cs",
-    "from": "                await UniTask.SwitchToMainThread();\n                hold.Dispose();",
-    "to": "                hold.Dispose();",
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/PrefabCache.cs",
+    "from": "                await UniTask.SwitchToMainThread();\n                reference.Dispose();",
+    "to": "                reference.Dispose();",
     "test": "Show_canceled_from_another_thread_cleans_up_on_main_thread",
-    "confirmed": "33fb9079ec95"
+    "confirmed": "1d2d986f9d4f"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",

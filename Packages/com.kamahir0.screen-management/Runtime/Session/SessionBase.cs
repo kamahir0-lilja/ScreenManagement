@@ -55,7 +55,8 @@ namespace Lilja.ScreenManagement
         /// <summary>
         /// この Session が持つシーンの名前。上書きして返すと、そのシーンを追加で読み込む。コンテキストの読み込み口（<see cref="ISceneLoader"/>）に、そのまま渡される。
         /// 既定は null で、基盤が空のシーンを作る。
-        /// シーンを用意するたびに読まれる。引数が届く前なので、引数では変えられない（コンストラクタで受け取った値では変えられる）。
+        /// シーンを用意するたびに読まれる（最初と、下を降ろす Session から戻って作り直すとき）。最初は、引数が届く前に読まれる。
+        /// 途中で値を変えると、作り直しで別のシーンになるので、いつ読まれても同じ値を返すこと（コンストラクタで受け取った値は使える）。
         /// </summary>
         protected virtual string SceneName => null;
 
@@ -516,7 +517,17 @@ namespace Lilja.ScreenManagement
 
             public void Add(string key, PrefabCache cache)
             {
-                // 同じキーが重なっていても、キャッシュが、読み込みを1回にまとめる
+                // 同じキーが重なっていたら、参照は1つだけ取る。重なった数だけ取ると、読み込みに失敗したとき、ログがその数だけ出て、
+                // その場で失敗する読み込み口では、読み込みもその数だけ試す
+                // 経緯: simplify-types / テスト: Preload_failure_of_repeated_key_is_logged_once
+                foreach (var held in _references)
+                {
+                    if (held.Key == key)
+                    {
+                        return;
+                    }
+                }
+
                 var reference = cache.Acquire(key);
                 _references.Add(reference);
                 ObserveAsync(key, reference).Forget();

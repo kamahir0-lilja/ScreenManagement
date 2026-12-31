@@ -152,5 +152,12 @@
     "to": "                    session.Retire(instance);",
     "test": "Loading_scope_dispose_failure_destroys_the_instance",
     "confirmed": "d2b8b880cbc4"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
+    "from": "                    if (held.Key == key)\n",
+    "to": "                    if (false)\n",
+    "test": "Preload_failure_of_repeated_key_is_logged_once",
+    "confirmed": "21b990814d03"
   }
 ]

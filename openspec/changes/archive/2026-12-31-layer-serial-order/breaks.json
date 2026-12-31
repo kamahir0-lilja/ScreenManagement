@@ -18,7 +18,7 @@
     "from": "if (LayerBase + 1 + _layers.Count > SessionProcedures.MaxLayerSerial)",
     "to": "if (false)",
     "test": "Session_can_add_layers_up_to_the_total_limit",
-    "confirmed": "f60a9d68350c"
+    "confirmed": "babe01ef1f30"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
@@ -32,6 +32,6 @@
     "from": "if (!IsLoadedNotified)",
     "to": "if (false)",
     "test": "Too_many_canvases_fails_show_without_view_hooks",
-    "confirmed": "1e67b885ecf5"
+    "confirmed": "f72ea0f7045b"
   }
 ]

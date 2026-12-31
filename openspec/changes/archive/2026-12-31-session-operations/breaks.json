@@ -4,7 +4,7 @@
     "from": "            if (slot.Owner != this)\n",
     "to": "            if (false)\n",
     "test": "Covered_session_cannot_close_layer_of_upper_session",
-    "confirmed": "b0670bbf1003"
+    "confirmed": "89fa5d683331"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionLayer.cs",
