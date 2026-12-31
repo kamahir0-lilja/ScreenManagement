@@ -18,6 +18,12 @@ Screen が持てる Unity の側の物は、プレハブ1つでなければな�
 - **THEN** 宣言したキーのプレハブから生成される。アセットの読み込みと解放は、1回ずつ行われる
 - **検証**: 自動 Prefab_asset_is_loaded_and_released_once_per_screen
 
+#### Scenario: Screen を入れ替える
+
+- **WHEN** プレハブを持つ Screen が載っている Layer に、別の Screen を出す
+- **THEN** 出ていった Screen の、プレハブから生成した物は、破棄される。Session のシーンに残るのは、今出ている Screen の物だけ
+- **検証**: 自動 Closed_screen_instance_is_destroyed
+
 ### Requirement: Screen と Session は、部品を型で受け取る
 
 Screen は、プレハブから生成した物の中から、Session は、自分のシーンの中から、部品を型で指定して受け取れなければならない（MUST）。子も、非アクティブな物も探す。見つからないとき、探す先が無いとき（生成する前、降ろされた後）は、例外にする。Session は、Screen のプレハブから生成した物の中は、探さない。基盤は、受け取る部品の型も、ロジックの置き場も定めない。（要件: C3、C4）
@@ -46,6 +52,12 @@ Screen は、プレハブから生成した物の中から、Session は、自�
 - **THEN** 例外になり、何が見つからなかったかが伝わる
 - **検証**: 自動 Session_require_throws_when_part_is_missing
 
+#### Scenario: Session が、閉じたばかりの Screen と同じ型の部品を受け取ろうとする
+
+- **WHEN** 空のシーンを持つ Session が、Screen を閉じた直後（生成した物の破棄が済む前）に、その Screen のプレハブにしか無い型の部品を受け取ろうとする
+- **THEN** 例外になる。破棄を待っている物の部品は、返らない
+- **検証**: 自動 Session_does_not_receive_parts_of_screen_just_closed
+
 ### Requirement: シーンとプレハブの読み込みを囲める
 
 Screen は、プレハブから生成する直前に呼ばれ、生成が終わったときに片付けられる処理を、差し込めなければならない（MUST）。Session は、シーンができる直前に呼ばれ、シーンができたときに片付けられる処理を、差し込めなければならない（MUST）。作り直されるたびに呼ばれる。DI ライブラリのスコープを、Session の中で親子にするために使える。（要件: C5）
@@ -61,6 +73,12 @@ Screen は、プレハブから生成する直前に呼ばれ、生成が終わ�
 - **WHEN** シーンの読み込みを囲む処理を持つ Session を呼ぶ
 - **THEN** 処理はシーンができる前に呼ばれ、返した物はシーンができた後に片付けられる。その後に、シーンができた直後の通知が届く
 - **検証**: 自動 Session_scene_is_unloaded_when_session_closes
+
+#### Scenario: 生成を囲む処理の片付けが、失敗する
+
+- **WHEN** 生成を囲む処理が返した物の片付けが、例外を投げる
+- **THEN** 出す操作は失敗する。生成した物は残らず、握ったアセットは手放され、生成した直後の通知は届かない
+- **検証**: 自動 Loading_scope_dispose_failure_destroys_the_instance
 
 #### Scenario: DI ライブラリのスコープを、奥の Layer と手前の Layer で親子にする
 
@@ -89,6 +107,18 @@ Screen は、プレハブから生成する直前に呼ばれ、生成が終わ�
 - **WHEN** あるキーを先読みし、読み込みが終わる前に、握りを手放す
 - **THEN** 手放した時点では、読み込み口に解放を頼まない。読み込みが終わった後に、1回だけ頼む
 - **検証**: 自動 Prefab_released_while_loading_is_unloaded_after_load
+
+#### Scenario: 出す操作の、覆う演出が失敗する
+
+- **WHEN** 覆う演出を渡して Screen を出し、演出が例外を投げる
+- **THEN** 出そうとした Screen は破棄され、先に握ったアセットは手放される
+- **検証**: 自動 Failed_cover_releases_acquired_assets
+
+#### Scenario: アセットの読み込みを待つ間に、別のスレッドでキャンセルする
+
+- **WHEN** Screen を出す操作が、アセットの読み込みを待っている間に、別のスレッドで Session のトークンをキャンセルする
+- **THEN** 出そうとした Screen の片付けは、メインスレッドで行われる
+- **検証**: 自動 Show_canceled_from_another_thread_cleans_up_on_main_thread
 
 ### Requirement: プレハブのアセットを、先に読んでおける
 

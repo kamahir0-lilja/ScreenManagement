@@ -4,7 +4,9 @@ using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 
-// README に載せているコード例を、そのまま置いたもの。README の例がコンパイルできることを確かめる。
+// README に載せているコード例のうち、Screen と Session の書き方（2章、3章、5章）を置いたもの。コンパイルできることを確かめる。
+// README では別々に載せている MenuSession の2つの例は、1つのクラスにまとめてある。
+// コンテキストの作り方（1章）、下の扱いの選び方（4章）、DI の例は、置いていない。
 // README を直したら、ここも同じに直す。動かすテストではない
 namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 {

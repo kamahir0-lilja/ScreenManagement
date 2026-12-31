@@ -29,6 +29,9 @@ namespace Lilja.ScreenManagement.Tests
 
         public string Args { get; private set; }
 
+        /// <summary> プレハブのキー </summary>
+        public string Key => _prefabKey;
+
         /// <summary> プレハブから生成した物のルート。無ければ null </summary>
         public GameObject Root => PrefabInstance;
 

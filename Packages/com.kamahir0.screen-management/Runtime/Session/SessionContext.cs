@@ -73,14 +73,22 @@ namespace Lilja.ScreenManagement
 
         internal SessionBase Top => _stack.Count > 0 ? _stack[^1] : null;
 
+        /// <summary> 基盤がアクティブなシーンを変える前に、アクティブだったシーン。シーンを持つ Session が無くなったら、ここへ戻す </summary>
+        internal UnityEngine.SceneManagement.Scene OriginalActiveScene { get; set; }
+
+        internal bool HasOriginalActiveScene { get; set; }
+
         /// <summary> プレハブのアセットの握りを数える場所 </summary>
         internal PrefabAssets Assets { get; }
 
         /// <summary> 基盤が作るシーンの名前。同じ名前では作れないので、通し番号を付ける </summary>
         internal string NextSceneName(SessionBase session)
         {
-            _sceneSerial++;
-            return $"{session.SceneLabel}#{_sceneSerial}";
+            // 通し番号は、コンテキストをまたいで数える。コンテキストごとに数えると、コンテキストを2つ使ったときに、同じ名前になって作れない。
+            // static だが、増えるだけの番号で、Play をまたいで残っても困らない
+            // 経緯: session-scene / テスト: Two_contexts_can_hold_sessions_at_the_same_time
+            var serial = System.Threading.Interlocked.Increment(ref _sceneSerial);
+            return $"{session.SceneLabel}#{serial}";
         }
 
         /// <summary> 選択の見張りが動いているか </summary>
@@ -143,7 +151,7 @@ namespace Lilja.ScreenManagement
 
         private readonly List<SessionBase> _stack = new();
         private string _operation;
-        private int _sceneSerial;
+        private static int _sceneSerial;
         private IPrefabProvider _prefabProvider;
         private ISceneLoader _sceneLoader;
     }

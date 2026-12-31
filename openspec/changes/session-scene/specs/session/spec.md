@@ -12,6 +12,12 @@ Session は、呼ばれてから閉じるまで、自分のシーンを1つ持�
 - **THEN** 動いている間は、空のシーンを持つ。そのシーンは、アクティブなシーンにはならない。閉じると、シーンは降ろされる
 - **検証**: 自動 Session_without_scene_declaration_gets_an_empty_scene
 
+#### Scenario: 2つのコンテキストで、同時に Session を持つ
+
+- **WHEN** 別々のコンテキストで、同じ型の Screen を、同時に単独で呼ぶ
+- **THEN** どちらも出る。基盤が作るシーンは、コンテキストごとに別で、名前も重ならない
+- **検証**: 自動 Two_contexts_can_hold_sessions_at_the_same_time
+
 #### Scenario: シーンを宣言した Session を呼ぶ
 
 - **WHEN** シーンを宣言した Session を呼び、Screen を出して、閉じる
@@ -42,6 +48,18 @@ Session は、呼ばれてから閉じるまで、自分のシーンを1つ持�
 - **THEN** 原因がそのまま届く。Session は積まれない。読み込んだシーンは、降ろす直前の通知を届けてから、降ろされる
 - **検証**: 自動 Scene_loaded_hook_failure_fails_the_call_and_unloads_the_scene
 
+#### Scenario: 戻るときにシーンを作り直せなかった Session が、次の Screen を出す
+
+- **WHEN** シーンのアセットを持つ Session の上に、下を降ろす Session を呼び、戻るときのシーンの読み直しが失敗する。その後、読み込めるようになってから、下の Session が Screen を出す
+- **THEN** 戻った時点では、シーンは無い。Screen を出すときに、シーンを用意し直し、降ろしてあった Screen の物も作り直す。出した物は、Session のシーンにいる
+- **検証**: 自動 Scene_is_reopened_on_next_show_after_failed_restore
+
+#### Scenario: 開いている間に、シーンの読み込み口を差し替える
+
+- **WHEN** シーンのアセットを持つ Session が開いている間に、コンテキストのシーンの読み込み口を差し替えて、Session を閉じる
+- **THEN** シーンを降ろすのは、読み込んだ読み込み口に頼まれる
+- **検証**: 自動 Scene_is_unloaded_by_the_loader_that_loaded_it
+
 #### Scenario: 空のシーンを持つ Session の上に、下を降ろす Session を呼ぶ
 
 - **WHEN** シーンを宣言しない Session の上に、下を降ろす Session を呼び、それが閉じる
@@ -50,13 +68,19 @@ Session は、呼ばれてから閉じるまで、自分のシーンを1つ持�
 
 ### Requirement: 基盤が作った空のシーンは、アクティブにしない
 
-アクティブなシーンは、積まれている Session を上から見て、最初に見つかった、アセットから読み込んだシーンでなければならない（MUST）。基盤が作った空のシーンは、アクティブにしない。アクティブにすると、照明の設定が、そのシーンの物（既定値）に変わる。
+アクティブなシーンは、積まれている Session を上から見て、最初に見つかった、アセットから読み込んだシーンでなければならない（MUST）。基盤が作った空のシーンは、アクティブにしない。アクティブにすると、照明の設定が、そのシーンの物（既定値）に変わる。アセットのシーンを持つ Session が無くなったら、基盤がアクティブなシーンを変える前にアクティブだったシーンに戻す。
 
 #### Scenario: シーンのアセットを持つ Session の上に、シーンを宣言しない Screen を呼ぶ
 
 - **WHEN** シーンのアセットを持つ Session の上に、下をそのまま動かす Screen を、単独で呼ぶ
 - **THEN** 呼んだ Screen の物は、その Screen の Session の空のシーンにいる。アクティブなシーンは、下の Session のシーンのまま
 - **検証**: 自動 Created_scene_is_not_made_active
+
+#### Scenario: シーンのアセットを持つ Session が、全部閉じる
+
+- **WHEN** 一覧の先頭ではないシーンをアクティブにした状態で、シーンのアセットを持つ Session を呼び、閉じる
+- **THEN** 開いている間は、Session のシーンがアクティブ。閉じると、呼ぶ前にアクティブだったシーンに戻る
+- **検証**: 自動 Active_scene_returns_to_original_when_scene_sessions_close
 
 ### Requirement: Session 自身に、覆われたことと、戻ったことが届く
 
@@ -158,6 +182,12 @@ Session のシーンに元からある Canvas は、その Session のどの Lay
 - **THEN** 下は、上のシーンを読み込む前に止まる
 - **検証**: 自動 Lower_is_stopped_before_upper_scene_loads_when_covered
 
+#### Scenario: 覆っている間に、読み込めないシーンの Session を呼ぶ
+
+- **WHEN** プレハブの物を出している Session の上に、Screen を出さない Session をはさみ、画面を覆ったまま、読み込めないシーンを宣言した Session を呼ぶ
+- **THEN** 呼び出しは失敗し、先に止めた一番下は、動き出す
+- **検証**: 自動 Failed_scene_load_under_cover_does_not_leave_lower_stopped
+
 #### Scenario: Screen を出さない Session が、下を隠す Screen を順に呼ぶ
 
 - **WHEN** ビューを出している Session の上に、Screen を出さない Session を呼び、その Session が、下を止める Screen と、下を降ろす Screen を、間を空けて順に単独で呼ぶ
@@ -234,7 +264,41 @@ Session を呼ぶときに渡したトークンをキャンセルすると、そ
 - **THEN** 何も始めずに、キャンセルが届く
 - **検証**: 自動 Canceled_token_before_call_throws_without_opening
 
+#### Scenario: 上の Session のシーンの読み込み中に、下の Session をキャンセルする
+
+- **WHEN** Screen を出している Session の上に、シーンのアセットを持つ Session を呼び、そのシーンの読み込みが終わらないうちに、下の Session のトークンをキャンセルする
+- **THEN** 上の呼び出しは、キャンセルで終わる。下の Session には、戻った通知も、Screen への再開も届かず、そのまま閉じる
+- **検証**: 自動 Lower_canceled_during_upper_scene_load_is_not_resumed
+
 ## MODIFIED Requirements
+
+### Requirement: 画面を覆う演出は、呼ぶときに始まり、Screen を出し終えたときに外れる
+
+覆う演出が設定されていれば、Session を呼ぶときに画面を覆い、その Session が Screen を出し終えたときに覆いを外さなければならない（MUST）。複数の Layer にまとめて出したときは、全部の入場が終わってから外す。閉じるときは、Screen に退場を届けてから覆い、覆っている間にビューを破棄する。見せる物を出していない Session が先頭の間は、覆ったままにする。アセットのシーンを持つ Session は、Screen を出さなくても見せる物があるので、中身が最初の待ちに入ったときに覆いを外す。中身が最初に Screen を出しているなら、出し終えたときに外す。
+
+#### Scenario: 3つの Layer に、まとめて Screen を出す
+
+- **WHEN** 覆う演出を設定して Session を呼び、3つの Layer にまとめて Screen を出し、その後に閉じる
+- **THEN** 覆ってから読み込み、3つのビューが揃ってから入場が届き、最後に覆いが外れる。閉じるときは、退場が届いてから覆い、覆っている間に破棄し、最後に覆いが外れる
+- **検証**: 自動 Cover_is_lifted_after_show_batch
+
+#### Scenario: Screen を出さない Session が、Screen を順に呼ぶ
+
+- **WHEN** Screen を出さない Session が、Screen を2つ、順に単独で呼ぶ
+- **THEN** 1つ目が閉じてから2つ目が出るまで、覆いは外れない。全部閉じると、覆いは外れる
+- **検証**: 自動 Cover_stays_while_top_session_shows_nothing
+
+#### Scenario: シーンのアセットを持つ Session が、Screen を出さない
+
+- **WHEN** 覆う演出を設定して、シーンのアセットを持ち、Screen を出さない Session を呼ぶ
+- **THEN** シーンができた後、中身が待ちに入ったときに、覆いが外れる
+- **検証**: 自動 Cover_is_lifted_when_session_with_scene_shows_no_screen
+
+#### Scenario: シーンのアセットを持つ Session が、中身の最初で Screen を出す
+
+- **WHEN** 覆う演出を設定して、シーンのアセットを持つ Session を呼び、その Session が中身の最初で、読み込みに時間のかかる Screen を出す
+- **THEN** Screen を出している途中は、覆ったまま。入場が届いた後に、1回だけ覆いが外れる
+- **検証**: 自動 Cover_stays_until_first_show_ends_when_session_with_scene_shows_a_screen
 
 ### Requirement: 下の Session には、入力が届かない
 

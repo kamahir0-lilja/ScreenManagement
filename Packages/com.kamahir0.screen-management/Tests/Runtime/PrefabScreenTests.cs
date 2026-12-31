@@ -290,5 +290,64 @@ namespace Lilja.ScreenManagement.Tests
                     }
                 );
             });
+
+        [UnityTest]
+        public IEnumerator Show_canceled_from_another_thread_cleans_up_on_main_thread() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var mainThreadId = Thread.CurrentThread.ManagedThreadId;
+                var context = TestContext.Create();
+                var gate = new UniTaskCompletionSource();
+                var screen = new ProbeScreen("S", log, TestPrefabs.Gated(gate));
+                using var cancellation = new CancellationTokenSource();
+                var session = new ScriptSession(
+                    async (s, _, _) =>
+                    {
+                        await s.NewLayer().ShowAsync(screen, "a");
+                        return "end";
+                    }
+                );
+                var task = session.CallAsync(context, "args", cancellation.Token);
+                await UniTask.Yield();
+                Assert.AreEqual(1, context.Prefabs().LoadCountOf(screen.Key), "アセットの読み込みを待っている");
+
+                // 別のスレッドで、キャンセルする
+                await System.Threading.Tasks.Task.Run(() => cancellation.Cancel());
+                await TestAsync.Settle(task, "終了");
+                gate.TrySetResult();
+
+                Assert.IsTrue(screen.IsDisposedProbe);
+                Assert.AreEqual(mainThreadId, screen.DisposeThreadId, "出す操作の片付けは、メインスレッドで行われる");
+            });
+
+        [UnityTest]
+        public IEnumerator Failed_cover_releases_acquired_assets() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var key = TestPrefabs.Custom("Covered");
+                var context = TestContext.Create();
+                var screen = new ProbeScreen("S", log, key);
+                Exception caught = null;
+
+                await Run(
+                    context,
+                    async session =>
+                    {
+                        // 覆う演出が、例外を投げる
+                        var transition = new ThrowingTransition(new InvalidOperationException("cover failed"));
+                        caught = await TestAsync.Settle(
+                            session.ShowWith(transition, session.NewLayer().With(screen, "a")),
+                            "出す"
+                        );
+                    }
+                );
+
+                Assert.AreEqual("cover failed", caught?.Message);
+                Assert.IsTrue(screen.IsDisposedProbe, "出そうとした Screen は、破棄される");
+                Assert.AreEqual(1, context.Prefabs().LoadCountOf(key));
+                Assert.AreEqual(1, context.Prefabs().UnloadCountOf(key), "先に握ったアセットは、手放される");
+            });
     }
 }

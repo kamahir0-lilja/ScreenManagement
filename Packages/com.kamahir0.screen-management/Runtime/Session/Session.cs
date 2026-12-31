@@ -212,7 +212,7 @@ namespace Lilja.ScreenManagement
             }
 
             SessionProcedures.RequireRunning(this, "先読み");
-            var preload = new PrefabPreload(prefabKey);
+            var preload = new PrefabPreload(prefabKey, disposed => _preloads.Remove(disposed));
             _preloads.Add(preload);
             preload.RunAsync(Context.Assets).Forget();
             return preload;
@@ -336,7 +336,13 @@ namespace Lilja.ScreenManagement
         internal bool HasScene => _scene.IsValid() && _scene.isLoaded;
 
         /// <summary> 今のシーンが、アセットから読み込んだ物か。作った空のシーンなら false </summary>
-        internal bool IsSceneAsset { get; private set; }
+        internal bool IsSceneAsset => SceneLoader != null;
+
+        /// <summary> 今のシーンを読み込んだ読み込み口。作った空のシーンなら null。降ろすときは、ここに頼む </summary>
+        internal ISceneLoader SceneLoader { get; private set; }
+
+        /// <summary> 破棄を待っている、Screen のプレハブから生成した物。フレームの終わりに破棄されるまで、シーンに残っている </summary>
+        internal List<GameObject> RetiredRoots { get; } = new();
 
         /// <summary> 覆われている間に、シーンが降ろされて、作り直された </summary>
         internal bool IsSceneReloaded { get; set; }
@@ -355,16 +361,17 @@ namespace Lilja.ScreenManagement
 
         internal string GetSceneName() => ResolveSceneName();
 
-        internal void SetScene(Scene scene, bool isAsset)
+        internal void SetScene(Scene scene, ISceneLoader loader)
         {
             _scene = scene;
-            IsSceneAsset = isAsset;
+            SceneLoader = loader;
         }
 
         internal void ClearScene()
         {
             _scene = default;
-            IsSceneAsset = false;
+            SceneLoader = null;
+            RetiredRoots.Clear();
             DeactivatedRoots.Clear();
             DisabledRaycasters.Clear();
         }
@@ -421,7 +428,8 @@ namespace Lilja.ScreenManagement
         /// <summary> 先読みの握りを、全部手放す。Session が閉じるときに呼ぶ </summary>
         internal void ReleasePreloads()
         {
-            foreach (var preload in _preloads)
+            // 破棄すると、一覧から外れる。写しを回す
+            foreach (var preload in _preloads.ToArray())
             {
                 preload.Dispose();
             }
@@ -440,7 +448,9 @@ namespace Lilja.ScreenManagement
                 }
             }
 
-            return false;
+            // 閉じたばかりで、破棄を待っている物
+            RetiredRoots.RemoveAll(retired => retired == null);
+            return RetiredRoots.Contains(root);
         }
 
         /// <summary>

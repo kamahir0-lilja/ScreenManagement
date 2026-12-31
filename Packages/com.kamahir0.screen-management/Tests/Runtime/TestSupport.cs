@@ -313,6 +313,9 @@ namespace Lilja.ScreenManagement.Tests
 
         public Dictionary<string, Exception> Failures { get; } = new();
 
+        /// <summary> 入れておくと、その名前のシーンの読み込みは、合図が完了されるまで終わらない </summary>
+        public Dictionary<string, UniTaskCompletionSource> Gates { get; } = new();
+
         public int LoadCountOf(string sceneName)
         {
             return _loadCounts.TryGetValue(sceneName, out var count) ? count : 0;
@@ -336,12 +339,16 @@ namespace Lilja.ScreenManagement.Tests
 
         #region ISceneLoader
 
-        public UniTask<Scene> LoadSceneAsync(string sceneName, CancellationToken cancellationToken)
+public async UniTask<Scene> LoadSceneAsync(string sceneName, CancellationToken cancellationToken)
         {
             _loadCounts[sceneName] = LoadCountOf(sceneName) + 1;
+            if (Gates.TryGetValue(sceneName, out var gate))
+            {
+                await gate.Task;
+            }
             if (Failures.TryGetValue(sceneName, out var exception))
             {
-                return UniTask.FromException<Scene>(exception);
+                throw exception;
             }
 
             _serial++;
@@ -351,10 +358,17 @@ namespace Lilja.ScreenManagement.Tests
             {
                 build(scene);
             }
-            return UniTask.FromResult(scene);
+
+            // 既定の読み込み口と同じく、読み込みは途中で止めず、キャンセルされていたら、読み込んだシーンを降ろしてから投げる
+            if (cancellationToken.IsCancellationRequested)
+            {
+                await SceneManager.UnloadSceneAsync(scene);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            return scene;
         }
 
-        public async UniTask UnloadSceneAsync(Scene scene, CancellationToken cancellationToken)
+                public async UniTask UnloadSceneAsync(Scene scene, CancellationToken cancellationToken)
         {
             UnloadCount++;
             if (scene.IsValid() && scene.isLoaded)
@@ -378,6 +392,29 @@ namespace Lilja.ScreenManagement.Tests
     /// <summary>
     /// テスト用のコンテキストを作る。プレハブは <see cref="TestPrefabs"/> の雛形から、シーンは実行時に作る。
     /// </summary>
+    /// <summary>
+    /// 覆う演出が、例外を投げる。
+    /// </summary>
+    public sealed class ThrowingTransition : ITransition
+    {
+        public ThrowingTransition(Exception exception)
+        {
+            _exception = exception;
+        }
+
+        public UniTask OutAsync(CancellationToken cancellationToken)
+        {
+            return UniTask.FromException(_exception);
+        }
+
+        public UniTask InAsync(CancellationToken cancellationToken)
+        {
+            return UniTask.CompletedTask;
+        }
+
+        private readonly Exception _exception;
+    }
+
     public static class TestContext
     {
         public static SessionContext Create(ITransition transition = null)

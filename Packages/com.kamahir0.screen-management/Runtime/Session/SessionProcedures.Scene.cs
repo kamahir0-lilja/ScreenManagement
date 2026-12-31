@@ -55,6 +55,8 @@ namespace Lilja.ScreenManagement
             }
             catch
             {
+                // 先に下を止めたのに、シーンを読み込めなかった。止めたままにすると、Screen を出さない Session をはさんでいるときに、一番下が止まったままになる
+                // 経緯: session-scene / テスト: Failed_scene_load_under_cover_does_not_leave_lower_stopped
                 if (stoppedEarly != null)
                 {
                     await RestoreStoppedEarlyAsync(context, stoppedEarly);
@@ -96,11 +98,12 @@ namespace Lilja.ScreenManagement
                 if (string.IsNullOrEmpty(sceneName))
                 {
                     // 作るだけの空のシーン。アクティブにはしない。アクティブにすると、照明の設定がこのシーンの物（既定値）に変わる
-                    session.SetScene(SceneManager.CreateScene(context.NextSceneName(session)), false);
+                    session.SetScene(SceneManager.CreateScene(context.NextSceneName(session)), null);
                 }
                 else
                 {
-                    var scene = await context.SceneLoader.LoadSceneAsync(sceneName, cancellationToken);
+                    var loader = context.SceneLoader;
+                    var scene = await loader.LoadSceneAsync(sceneName, cancellationToken);
                     if (!scene.IsValid() || !scene.isLoaded)
                     {
                         throw new InvalidOperationException(
@@ -108,7 +111,7 @@ namespace Lilja.ScreenManagement
                         );
                     }
 
-                    session.SetScene(scene, true);
+                    session.SetScene(scene, loader);
                 }
             }
             finally
@@ -174,12 +177,14 @@ namespace Lilja.ScreenManagement
             }
 
             var scene = session.Scene;
-            var isAsset = session.IsSceneAsset;
+            // 降ろすのは、読み込んだ読み込み口に頼む。開いている間に、コンテキストの読み込み口が差し替えられることがある
+            // 経緯: session-scene / テスト: Scene_is_unloaded_by_the_loader_that_loaded_it
+            var loader = session.SceneLoader;
             session.ClearScene();
-            if (isAsset)
+            if (loader != null)
             {
                 // 途中で止めると、半端に降ろされたシーンが残る。最後まで待つ
-                await context.SceneLoader.UnloadSceneAsync(scene, CancellationToken.None);
+                await loader.UnloadSceneAsync(scene, CancellationToken.None);
             }
             else
             {
@@ -234,26 +239,46 @@ namespace Lilja.ScreenManagement
             await AcquirePrefabAsync(context, screen, cancellationToken);
 
             IDisposable loading = null;
+            GameObject instance = null;
             try
             {
                 loading = screen.InvokeOnPrefabLoading();
                 // 所属する Session のシーンに、直接生成する。生成してから移すと、Awake の時点では別のシーンにいることになる
                 // 経緯: session-scene / テスト: Prefab_is_instantiated_into_session_scene
-                screen.PrefabRoot = UnityEngine.Object.Instantiate(
+                instance = UnityEngine.Object.Instantiate(
                     screen.Hold.Prefab,
                     new InstantiateParameters { scene = session.Scene }
                 );
+                // 生成を囲む処理の片付けは、生成した物を Screen から見える状態にしてから行う
+                screen.PrefabRoot = instance;
+                loading?.Dispose();
             }
             catch
             {
-                // 生成できなかった。生成の後のフックは呼んでいないので、対になるフックも呼ばない
+                // 生成できなかった（か、生成を囲む処理の片付けが失敗した）。生成の後のフックは呼んでいないので、対になるフックも呼ばない。
+                // 生成した物があれば、残さない
+                // 経緯: session-scene / テスト: Loading_scope_dispose_failure_destroys_the_instance
+                if (instance != null)
+                {
+                    screen.PrefabRoot = null;
+                    UnityEngine.Object.Destroy(instance);
+                }
+                else
+                {
+                    try
+                    {
+                        loading?.Dispose();
+                    }
+                    catch (Exception exception)
+                    {
+                        Log($"{screen.GetType().Name} の、生成を囲む処理の片付け", exception);
+                    }
+                }
+
                 screen.ReleaseHold();
                 throw;
             }
-            finally
-            {
-                loading?.Dispose();
-            }
+
 
             screen.PrefabState = ScreenPrefabState.Loaded;
             try
@@ -309,6 +334,9 @@ namespace Lilja.ScreenManagement
                     Log($"{screen.GetType().Name} の、プレハブから生成した物を破棄する前のフック", exception);
                 }
 
+                // 破棄は、フレームの終わりまで遅れる。それまでの間、Session の部品として返さないように、覚えておく
+                // 経緯: session-scene / テスト: Session_does_not_receive_parts_of_screen_just_closed
+                screen.Slot?.Owner.RetiredRoots.Add(screen.PrefabRoot);
                 UnityEngine.Object.Destroy(screen.PrefabRoot);
                 screen.PrefabRoot = null;
             }
@@ -615,6 +643,8 @@ namespace Lilja.ScreenManagement
             var count = stack.Count;
             if (count == 0)
             {
+                // Session が1つも無くなった。アクティブなシーンを、呼ぶ前の物に戻す
+                ActivateTopScene(context);
                 ReleasePlaceholderSceneIfPossible();
                 return;
             }
@@ -745,7 +775,24 @@ namespace Lilja.ScreenManagement
             }
 
             session.IsSceneReloaded = true;
+            await RestoreScreensAsync(context, session);
+            return true;
+        }
 
+        /// <summary>
+        /// 戻るときにシーンを作り直せなかった Session の、シーンと Screen の物を、用意し直す。シーンを用意できなければ、例外を投げる。
+        /// </summary>
+        private static async UniTask ReopenSessionAsync(SessionContext context, SessionBase session)
+        {
+            await OpenSceneAsync(context, session, session.GetSceneName(), session.LifetimeToken);
+            await RestoreScreensAsync(context, session);
+        }
+
+        /// <summary>
+        /// 降ろしてあった Screen の物を、プレハブから生成し直す。
+        /// </summary>
+        private static async UniTask RestoreScreensAsync(SessionContext context, SessionBase session)
+        {
             // 奥の Layer から作り直す。手前から作り直すと、手前が、まだ無い奥の物に頼ることになる
             // 経緯: session-screen-layer / テスト: Unload_and_restore_follow_layer_order
             for (var i = 0; i < session.LayerList.Count; i++)
@@ -768,8 +815,6 @@ namespace Lilja.ScreenManagement
                     Log($"{screen.GetType().Name} の、プレハブから生成した物の復元", exception);
                 }
             }
-
-            return true;
         }
 
         /// <summary>
@@ -847,7 +892,7 @@ namespace Lilja.ScreenManagement
         /// 基盤が作った空のシーンは、アクティブにしない。アクティブにすると、照明の設定が既定値に変わる。
         /// </summary>
         // 経緯: session-scene / テスト: Created_scene_is_not_made_active
-        private static void ActivateTopScene(SessionContext context)
+private static void ActivateTopScene(SessionContext context)
         {
             var stack = context.Stack;
             for (var i = stack.Count - 1; i >= 0; i--)
@@ -858,12 +903,34 @@ namespace Lilja.ScreenManagement
                     continue;
                 }
 
-                if (SceneManager.GetActiveScene() != session.Scene)
+                var active = SceneManager.GetActiveScene();
+                if (active != session.Scene)
                 {
+                    // 最初にアクティブなシーンを変えるときに、元のシーンを覚えておく
+                    if (!context.HasOriginalActiveScene)
+                    {
+                        context.OriginalActiveScene = active;
+                        context.HasOriginalActiveScene = true;
+                    }
+
                     SceneManager.SetActiveScene(session.Scene);
                 }
 
                 return;
+            }
+
+            // アセットのシーンを持つ Session が無くなった。呼ぶ前にアクティブだったシーンに戻す。
+            // 戻さないと、Unity が選んだシーン（一覧の先頭）がアクティブのままになり、照明の設定が、呼ぶ前と変わる
+            // 経緯: session-scene / テスト: Active_scene_returns_to_original_when_scene_sessions_close
+            if (context.HasOriginalActiveScene)
+            {
+                var original = context.OriginalActiveScene;
+                context.HasOriginalActiveScene = false;
+                context.OriginalActiveScene = default;
+                if (original.IsValid() && original.isLoaded && SceneManager.GetActiveScene() != original)
+                {
+                    SceneManager.SetActiveScene(original);
+                }
             }
         }
 

@@ -84,7 +84,9 @@ namespace Lilja.ScreenManagement
                     session.CancelLifetime();
                     session.DetachLifetime();
                     await RunSafelyAsync(() => ReconcileAsync(context), "下の復元");
-                    if (lower != null && context.Top == lower)
+                    // 下の Session も閉じている途中なら、再開させない。上のシーンの読み込みを待つ間に、下がキャンセルされた場合に当たる
+                    // 経緯: session-scene / テスト: Lower_canceled_during_upper_scene_load_is_not_resumed
+                    if (lower != null && context.Top == lower && !lower.IsEnding)
                     {
                         await ResumeAsync(lower);
                     }
@@ -100,9 +102,20 @@ namespace Lilja.ScreenManagement
             {
                 // 利用者のコードがトークンを見ていなくても、閉じられたら待つのをやめる。外すと、キャンセルしても閉じない
                 // 経緯: session-screen-layer / テスト: Cancel_closes_session_even_if_its_code_ignores_the_token
-                result = await session
+                var run = session
                     .InvokeRunAsync(args, session.LifetimeToken)
                     .AttachExternalCancellation(session.LifetimeToken);
+
+                // 中身が、最初の待ちに入った。アセットのシーンという見せる物があり、Screen を出す操作の途中でもなければ、ここで覆いを外す。
+                // 外さないと、シーンだけを見せる Session は、閉じるまで覆われたままになる。
+                // 中身が最初に Screen を出しているなら、その操作が終わるときに外れるので、ここでは外さない
+                // 経緯: session-scene / テスト: Cover_is_lifted_when_session_with_scene_shows_no_screen, Cover_stays_until_first_show_ends_when_session_with_scene_shows_a_screen
+                if (context.Cover != null && !context.IsOperating && HasVisibleContent(session))
+                {
+                    await UncoverSafelyAsync(context);
+                }
+
+                result = await run;
             }
             catch (Exception exception)
             {
@@ -320,6 +333,22 @@ namespace Lilja.ScreenManagement
                     }
                 }
 
+                // シーンが無い（戻るときに作り直せなかった）なら、出す前に、もう一度用意する。
+                // 用意しないと、生成した物が Session のシーンの外に出て、止める対象にも、入力を切る対象にもならない
+                // 経緯: session-scene / テスト: Scene_is_reopened_on_next_show_after_failed_restore
+                if (!session.HasScene)
+                {
+                    try
+                    {
+                        await ReopenSessionAsync(context, session);
+                    }
+                    catch
+                    {
+                        DiscardUnshown(session, ordered, kept);
+                        throw;
+                    }
+                }
+
                 // アセットを先に読んでおく。入れ替えのときに、何も出ていない時間を短くするため
                 await PreloadAllAsync(context, session, ordered, kept, token);
 
@@ -335,7 +364,18 @@ namespace Lilja.ScreenManagement
                 var coveredHere = false;
                 if (transition != null && context.Cover == null)
                 {
-                    await CoverAsync(context, transition);
+                    try
+                    {
+                        await CoverAsync(context, transition);
+                    }
+                    catch
+                    {
+                        // 覆えなかった。出そうとした Screen を片付けて、先に握ったアセットを手放す
+                        // 経緯: session-scene / テスト: Failed_cover_releases_acquired_assets
+                        DiscardUnshown(session, ordered, kept);
+                        throw;
+                    }
+
                     coveredHere = true;
                 }
                 for (var i = ordered.Length - 1; i >= 0; i--)

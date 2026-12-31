@@ -50,7 +50,8 @@
 - `CanvasOrderUtility` を消しました。描画の順は、基盤が Layer の順に付けます。
 - `InvisibleGraphic` を消しました。入力を遮る板を、置かなくなったためです。
 - `[View]` 属性による注入を消しました。`Require<T>()` で受け取ります。以前は、見つからなくても警告だけで、フィールドが null のままでした。
-- ビューハンドル（`IViewHandle`、`PrefabViewHandle`、`SceneViewHandle`）を消しました。Screen はプレハブを、Session はシーンを、直接持ちます。
+- ビューハンドル（`IViewHandle`、`PrefabViewHandle`、`SceneViewHandle`、`IViewLoadContext`）を消しました。Screen はプレハブを、Session はシーンを、直接持ちます。
+- `GameScreenSceneUtility`（プレハブ用の共通のシーン）を消しました。プレハブから生成した物は、Session ごとのシーンに置かれます。
 
 ### Fixed
 

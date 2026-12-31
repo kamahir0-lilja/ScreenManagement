@@ -10,9 +10,10 @@ namespace Lilja.ScreenManagement
     /// </summary>
     internal sealed class PrefabPreload : IDisposable
     {
-        internal PrefabPreload(string key)
+        internal PrefabPreload(string key, Action<PrefabPreload> onDisposed)
         {
             _key = key;
+            _onDisposed = onDisposed;
         }
 
         internal async UniTaskVoid RunAsync(PrefabAssets assets)
@@ -61,9 +62,12 @@ namespace Lilja.ScreenManagement
             var hold = _hold;
             _hold = null;
             hold?.Dispose();
+            // 持ち主の一覧から外す。先読みと破棄を繰り返しても、一覧が増え続けないようにする
+            _onDisposed?.Invoke(this);
         }
 
         private readonly string _key;
+        private readonly Action<PrefabPreload> _onDisposed;
         private readonly CancellationTokenSource _cancellation = new();
         private PrefabHold _hold;
         private bool _disposed;

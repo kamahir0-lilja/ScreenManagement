@@ -26,7 +26,7 @@ namespace Lilja.ScreenManagement
         /// 指定されたキーのプレハブアセットをアンロードします。
         /// </summary>
         /// <remarks>
-        /// 同梱のビューハンドルは、<see cref="LoadAsync"/> が成功した1回につき、1回だけ呼び出します。
+        /// 基盤は、<see cref="LoadAsync"/> が成功した1回につき、1回だけ呼び出します。
         /// </remarks>
         /// <param name="key">対象のキー名</param>
         void Unload(string key);

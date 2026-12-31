@@ -287,6 +287,7 @@ public sealed class MenuSession : Session<MenuArgs, MenuResult>, IPreloadableSes
 - 先読みに失敗しても、例外にはなりません（ログに出ます）。出すときに、もう一度読み込みます。
 - 下を降ろす Session を上に呼んでも、先読みの握りは手放されません。空けたいときは、呼ぶ前に破棄してください。
 - 先に読めるのは、プレハブだけです。シーンは、先に読めません。
+- 先読みを呼べるのは、Session が動いている間（`RunAsync` の中と、その後）です。`OnSceneLoaded` の中では、まだ呼べません。
 
 ---
 
@@ -322,7 +323,7 @@ Session に届く通知は、次の順です。
 - 残したい状態は、Session や Screen のフィールドに持ちます。シーンとプレハブの側は、いつ作り直されてもよいように書きます。
 - **`Require<T>()` で受け取った部品は、作り直されると別の物になります。** 降ろされた後に、前の部品を使わないでください。`OnSceneLoaded` や `OnPrefabLoaded` で受け取り直します。
 - 寿命は、トークンで受け取れます。`LifetimeToken` は破棄されると、Screen の `PrefabToken` は生成した物が破棄されると、Session の `SceneToken` はシーンが降ろされると、キャンセルされます。
-- 覆われたまま閉じられる Screen（上から順にまとめて閉じられる場合）には、`ExitAsync(Closed)` は届きません。最後に届いた `ExitAsync(Paused)` の後に、`OnPrefabUnload` と `DisposeCore` が届きます。
+- 覆われたまま閉じられる Screen（上から順にまとめて閉じられる場合）には、`ExitAsync(Closed)` は届きません。最後に届いた `ExitAsync(Paused)` の後に、`OnPrefabUnload` と `DisposeCore` が届きます。同じ場合、Session にも `OnUncoveredAsync` は届きません。
 
 ### 順序の保証
 
@@ -332,6 +333,8 @@ Session に届く通知は、次の順です。
 - **降ろすとき**：上の Session から。その中では、手前の Layer の Screen の物から破棄し、最後にシーンを降ろします。
 - **作り直すとき**：下の Session から。その中では、シーンを先に用意し、奥の Layer の Screen から生成し直します。全部が揃ってから、再開が届きます。
 - **演出**：呼ぶときは、下に退場を届けてから覆い、Screen を出し終えたら覆いを外します。閉じるときは、退場を届けてから覆い、覆っている間に破棄します。
+  - シーンのアセットを持つ Session は、Screen を出さなくても、`RunAsync` が最初の待ちに入ったときに覆いを外します。`RunAsync` の最初で Screen を出しているなら、出し終えたときに外します。シーンと一緒に見せたい Screen は、`RunAsync` の最初に出してください。
+  - 見せる物（アセットのシーン、プレハブを持つ Screen）を出していない Session が先頭の間は、覆ったままです。
 
 ### 知っておくこと
 
@@ -355,6 +358,7 @@ Session に届く通知は、次の順です。
 - `disposePrevious: false` で残してあった Screen は、失敗しても破棄されません。閉じた状態に戻るので、もう一度出せます。
 - 入れ替えの場合、アセットの読み込みで失敗したときは、載っていた Screen はそのまま残ります。その後で失敗したときは、載っていた Screen はすでに閉じています。
 - `RunAsync` が例外で終わると、Session は閉じ、降ろしていた下を作り直してから、例外が `CallAsync` の `await` 側に返ります。
+- 戻るときに、降ろしてあったシーンを作り直せなかった場合は、ログに出して、シーンが無いまま再開します。次に Screen を出すときに、もう一度シーンを用意します。そこでも失敗すると、`ShowAsync` が例外になります。
 - 閉じる途中のフック（`ExitAsync`、`OnPrefabUnload`、`OnSceneUnload`、`DisposeCore`）の例外は、ログに出して、閉じる処理を続けます。
 
 **DI ライブラリと使うとき**
@@ -379,6 +383,7 @@ protected override IDisposable OnPrefabLoading() => LifetimeScope.EnqueueParent(
 - **一緒に見える入れ子は1段です。** Session と、その Layer に出した Screen までです。それより深い階層は、Session が Session を呼ぶ形（上が覆う）で作ります。
 - **途中から再開する仕組みはありません。** 待っている処理の続きは、メモリの上にしかありません。
 - **1つの Session に足せる Layer は19まで、Session のシーンと1つの Screen のプレハブに置ける Canvas は、それぞれ40まで、重ねられる Session は32段までです。** 描画の順の数値の幅のためです。
+- **アクティブなシーンは、一番上の、アセットのシーンを持つ Session のシーンになります。** 照明の設定は、アクティブなシーンに従います。下を見せたまま、UI だけのシーンを持つ Session を重ねると、見えている下のシーンの照明が、上のシーンの設定に変わります。その場合は、上の Session にシーンを宣言せず、プレハブの Screen だけにしてください。アセットのシーンを持つ Session が無くなると、呼ぶ前にアクティブだったシーンに戻します。
 - **描画の順を付けるのは Canvas だけです。** 3D の物やカメラの前後は、利用する側で決めます。順を付けるのは、読み込んだ時点にあった Canvas だけです。
 - **入力を遮るのは、Session のシーンの中にある当たり判定の部品（`BaseRaycaster` を継承した物）と、uGUI の選択だけです。** それ以外の入力（キーやパッドを直接読む処理、`OnMouseDown`、UI Toolkit など）は、`ExitAsync(Paused)` や `OnCoveredAsync` で止めてください。
   - Session のシーンの外に置いた物（シーンをまたいで残す物など）の当たり判定は、切りません。
