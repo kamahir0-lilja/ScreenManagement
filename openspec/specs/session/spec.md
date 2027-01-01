@@ -240,11 +240,11 @@ Session のシーンに元からある Canvas は、その Session のどの Lay
 
 - **WHEN** Canvas を置いたシーンを宣言した Session が、一番奥の Layer に、Canvas を持つプレハブの Screen を出す
 - **THEN** シーンの Canvas は、Screen の Canvas より奥に描かれる
-- **検証**: 自動 Scene_canvases_are_drawn_behind_all_layers
+- **検証**: 自動 Scene_canvases_are_drawn_behind_all_screens
 
 #### Scenario: シーンに、置ける数を超える Canvas がある
 
-- **WHEN** Canvas を101個置いたシーンを宣言した Session を呼ぶ
+- **WHEN** `sortingOrder` を付け直す Canvas を101個置いたシーンを宣言した Session を呼ぶ
 - **THEN** 例外になり、Session はスタックに入らず、読み込んだシーンはアンロードされる
 - **検証**: 自動 Too_many_canvases_in_scene_fails_the_call
 

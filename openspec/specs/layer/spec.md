@@ -190,7 +190,7 @@ Screen を出す途中（アセットの先読み、初期化、インスタン�
 
 #### Scenario: 描画の順を付けられないビュー
 
-- **WHEN** 1つのプレハブに置ける数（100）を超える Canvas を持つプレハブの Screen を出す
+- **WHEN** `sortingOrder` を付け直す Canvas を、上限（100個）を超えて持つプレハブの Screen を出す
 - **THEN** 例外になり、Screen は破棄される。読み込んだ直後の通知が届いていないので、アンロードする直前の通知も届かない
 - **検証**: 自動 Too_many_canvases_fails_show_without_view_hooks
 
@@ -499,3 +499,43 @@ DI ライブラリのスコープは、シーンを用意した直後と、イ�
 - **WHEN** いつも同じ `PrefabHandle` を返すローダーで、Screen を出して閉じ、同じキーの別の Screen を出す
 - **THEN** 1回目は出せて、閉じると解放される。2回目は、キーのプレハブを読み込めなかったという例外になり、プレハブのインスタンスは作られない。解放は1回だけで、キーへの参照は残らない
 - **検証**: 自動 Loader_reusing_a_disposed_handle_fails_the_show
+
+### Requirement: Canvas の順を付け直しても、1つのプレハブやシーンの中の Canvas どうしの重なり方は変わらない
+
+基盤が `sortingOrder` を付け直すのは、親に Canvas が無い Canvas と、`overrideSorting` が付いている入れ子の Canvas だけでなければならない（MUST）。World Space の Canvas と、その中の Canvas には付けない。`overrideSorting` は、基盤からは変えない。元の値の大小は保ち、元が同じ値なら、付け直した後も同じ値にする。Canvas が非アクティブでも、同じように扱う。付け直せるのは、1つのプレハブやシーンにつき、100個まで。付け直さない Canvas は、数えない。付け直した Canvas と、Sprite やパーティクル、World Space の Canvas との前後は、保たない。（合意: preserve-canvas-order）
+
+#### Scenario: 入れ子の Canvas の後ろに、親の UI がある
+
+- **WHEN** 親の Canvas の中に、`overrideSorting` を付けていない入れ子の Canvas を持つプレハブの Screen を出す
+- **THEN** 親の Canvas にだけ順が付く。入れ子の Canvas は `overrideSorting` が付いていないままで、親の中での並びのとおりに描かれる
+- **検証**: 自動 Nested_canvas_is_still_sorted_inside_its_parent
+
+#### Scenario: 切り抜く範囲の中に、入れ子の Canvas がある
+
+- **WHEN** `RectMask2D` の中に、入れ子の Canvas を持つプレハブの Screen を出す
+- **THEN** 入れ子の Canvas の中の UI も、切り抜かれる
+- **検証**: 自動 Nested_canvas_in_rect_mask_is_still_clipped
+
+#### Scenario: `sortingOrder` が同じ Canvas が、並んでいる
+
+- **WHEN** `sortingOrder` が 1、1、0 の Canvas を持つプレハブの Screen を、100 から始まる Layer に出す
+- **THEN** 付け直した値は 101、101、100 になる
+- **検証**: 自動 Canvases_with_same_order_stay_at_same_order
+
+#### Scenario: 非アクティブな入れ子の Canvas が、自分で順を決めている
+
+- **WHEN** `overrideSorting` を付けた入れ子の Canvas が非アクティブなプレハブの Screen を出し、後でその Canvas をアクティブにする
+- **THEN** その Canvas にも、Screen を出したときに、その Layer の順が付いている
+- **検証**: 自動 Inactive_nested_canvas_with_override_sorting_gets_layer_order
+
+#### Scenario: World Space の Canvas がある
+
+- **WHEN** World Space の Canvas と、その中で `overrideSorting` を付けた入れ子の Canvas（アクティブな物と、非アクティブな物）と、画面に描く Canvas を持つプレハブの Screen を出す
+- **THEN** World Space の Canvas と、その中の Canvas の値は変わらない。画面に描く Canvas には、その Layer の最初の順が付く
+- **検証**: 自動 World_space_canvas_keeps_its_order
+
+#### Scenario: 入れ子の Canvas が、たくさんある
+
+- **WHEN** 1つの Canvas の中に、`overrideSorting` を付けていない入れ子の Canvas を100個持つプレハブの Screen を出す
+- **THEN** 例外にならずに出る
+- **検証**: 自動 Nested_canvases_do_not_count_toward_the_limit
