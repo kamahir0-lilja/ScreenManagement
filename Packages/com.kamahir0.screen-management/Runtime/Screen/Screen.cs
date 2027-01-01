@@ -9,6 +9,8 @@ namespace Lilja.ScreenManagement
     /// <typeparam name="TResult">結果の型。要らなければ <see cref="Screen{TArgs}"/></typeparam>
     public abstract class Screen<TArgs, TResult> : ScreenBase
     {
+        private UniTaskCompletionSource<TResult> _completion = new();
+
         /// <summary> この Screen の結果を待つ。結果が出ないまま破棄されると、キャンセルになる </summary>
         public async UniTask<TResult> WaitForResultAsync(
             CancellationToken cancellationToken = default
@@ -56,8 +58,6 @@ namespace Lilja.ScreenManagement
 
         /// <summary> キャンセルで終わらせる。待っている側に、キャンセルの例外が届く </summary>
         protected void Cancel() => _completion.TrySetCanceled();
-
-        private UniTaskCompletionSource<TResult> _completion = new();
 
         internal ScreenAssignment AssignTo(SessionLayer layer, TArgs args, bool disposePrevious) =>
             new(

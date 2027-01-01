@@ -42,6 +42,8 @@ namespace Lilja.ScreenManagement
 
         #endregion
 
+        internal ScreenCore Core { get; }
+
         private protected ScreenBase()
         {
             Core = new ScreenCore(this);
@@ -112,8 +114,6 @@ namespace Lilja.ScreenManagement
         #endregion
 
         #region 基盤から呼ぶ口
-
-        internal ScreenCore Core { get; }
 
         internal abstract void ResetResult();
 

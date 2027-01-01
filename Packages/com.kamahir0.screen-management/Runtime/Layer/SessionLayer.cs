@@ -15,6 +15,11 @@ namespace Lilja.ScreenManagement
         /// <summary> 出ている Screen。出ていなければ null </summary>
         public ScreenBase Current => Screen?.Owner;
 
+        /// <summary> スタック全体で、奥から数えた番号。描画の順は、これで決まる </summary>
+        internal int Number { get; }
+
+        internal ScreenCore Screen { get; set; }
+
         internal SessionLayer(SessionBase session, int number)
         {
             Session = session;
@@ -34,10 +39,5 @@ namespace Lilja.ScreenManagement
             ArgumentNullException.ThrowIfNull(screen);
             return screen.AssignTo(this, args, disposePrevious);
         }
-
-        /// <summary> スタック全体で、奥から数えた番号。描画の順は、これで決まる </summary>
-        internal int Number { get; }
-
-        internal ScreenCore Screen { get; set; }
     }
 }

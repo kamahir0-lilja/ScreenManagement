@@ -31,16 +31,6 @@ namespace Lilja.ScreenManagement
         private string _operation;
         private static int _sceneSerial;
 
-        internal SessionContext(SessionOptions options)
-        {
-            Transition = options?.Transition;
-            PrefabLoader = options?.PrefabLoader ?? new ResourcesPrefabLoader();
-            SceneLoader = options?.SceneLoader ?? new DefaultSceneLoader();
-            PrefabCache = new PrefabCache(PrefabLoader);
-            // 書き込める型に戻せないように、包んで見せる
-            Sessions = new ReadOnlyCollection<SessionBase>(_sessions);
-        }
-
         internal IReadOnlyList<SessionCore> Stack => _stack;
 
         internal SessionCore Top => _stack.Count > 0 ? _stack[^1] : null;
@@ -66,6 +56,16 @@ namespace Lilja.ScreenManagement
 
         /// <summary> 最後に見た、最前面の Session での選択 </summary>
         internal GameObject LastAllowedSelection { get; set; }
+
+        internal SessionContext(SessionOptions options)
+        {
+            Transition = options?.Transition;
+            PrefabLoader = options?.PrefabLoader ?? new ResourcesPrefabLoader();
+            SceneLoader = options?.SceneLoader ?? new DefaultSceneLoader();
+            PrefabCache = new PrefabCache(PrefabLoader);
+            // 書き込める型に戻せないように、包んで見せる
+            Sessions = new ReadOnlyCollection<SessionBase>(_sessions);
+        }
 
         internal void Push(SessionCore session)
         {

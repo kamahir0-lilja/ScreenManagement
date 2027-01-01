@@ -41,6 +41,10 @@ namespace Lilja.ScreenManagement
 
         #endregion
 
+        internal SessionCore Core { get; }
+
+        internal virtual string Label => GetType().Name;
+
         private protected SessionBase()
         {
             Core = new SessionCore(this);
@@ -162,10 +166,6 @@ namespace Lilja.ScreenManagement
         #endregion
 
         #region 基盤から呼ぶ口
-
-        internal SessionCore Core { get; }
-
-        internal virtual string Label => GetType().Name;
 
         internal BelowMode GetBelowMode() => BelowMode;
 

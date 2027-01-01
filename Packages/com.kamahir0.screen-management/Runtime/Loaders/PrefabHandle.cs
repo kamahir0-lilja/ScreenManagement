@@ -10,6 +10,8 @@ namespace Lilja.ScreenManagement
         /// <summary> 読み込んだプレハブ。Dispose した後は null </summary>
         public GameObject Prefab { get; private set; }
 
+        private Action _release;
+
         /// <summary> プレハブと、アセットを解放する処理を渡して作る。解放が要らなければ、処理は省く </summary>
         public PrefabHandle(GameObject prefab, Action release = null)
         {
@@ -31,7 +33,5 @@ namespace Lilja.ScreenManagement
             _release = null;
             release?.Invoke();
         }
-
-        private Action _release;
     }
 }
