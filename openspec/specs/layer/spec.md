@@ -228,28 +228,6 @@ Screen を出す、入れ替える、閉じる操作と、Layer を足す操作�
 - **THEN** ルートの入口と、差し替える物（演出、ローダー）と、Screen の結果を待つメソッドのほかは、外から呼べない
 - **検証**: 自動 Screens_can_be_operated_only_from_inside
 
-### Requirement: Layer は、場所を表す値
-
-Layer は、持ち主の Session と、奥から数えた番号だけを持つ、変わらない値でなければならない（MUST）。同じ Layer を指す値どうしは等しい。値からは、持ち主、番号、今載っている Screen を読める。Screen からも、載っている Layer を同じ値で読める。どの Layer も指していない値は、操作に使えない。持ち主の Session が閉じた後の値は、どの Layer も指さない。
-
-#### Scenario: 同じ Layer を指す値を比べる
-
-- **WHEN** Session が Layer を2つ足し、足したときに受け取った値と、Session の Layer の一覧から読んだ値を比べる
-- **THEN** 同じ Layer を指す値は等しく、別の Layer を指す値は等しくない。値から、番号、持ち主、今載っている Screen を読める。Screen からも、載っている Layer を同じ値で読め、出ていない間は無い
-- **検証**: 自動 Layer_values_are_equal_when_they_point_to_same_layer
-
-#### Scenario: どの Layer も指していない値を使う
-
-- **WHEN** どの Layer も指していない値から割り当てを作る、または、その値を「閉じる」に渡す
-- **THEN** 例外になる。その値は、持ち主も、載っている Screen も持たない
-- **検証**: 自動 Default_layer_value_is_rejected
-
-#### Scenario: 持ち主の Session が閉じた後の値を読む
-
-- **WHEN** Session が足した Layer の値を、外で持ち続け、Session が閉じた後に読む
-- **THEN** その値は、今ある Layer を指していないと答え、載っている Screen も持たない
-- **検証**: 自動 Layer_value_becomes_invalid_when_session_closes
-
 ### Requirement: Screen と Session は、部品を型で受け取る
 
 Screen は、プレハブのインスタンスの中から、Session は、自分のシーンの中から、コンポーネントを型で指定して受け取れなければならない（MUST）。子も、非アクティブな物も探す。見つからないとき、探す先が無いとき（生成する前、アンロードされた後）は、例外にする。Session は、Screen のプレハブのインスタンスの中は、探さない。基盤は、受け取るコンポーネントの型も、ロジックの置き場も定めない。（要件: C3、C4）
@@ -283,28 +261,6 @@ Screen は、プレハブのインスタンスの中から、Session は、自�
 - **WHEN** 空のシーンを持つ Session が、Screen を閉じた直後（インスタンスの破棄が済む前）に、その Screen のプレハブにしか無い型のコンポーネントを受け取ろうとする
 - **THEN** 例外になる。破棄を待っている物のコンポーネントは、返らない
 - **検証**: 自動 Session_does_not_receive_parts_of_screen_just_closed
-
-### Requirement: 描画の順は、Layer の通し番号で付ける
-
-基盤は、Session のシーンと、足した Layer に、スタックにある Session を通して、下から順に通し番号を付けなければならない（MUST）。Session のシーンが、その Session の最初の番号を使い、足した Layer が、その続きを使う。上に呼んだ Session は、背後の Session が使っている番号の続きから始める。Canvas の順は「通し番号 × 100 + その中での順」にする。通し番号は 326 まで（Canvas の順の数値の上限のため）。Session ごとの Layer の数と、重ねる Session の数には、これとは別の上限を設けない。`SessionLayer` の番号は、Session の中の番号のままにする。（要件: C6）
-
-#### Scenario: 2つの Layer を持つ Session の上に、Session を呼ぶ
-
-- **WHEN** Session が Layer を2つ足して、それぞれに Canvas を持つ Screen を出し、その上に Screen を1つ持つ Session を呼ぶ。上を閉じた後に、Layer をもう1つ足して Screen を出す
-- **THEN** 背後の2つの Layer の Canvas の順は 100 からと 200 から。上の Session の Screen は 400 から（シーンが通し番号 3、Layer が 4）。上を閉じた後に足した Layer は 300 から。`SessionLayer` の番号は、0 と 1 のまま
-- **検証**: 自動 Canvas_order_follows_layer_serial_across_sessions
-
-#### Scenario: 通し番号の上限まで、Layer を足す
-
-- **WHEN** 1つの Session に、Layer を326枚足し、最後の Layer に Screen を出す。その後、もう1枚足そうとする
-- **THEN** 326枚目の Layer の Canvas の順は 32600 から。327枚目は、例外になる
-- **検証**: 自動 Session_can_add_layers_up_to_the_total_limit
-
-#### Scenario: 通し番号を使い切った状態で、Session を呼ぶ
-
-- **WHEN** Layer を326枚足した Session の上に、Session を呼ぶ
-- **THEN** 呼び出しは例外になり、呼んだ Session はスタックに入らない
-- **検証**: 自動 Session_cannot_be_called_when_no_layer_serial_is_left
 
 ### Requirement: Screen が持てるのは、プレハブ1つ
 
@@ -539,3 +495,53 @@ DI ライブラリのスコープは、シーンを用意した直後と、イ�
 - **WHEN** 1つの Canvas の中に、`overrideSorting` を付けていない入れ子の Canvas を100個持つプレハブの Screen を出す
 - **THEN** 例外にならずに出る
 - **検証**: 自動 Nested_canvases_do_not_count_toward_the_limit
+
+### Requirement: 描画の順は、Layer の番号で決まる
+
+Session は、呼ばれたときに、シーンが載る Layer を1つ取らなければならない（MUST）。シーンを宣言しない Session も、1つ取る。新しい Layer の番号は、シーンの Layer も、後から足す Layer も、スタックの一番手前の Layer の番号に1を足した物にする。スタックが空なら 0 にする。Canvas の順は「Layer の番号 × 100 + その中での順」にする。シーンやプレハブを再生成したときも、同じ順を付ける。Layer の順に重なるのは、Render Mode と、描くカメラと、Sorting Layer が同じ Canvas どうしで、基盤は、これらを変えない。番号は 326 まで（Canvas の順の数値の上限のため）。Session ごとの Layer の数と、重ねる Session の数には、これとは別の上限を設けない。番号は、利用者に見せない。（要件: C6、合意: unify-session-layer）
+
+#### Scenario: 2つの Layer を足した Session の上に、Session を呼ぶ
+
+- **WHEN** Session が Layer を2つ足して、それぞれに Canvas を持つ Screen を出し、その上に Screen を1つ持つ Session を呼ぶ。上を閉じた後に、Layer をもう1つ足して Screen を出す
+- **THEN** 背後の2つの Layer の Canvas の順は 100 からと 200 から。上の Session の Screen は 400 から（シーンの Layer が 3、足した Layer が 4）。上を閉じた後に足した Layer は 300 から
+- **検証**: 自動 Canvas_order_follows_layer_number_across_sessions
+
+#### Scenario: 上に呼んだ Session の、シーンと Screen が、再生成される
+
+- **WHEN** Session の上に、Canvas を置いたシーンを宣言した Session を呼び、Layer を1つ足して Screen を出す。その上に、背後をアンロードする Session を呼び、それが閉じる
+- **THEN** シーンの Canvas の順は 100 から、Screen の Canvas の順は 200 からで、再生成した後も変わらない
+- **検証**: 自動 Canvas_order_follows_layer_number_before_and_after_reload
+
+#### Scenario: 番号の上限まで、Layer を足す
+
+- **WHEN** 1つの Session に、Layer を326枚足し、最後の Layer に Screen を出す。その後、もう1枚足そうとする
+- **THEN** 326枚目の Layer の Canvas の順は 32600 から。327枚目は、例外になる
+- **検証**: 自動 Session_can_add_layers_up_to_the_total_limit
+
+#### Scenario: 番号を使い切った状態で、Session を呼ぶ
+
+- **WHEN** Layer を326枚足した Session の上に、Session を呼ぶ
+- **THEN** 呼び出しは例外になり、呼んだ Session はスタックに入らない。背後の Session には、何も届かない
+- **検証**: 自動 Session_cannot_be_called_when_no_layer_number_is_left
+
+### Requirement: Layer は、重なりの1段
+
+Layer は、重なりの1段でなければならない（MUST）。載せられるのは、Session のシーンか、Screen 1つだけで、Screen を出していない Layer は空になる。利用者に見せるのは、Session が足した Layer だけにする。シーンの Layer には Screen を出せないので、Session の Layer の一覧に入れない。利用者は、Layer から、持ち主の Session、今出ている Screen、まだ使えるかを読める。Screen からも、出ている Layer を読める。持ち主の Session が閉じた Layer は、使えない。（合意: unify-session-layer）
+
+#### Scenario: 足した Layer を読む
+
+- **WHEN** Session が Layer を2つ足し、奥の Layer に Screen を出し、閉じる
+- **THEN** 足す前の Layer の一覧は空で、足した後は、足した Layer が奥から順に並ぶ。Layer からは、持ち主の Session と、今出ている Screen を読める。Screen からは、出ている Layer を読め、出ていない間は無い
+- **検証**: 自動 Layer_tells_its_session_and_current_screen
+
+#### Scenario: 持ち主の Session が閉じた後に、Layer を読む
+
+- **WHEN** Session が足した Layer を、外で持ち続け、Session が閉じた後に読む
+- **THEN** その Layer は、使えないと答え、出ている Screen も無い
+- **検証**: 自動 Layer_becomes_invalid_when_session_closes
+
+#### Scenario: Layer の代わりに、null を渡す
+
+- **WHEN** Layer に出ていない Screen の Layer（null）を、出す、出して待つ、閉じる、のそれぞれに渡す
+- **THEN** どれも、Layer が null だと分かる例外になる
+- **検証**: 自動 Null_layer_is_rejected
