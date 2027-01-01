@@ -26,7 +26,7 @@ Unity 7（7000.0）以降と、[UniTask](https://github.com/Cysharp/UniTask) 2.5
 
 プレハブを Addressables から読み込むなら、`com.unity.addressables` も入れます。
 
-すぐに動かして見たいときは、Package Manager のこのパッケージのページにある **Samples** から「Basic」を取り込み、`Basic.unity` を開いて再生してください。タイトル、メニュー、確認のポップアップが動きます。
+すぐに動かして見たいときは、Package Manager のこのパッケージのページにある **Samples** から「Basic」を取り込み、`Basic.unity` を開いて再生してください。タイトル、メニュー、確認のポップアップが動きます。実際のゲームに近い流れは、「Social Game」（`SocialGame.unity`）にあります。枠を出したままのタブの切り替え、メニューをアンロードして始まるバトル、どこからでもホームへ戻る移動の例です。
 
 ## 考え方
 

@@ -22,6 +22,11 @@
       "displayName": "Basic",
       "description": "Title, menu with layers, and a confirmation popup.",
       "path": "Samples~/Basic"
+    },
+    {
+      "displayName": "Social Game",
+      "description": "Tabs inside a persistent frame, battles that unload the menus, and a way home from anywhere.",
+      "path": "Samples~/SocialGame"
     }
   ],
   "repository": {

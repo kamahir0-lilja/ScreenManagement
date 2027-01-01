@@ -1,0 +1,57 @@
+using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using Lilja.ScreenManagement;
+
+namespace SocialGameSample
+{
+    // アプリ全体の流れ。タイトル、アウトゲーム、ログアウトしたらタイトル、と繰り返す。
+    // 呼び出しの全体は、次のとおり
+    //   AppSession
+    //     TitleScreen
+    //     OutGameSession         HomeTab、CharacterTab、ShopTab の3つのタブ
+    //       QuestSession         ホームの「Play」から
+    //         StageSelectScreen
+    //         BattleSession
+    public sealed class AppSession(GoHomeButton goHomeButton) : Session<ValueTuple>
+    {
+        protected override async UniTask RunAsync(
+            ValueTuple args,
+            CancellationToken cancellationToken
+        )
+        {
+            while (true)
+            {
+                await CallAsync(new TitleScreen(), default, cancellationToken);
+                await PlayAsync(new PlayerData(), cancellationToken);
+            }
+        }
+
+        // ログアウトするまで、アウトゲームを呼ぶ
+        private async UniTask PlayAsync(PlayerData player, CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                // ボタンが押されたら、アウトゲームに渡したトークンをキャンセルする。
+                // バトル中でもポップアップが出ていても、上の画面から順に閉じて、下の catch に来る
+                using var goHome = CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken
+                );
+                goHomeButton.Show(goHome.Cancel);
+                try
+                {
+                    await CallAsync(new OutGameSession(player), default, goHome.Token);
+                    return;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // もう一度アウトゲームを呼ぶと、ホームから始まる
+                }
+                finally
+                {
+                    goHomeButton.Hide();
+                }
+            }
+        }
+    }
+}
