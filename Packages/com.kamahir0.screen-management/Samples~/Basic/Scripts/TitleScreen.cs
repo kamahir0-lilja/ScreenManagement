@@ -7,6 +7,8 @@ namespace BasicSample
     // プレハブだけの画面。引数は、ボタンに出す文字
     public sealed class TitleScreen : Screen<string>
     {
+        private string _label;
+
         protected override string GetPrefabKey(string label) => "BasicSample/Title";
 
         protected override UniTask InitializeAsync(
@@ -25,7 +27,5 @@ namespace BasicSample
             // Complete を呼ぶと、呼んだ側の await が再開する
             view.StartButton.onClick.AddListener(Complete);
         }
-
-        private string _label;
     }
 }

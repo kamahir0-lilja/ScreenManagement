@@ -8,6 +8,8 @@ namespace BasicSample
     // 出たままのヘッダー。表示を変えるメソッドを、Session に向けて公開する
     public sealed class MenuHeaderScreen : Screen<string>
     {
+        private string _title;
+
         public void SetTitle(string title)
         {
             _title = title;
@@ -30,7 +32,5 @@ namespace BasicSample
 
         // 再生成されたときも、今のタイトルを出す
         protected override void OnPrefabInstantiated() => SetTitle(_title);
-
-        private string _title;
     }
 }

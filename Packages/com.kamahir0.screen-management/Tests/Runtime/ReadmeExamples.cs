@@ -45,6 +45,8 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class TitleScreen : Screen<string, int>
     {
+        private string _label;
+
         protected override string GetPrefabKey(string label) => "Screens/Title";
 
         protected override UniTask InitializeAsync(
@@ -64,8 +66,6 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
             // 結果を返す。この画面が閉じて、呼んだ側の await が再開する
             view.StartButton.onClick.AddListener(() => Complete(3));
         }
-
-        private string _label;
     }
 
     // TitleView.cs に書く。画面の流れは知らない
@@ -205,6 +205,9 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class FieldSession : Session<ValueTuple>
     {
+        private int _winCount;
+        private UniTaskCompletionSource<int> _encounter = new();
+
         protected override string GetSceneName(ValueTuple args) => "Field";
 
         // 最初と、再生成のたびに呼ばれる
@@ -235,9 +238,6 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
                 Require<FieldDirector>().ShowWinCount(_winCount);
             }
         }
-
-        private int _winCount;
-        private UniTaskCompletionSource<int> _encounter = new();
     }
 
     #endregion

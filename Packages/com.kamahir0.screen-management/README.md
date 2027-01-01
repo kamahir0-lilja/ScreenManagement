@@ -115,6 +115,8 @@ public sealed class AppSession : Session<ValueTuple>
 ```csharp
 public sealed class TitleScreen : Screen<string, int>
 {
+    private string _label;
+
     protected override string GetPrefabKey(string label) => "Screens/Title";
 
     protected override UniTask InitializeAsync(string label, CancellationToken cancellationToken)
@@ -131,8 +133,6 @@ public sealed class TitleScreen : Screen<string, int>
         // 結果を返す。この画面が閉じて、呼んだ側の await が再開する
         view.StartButton.onClick.AddListener(() => Complete(3));
     }
-
-    private string _label;
 }
 
 // TitleView.cs に書く。画面の流れは知らない
@@ -291,6 +291,9 @@ Session を呼ぶと、呼んだ側は背後に回ります。呼ばれた側が
 ```csharp
 public sealed class FieldSession : Session<ValueTuple>
 {
+    private int _winCount;
+    private UniTaskCompletionSource<int> _encounter = new();
+
     protected override string GetSceneName(ValueTuple args) => "Field";
 
     // 最初と、再生成のたびに呼ばれる
@@ -318,9 +321,6 @@ public sealed class FieldSession : Session<ValueTuple>
             Require<FieldDirector>().ShowWinCount(_winCount);
         }
     }
-
-    private int _winCount;
-    private UniTaskCompletionSource<int> _encounter = new();
 }
 ```
 
@@ -410,6 +410,8 @@ Session の中で共有する物は、Session のシーンに置いたスコー�
 ```csharp
 public sealed class BattleHudScreen : Screen<int>
 {
+    private readonly Func<LifetimeScope> _getParent;
+
     public BattleHudScreen(Func<LifetimeScope> getParent)
     {
         _getParent = getParent;
@@ -424,8 +426,6 @@ public sealed class BattleHudScreen : Screen<int>
         scope.parentReference.Object = _getParent();
         scope.Build();
     }
-
-    private readonly Func<LifetimeScope> _getParent;
 }
 
 // BattleSession の中。再生成のたびに呼ばれるので、そのときのシーンのスコープを渡せる
