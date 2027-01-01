@@ -330,7 +330,7 @@ Screen が持てる Unity の側の物は、プレハブ1つでなければな�
 
 ### Requirement: プレハブのアセットは、参照の数で読み込み、解放する
 
-基盤は、プレハブのアセットを、キーごとの参照の数で管理しなければならない（MUST）。最初の参照で読み込み、最後の参照が手放されたら、ローダーに解放を頼む。同じキーを同時に参照しようとしても、読み込みは1回にまとめる。読み込みの途中で参照が全部手放されたら、読み込みが終わってから、解放を頼む。ローダーへの解放は、読み込みに成功したキーにだけ、1回の読み込みにつき1回頼む。
+基盤は、プレハブのアセットを、キーごとの参照の数で管理しなければならない（MUST）。最初の参照で読み込み、最後の参照が手放されたら、ローダーが返した `PrefabHandle` を破棄して、解放を頼む。同じキーを同時に参照しようとしても、読み込みは1回にまとめる。読み込みの途中で参照が全部手放されたら、読み込みが終わってから、解放を頼む。解放は、ローダーが `PrefabHandle` を返した読み込みにつき、1回だけ頼む。ローダーが例外を投げた読み込みでは、頼まない。
 
 #### Scenario: 読み込みの途中に、同じキーをもう一度参照する
 
@@ -408,46 +408,6 @@ Session は、プレハブのアセットを、出す前に読んでおけなけ
 - **THEN** 読み込みを試すのは1回で、失敗のログも1回だけ出る
 - **検証**: 自動 Preload_failure_of_repeated_key_is_logged_once
 
-### Requirement: ローダーは、読み込み1回につき、解放する物を返す
-
-プレハブのローダー（`IPrefabLoader`）は、読み込んだプレハブと、その読み込みの分を解放する物を、組で返さなければならない（MUST）。解放が要らないローダーは、解放する物を返さなくてよい。ローダーは、参照を数えない。基盤が、キーごとに、返された物を1つ持ち、最後の利用者が手放したときに、1回だけ破棄する。同梱の Addressables のローダーは、読み込み1回につき Addressables のハンドルを1つ持ち、返した物が破棄されたとき、読み込めなかったとき、待つのをやめたときに、そのハンドルを解放する。（要件: C7）
-
-#### Scenario: 解放する物を返さないローダー
-
-- **WHEN** 解放する物を返さないローダーで、Screen を出して閉じ、同じキーの別の Screen を出す
-- **THEN** どちらも出せる。最後の1つが手放した後は、読み込み直す
-- **検証**: 自動 Loader_without_release_works
-
-#### Scenario: Addressables のローダーで、読み込んで、返された物を破棄する
-
-- **WHEN** Addressables のローダーでプレハブを読み込み、返された物を2回破棄する
-- **THEN** 読み込むと、Addressables の参照が1つ増える。1回目の破棄で、元の数に戻る。2回目の破棄では、変わらない
-- **検証**: 自動 Load_holds_one_handle_and_release_gives_it_back_once
-
-#### Scenario: Addressables のローダーで、同じキーを2回読み込む
-
-- **WHEN** Addressables のローダーで、同じキーを2回読み込み、返された物を1つずつ破棄する
-- **THEN** 読み込むたびに、Addressables の参照が1つ増える。破棄するたびに、1つ減り、最後は元の数に戻る
-- **検証**: 自動 Each_load_holds_its_own_handle
-
-#### Scenario: Addressables の読み込みを、待つのをやめる
-
-- **WHEN** Addressables のローダーで読み込みを始め、終わる前にキャンセルする
-- **THEN** 読み込みはキャンセルの例外になる。読み込みそのものが終わった後に、ハンドルは残っていない
-- **検証**: 自動 Canceled_load_does_not_leave_a_handle
-
-#### Scenario: Addressables のローダーで、無いキーを読み込む
-
-- **WHEN** Addressables のローダーで、登録されていないキーを読み込む
-- **THEN** 例外になる
-- **検証**: 自動 Unknown_key_fails
-
-#### Scenario: Addressables のローダーを使って、同じキーの Screen を2つ出す
-
-- **WHEN** Addressables のローダーを渡したコンテキストで、同じキーの Screen を2つの Layer に出し、1つずつ閉じる
-- **THEN** 出している間、Addressables の参照は1つだけ増えている。1つ閉じても、変わらない。最後の1つを閉じると、元の数に戻る
-- **検証**: 自動 Screen_holds_the_asset_only_while_shown
-
 ### Requirement: DI のスコープを、生成した直後のフックで組み立てられる
 
 DI ライブラリのスコープは、シーンを用意した直後と、インスタンスを生成した直後のフックの中で、親を指定して組み立てられなければならない（MUST）。シーンが先に用意され、奥の Layer から生成されるので、再生成の後も親子の順が守られる。（要件: C5）
@@ -469,3 +429,63 @@ DI ライブラリのスコープは、シーンを用意した直後と、イ�
 - **WHEN** Screen の、インスタンスを生成した直後のフックが例外を投げる
 - **THEN** 出す操作は失敗する。インスタンスは残らず、読み込んだアセットは手放される。失敗した直後に Session が同じ型のコンポーネントを探しても、破棄を待っている物からは返らない
 - **検証**: 自動 Instantiated_hook_failure_destroys_the_instance
+
+### Requirement: ローダーは、読み込み1回につき、`PrefabHandle` を1つ返す
+
+プレハブのローダー（`IPrefabLoader`）は、読み込み1回につき、`PrefabHandle` を1つ返さなければならない（MUST）。`PrefabHandle` は、読み込んだプレハブを持ち、破棄すると、その読み込みの分を解放する。解放が要らないローダーは、解放する処理を渡さずに作る。（要件: C7、合意: prefab-handle）
+
+#### Scenario: 解放が要らないローダー
+
+- **WHEN** 解放する処理を渡さずに `PrefabHandle` を返すローダーで、Screen を出して閉じ、同じキーの別の Screen を出す
+- **THEN** どちらも出せる。最後の1つが手放した後は、読み込み直す
+- **検証**: 自動 Loader_without_release_works
+
+### Requirement: `PrefabHandle` は、基盤が破棄する
+
+ローダーは、参照を数えない。基盤が、キーごとに `PrefabHandle` を1つ持ち、最後の参照が手放されたときに破棄しなければならない（MUST）。`PrefabHandle` を何度破棄しても、解放は1回だけ行う。ローダーが null か、プレハブの無い `PrefabHandle` を返したら、読み込めなかったとして扱う。（要件: C7）
+
+#### Scenario: 2回破棄する
+
+- **WHEN** 解放する処理を渡して作った `PrefabHandle` を、2回破棄する
+- **THEN** 渡した処理は、1回だけ呼ばれる
+- **検証**: 自動 Prefab_handle_releases_only_once
+
+#### Scenario: ローダーが、プレハブを返さない
+
+- **WHEN** ローダーが、null か、プレハブの無い `PrefabHandle` を返すキーで、Screen を出す
+- **THEN** どちらも、キーのプレハブを読み込めなかったという例外になる。返された `PrefabHandle` は破棄され、キーへの参照は残らない
+- **検証**: 自動 Loader_returning_no_prefab_fails_the_show
+
+### Requirement: Addressables のローダーは、読み込み1回につき、Addressables のハンドルを1つ持つ
+
+同梱の Addressables のローダーは、読み込み1回につき Addressables のハンドルを1つ持ち、返した `PrefabHandle` が破棄されたとき、読み込めなかったとき、待つのをやめたときに、そのハンドルを解放しなければならない（MUST）。（要件: C7）
+
+#### Scenario: Addressables のローダーで、読み込んで、返された `PrefabHandle` を破棄する
+
+- **WHEN** Addressables のローダーでプレハブを読み込み、返された `PrefabHandle` を2回破棄する
+- **THEN** 読み込むと、Addressables の参照が1つ増える。1回目の破棄で、元の数に戻る。2回目の破棄では、変わらない
+- **検証**: 自動 Load_holds_one_handle_and_release_gives_it_back_once
+
+#### Scenario: Addressables のローダーで、同じキーを2回読み込む
+
+- **WHEN** Addressables のローダーで、同じキーを2回読み込み、返された `PrefabHandle` を1つずつ破棄する
+- **THEN** 読み込むたびに、Addressables の参照が1つ増える。破棄するたびに、1つ減り、最後は元の数に戻る
+- **検証**: 自動 Each_load_holds_its_own_handle
+
+#### Scenario: Addressables の読み込みを、待つのをやめる
+
+- **WHEN** Addressables のローダーで読み込みを始め、終わる前にキャンセルする
+- **THEN** 読み込みはキャンセルの例外になる。読み込みそのものが終わった後に、Addressables のハンドルは残っていない
+- **検証**: 自動 Canceled_load_does_not_leave_a_handle
+
+#### Scenario: Addressables のローダーで、無いキーを読み込む
+
+- **WHEN** Addressables のローダーで、登録されていないキーを読み込む
+- **THEN** 例外になる
+- **検証**: 自動 Unknown_key_fails
+
+#### Scenario: Addressables のローダーを使って、同じキーの Screen を2つ出す
+
+- **WHEN** Addressables のローダーを渡したコンテキストで、同じキーの Screen を2つの Layer に出し、1つずつ閉じる
+- **THEN** 出している間、Addressables の参照は1つだけ増えている。1つ閉じても、変わらない。最後の1つを閉じると、元の数に戻る
+- **検証**: 自動 Screen_holds_the_asset_only_while_shown
