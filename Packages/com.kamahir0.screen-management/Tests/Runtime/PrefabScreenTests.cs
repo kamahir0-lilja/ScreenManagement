@@ -599,6 +599,45 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(1, releaseCount, "プレハブが無くても、返された物は破棄する");
             });
 
+        [UnityTest]
+        public IEnumerator Loader_reusing_a_disposed_handle_fails_the_show() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var key = TestPrefabs.Custom("Reused");
+                var log = new EventLog();
+                var releaseCount = 0;
+                var handle = new PrefabHandle(TestPrefabs.Get(key), () => releaseCount++);
+                var context = new SessionContext(
+                    new SessionOptions { PrefabLoader = new FixedPrefabLoader(handle) }
+                );
+                var first = new ProbeScreen("First", log, key);
+                var second = new ProbeScreen("Second", log, key);
+                var instantiated = false;
+                second.OnInstantiated = () => instantiated = true;
+                Exception caught = null;
+
+                await Run(context, async session =>
+                {
+                    var layer = session.NewLayer();
+                    await layer.ShowAsync(first, "a");
+                    Assert.IsTrue(first.Root != null, "1回目は、渡したプレハブから生成されている");
+                    Assert.AreEqual(0, releaseCount, "出ている間は、解放しない");
+
+                    await layer.CloseAsync();
+                    Assert.AreEqual(1, releaseCount, "閉じたら、解放する");
+
+                    // ローダーは、破棄済みの同じ PrefabHandle をもう一度返す
+                    caught = await TestAsync.Settle(layer.ShowAsync(second, "b"), "出す");
+                });
+
+                Assert.IsInstanceOf<FileNotFoundException>(caught);
+                StringAssert.Contains(key, caught.Message, "どのキーの話かが分かる");
+                Assert.IsFalse(instantiated, "解放したプレハブから、生成してはいけない");
+                Assert.IsTrue(handle.Prefab == null, "破棄した後は、プレハブを持たない");
+                Assert.AreEqual(1, releaseCount, "解放は、2回行わない");
+                Assert.AreEqual(0, context.PrefabCache.ReferencedKeyCount);
+            });
+
         [Test]
         public void Prefab_handle_releases_only_once()
         {

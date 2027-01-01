@@ -396,7 +396,7 @@ await SessionRoot.RunAsync(new AppSession(), options: options, cancellationToken
 - Layer の Screen の入れ替えでは、演出は使われません。使うときは `ShowAsync(transition, layer.With(...))` と書きます。
 - 演出を使わないと、画面が切り替わる間に、何も無い画面が見えることがあります。
 
-`SessionOptions` では、プレハブとシーンのローダーも選べます。Addressables なら `PrefabLoader = new AddressablePrefabLoader()` です。独自のローダーは、`IPrefabLoader` と `ISceneLoader` を実装して渡します。`IPrefabLoader` は、読み込んだプレハブを `PrefabHandle` で返します。解放が要るなら、`new PrefabHandle(prefab, () => 解放する処理)` のように、解放する処理を渡します。そのプレハブを使う Screen と先読みが無くなると、1回だけ呼ばれます。読み込めなければ、例外を投げます。
+`SessionOptions` では、プレハブとシーンのローダーも選べます。Addressables なら `PrefabLoader = new AddressablePrefabLoader()` です。独自のローダーは、`IPrefabLoader` と `ISceneLoader` を実装して渡します。`IPrefabLoader` は、読み込んだプレハブを `PrefabHandle` で返します。解放が要るなら、`new PrefabHandle(prefab, () => 解放する処理)` のように、解放する処理を渡します。そのプレハブを使う Screen と先読みが無くなると、1回だけ呼ばれます。`PrefabHandle` は、頼まれるたびに新しく作ります。前に返した物は、使われなくなると破棄されるので、使い回すと読み込みに失敗します。読み込めなければ、例外を投げます。
 
 ## DI と一緒に使う
 
