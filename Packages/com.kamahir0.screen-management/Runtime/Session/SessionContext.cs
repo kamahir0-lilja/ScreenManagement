@@ -79,6 +79,22 @@ namespace Lilja.ScreenManagement
             _sessions.Remove(session.Owner);
         }
 
+        /// <summary> スタックの一番手前に重ねる Layer を作る。シーンにも、足す Layer にも使う。Session に持たせるのは、呼んだ側 </summary>
+        internal SessionLayer CreateFrontLayer(SessionBase session)
+        {
+            // 経緯: unify-session-layer / テスト: Canvas_order_follows_layer_number_across_sessions
+            var number = Top == null ? 0 : Top.FrontLayer.Number + 1;
+            // 経緯: unify-session-layer / テスト: Session_can_add_layers_up_to_the_total_limit, Session_cannot_be_called_when_no_layer_number_is_left
+            if (number > CanvasOrder.MaxLayerNumber)
+            {
+                throw new ScreenOperationException(
+                    $"Layer を使い切りました。スタックにある Session のシーンと、足した Layer は、合わせて {CanvasOrder.MaxLayerNumber + 1} までです。"
+                );
+            }
+
+            return new SessionLayer(session, number);
+        }
+
         /// <summary> 操作を始める。別の操作の途中なら例外。戻り値の Dispose で終わる </summary>
         // 待たせずに拒む。待たせると、フックの中から操作したときに、互いに待ち合って止まる
         // 経緯: session-screen-layer / テスト: Operation_from_hook_is_rejected_instead_of_hanging

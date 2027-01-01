@@ -14,8 +14,8 @@ namespace Lilja.ScreenManagement
         /// <summary> 属しているコンテキスト。呼ばれる前は null </summary>
         public SessionContext Context => Core.Context;
 
-        /// <summary> 足した Layer。奥から手前の順 </summary>
-        public IReadOnlyList<SessionLayer> Layers => Core.LayerValues;
+        /// <summary> 足した Layer。奥から手前の順。シーンの Layer は入らない </summary>
+        public IReadOnlyList<SessionLayer> Layers => Core.Layers;
 
         /// <summary> 最前面の Session か </summary>
         public bool IsTop => Core.IsTop;
@@ -93,7 +93,11 @@ namespace Lilja.ScreenManagement
             SessionLayer layer,
             Screen<TArgs, TResult> screen,
             TArgs args = default
-        ) => ShowAsync(layer.With(screen, args));
+        )
+        {
+            ArgumentNullException.ThrowIfNull(layer);
+            return ShowAsync(layer.With(screen, args));
+        }
 
         /// <summary> 複数の Layer に、まとめて Screen を出す。全部がそろってから入場が届く </summary>
         /// <param name="assignments"><see cref="SessionLayer.With{TArgs, TResult}"/> で作る</param>
@@ -114,7 +118,6 @@ namespace Lilja.ScreenManagement
             CancellationToken cancellationToken = default
         )
         {
-            var slot = Core.RequireOwnLayer(layer);
             await ShowAsync(layer, screen, args);
             try
             {
@@ -122,7 +125,7 @@ namespace Lilja.ScreenManagement
             }
             finally
             {
-                await ScreenProcedures.CloseScreenIfShownAsync(slot, screen.Core);
+                await ScreenProcedures.CloseScreenIfShownAsync(layer, screen.Core);
             }
         }
 
@@ -131,7 +134,8 @@ namespace Lilja.ScreenManagement
         /// <param name="dispose">false なら破棄せずに残し、後でもう一度出せる</param>
         protected async UniTask CloseScreenAsync(SessionLayer layer, bool dispose = true)
         {
-            await ScreenProcedures.CloseLayerAsync(Core.RequireOwnLayer(layer), dispose);
+            Core.RequireOwnLayer(layer);
+            await ScreenProcedures.CloseLayerAsync(layer, dispose);
         }
 
         /// <summary> 別の Session を呼び、結果を待つ </summary>

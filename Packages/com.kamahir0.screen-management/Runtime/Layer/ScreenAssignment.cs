@@ -7,7 +7,7 @@ namespace Lilja.ScreenManagement
     /// <summary> 「この Layer に、この Screen を出す」の1件分。<see cref="SessionLayer"/> の With で作る </summary>
     public readonly struct ScreenAssignment
     {
-        internal ScreenLayer Layer { get; }
+        internal SessionLayer Layer { get; }
 
         internal ScreenCore Screen { get; }
 
@@ -18,7 +18,7 @@ namespace Lilja.ScreenManagement
         internal bool DisposePrevious { get; }
 
         internal ScreenAssignment(
-            ScreenLayer layer,
+            SessionLayer layer,
             ScreenCore screen,
             Func<string> getPrefabKey,
             Func<CancellationToken, UniTask> initializeAsync,

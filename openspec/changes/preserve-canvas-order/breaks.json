@@ -18,7 +18,7 @@
     "from": "if (i > 0 && original != previous)",
     "to": "if (i > 0)",
     "test": "Canvases_with_same_order_stay_at_same_order",
-    "confirmed": "34e849065fc1"
+    "confirmed": "751f8d67e3b3"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Layer/CanvasOrder.cs",
@@ -33,12 +33,5 @@
     "to": "canvas.rootCanvas",
     "test": "World_space_canvas_keeps_its_order",
     "confirmed": "ed7551cd9821"
-  },
-  {
-    "file": "Packages/com.kamahir0.screen-management/Runtime/Layer/CanvasOrder.cs",
-    "from": "serial * OrdersPerSerial",
-    "to": "serial * 40",
-    "test": "Canvas_order_follows_layer_serial_across_sessions",
-    "confirmed": "bb45e22b260b"
   }
 ]

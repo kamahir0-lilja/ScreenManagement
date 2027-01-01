@@ -44,7 +44,7 @@ namespace Lilja.ScreenManagement
             // 渡された順に関係なく、奥の Layer から扱う。手前の Screen が、奥の Screen に頼れるようにするため
             // 経緯: session-screen-layer / テスト: Batch_is_loaded_from_back_layer_regardless_of_argument_order
             var ordered = (ScreenAssignment[])assignments.Clone();
-            Array.Sort(ordered, (x, y) => x.Layer.Index.CompareTo(y.Layer.Index));
+            Array.Sort(ordered, (x, y) => x.Layer.Number.CompareTo(y.Layer.Number));
 
             var context = session.Context;
             using (context.BeginOperation("Screen を出す"))
@@ -124,7 +124,7 @@ namespace Lilja.ScreenManagement
                     );
                 }
 
-                if (layer.Session != session)
+                if (layer.Session != session.Owner)
                 {
                     throw new ScreenOperationException("別の Session の Layer には、出せません。");
                 }
@@ -300,24 +300,25 @@ namespace Lilja.ScreenManagement
             return false;
         }
 
-        public static async UniTask CloseLayerAsync(ScreenLayer layer, bool dispose)
+        public static async UniTask CloseLayerAsync(SessionLayer layer, bool dispose)
         {
-            layer.Session.RequireOperable("Screen を閉じる");
+            var session = layer.Session.Core;
+            session.RequireOperable("Screen を閉じる");
             if (layer.Screen == null)
             {
                 return;
             }
 
-            using (layer.Session.Context.BeginOperation("Screen を閉じる"))
+            using (session.Context.BeginOperation("Screen を閉じる"))
             {
                 await CloseScreenAsync(layer, dispose);
             }
         }
 
         /// <summary> 結果を受け取った Screen が、まだ出ていれば閉じる。操作できる時まで待つ </summary>
-        public static async UniTask CloseScreenIfShownAsync(ScreenLayer layer, ScreenCore screen)
+        public static async UniTask CloseScreenIfShownAsync(SessionLayer layer, ScreenCore screen)
         {
-            var session = layer.Session;
+            var session = layer.Session.Core;
             while (layer.Screen == screen && session.State == SessionState.Running)
             {
                 if (session.IsTop && !session.Context.IsOperating)
@@ -330,7 +331,7 @@ namespace Lilja.ScreenManagement
             }
         }
 
-        private static async UniTask CloseScreenAsync(ScreenLayer layer, bool dispose)
+        private static async UniTask CloseScreenAsync(SessionLayer layer, bool dispose)
         {
             await ExitScreenAsync(layer.Screen, ScreenExitReason.Closed);
             RemoveScreen(layer, dispose);
@@ -352,7 +353,7 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary> インスタンスを破棄して、Layer から外す </summary>
-        public static void RemoveScreen(ScreenLayer layer, bool dispose)
+        public static void RemoveScreen(SessionLayer layer, bool dispose)
         {
             var screen = layer.Screen;
             if (screen == null)
@@ -366,7 +367,7 @@ namespace Lilja.ScreenManagement
             screen.Detach();
             if (dispose)
             {
-                layer.Session.OwnedScreens.Remove(screen);
+                layer.Session.Core.OwnedScreens.Remove(screen);
                 screen.Dispose();
             }
         }

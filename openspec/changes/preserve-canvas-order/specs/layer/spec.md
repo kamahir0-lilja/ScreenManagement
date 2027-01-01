@@ -1,8 +1,8 @@
 ## ADDED Requirements
 
-### Requirement: Canvas の順を付け直しても、1つのプレハブやシーンの中での描画は変わらない
+### Requirement: Canvas の順を付け直しても、1つのプレハブやシーンの中の Canvas どうしの重なり方は変わらない
 
-基盤が `sortingOrder` を付け直すのは、親に Canvas が無い Canvas と、`overrideSorting` が付いている入れ子の Canvas だけでなければならない（MUST）。World Space の Canvas と、その中の Canvas には付けない。`overrideSorting` は、基盤からは変えない。元の値の大小は保ち、元が同じ値なら、付け直した後も同じ値にする。Canvas が非アクティブでも、同じように扱う。付け直せるのは、1つのプレハブやシーンにつき、100個まで。付け直さない Canvas は、数えない。（合意: preserve-canvas-order）
+基盤が `sortingOrder` を付け直すのは、親に Canvas が無い Canvas と、`overrideSorting` が付いている入れ子の Canvas だけでなければならない（MUST）。World Space の Canvas と、その中の Canvas には付けない。`overrideSorting` は、基盤からは変えない。元の値の大小は保ち、元が同じ値なら、付け直した後も同じ値にする。Canvas が非アクティブでも、同じように扱う。付け直せるのは、1つのプレハブやシーンにつき、100個まで。付け直さない Canvas は、数えない。付け直した Canvas と、Sprite やパーティクル、World Space の Canvas との前後は、保たない。（合意: preserve-canvas-order）
 
 #### Scenario: 入れ子の Canvas の後ろに、親の UI がある
 

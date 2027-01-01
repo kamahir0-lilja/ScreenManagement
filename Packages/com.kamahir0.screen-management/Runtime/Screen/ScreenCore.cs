@@ -19,7 +19,7 @@ namespace Lilja.ScreenManagement
         public string Label => Owner.GetType().Name;
 
         /// <summary> 出ている先の Layer。出ていなければ null </summary>
-        public ScreenLayer Layer { get; private set; }
+        public SessionLayer Layer { get; private set; }
 
         /// <summary> 最後に出た（出ようとした）先のコンテキスト。Layer から外れた後も残る </summary>
         public SessionContext LastContext { get; set; }
@@ -56,7 +56,7 @@ namespace Lilja.ScreenManagement
             Owner = owner;
         }
 
-        public void AttachTo(ScreenLayer layer)
+        public void AttachTo(SessionLayer layer)
         {
             Layer = layer;
             layer.Screen = this;

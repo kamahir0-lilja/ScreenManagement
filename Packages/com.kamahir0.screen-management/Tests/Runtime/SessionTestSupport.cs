@@ -213,6 +213,16 @@ namespace Lilja.ScreenManagement.Tests
             return AddLayer();
         }
 
+        /// <summary> 1つの Layer に出す（テストから呼べるようにしたもの） </summary>
+        public UniTask Show<TArgs, TResult>(
+            SessionLayer layer,
+            Screen<TArgs, TResult> screen,
+            TArgs args = default
+        )
+        {
+            return ShowAsync(layer, screen, args);
+        }
+
         /// <summary> まとめて出す（テストから呼べるようにしたもの） </summary>
         public UniTask ShowAll(params ScreenAssignment[] assignments)
         {

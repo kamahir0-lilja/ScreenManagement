@@ -10,7 +10,7 @@
 | --- | --- |
 | `Session/` | Session を呼ぶ・閉じる。Session のシーン、背後の Session の扱い |
 | `Screen/` | Screen を出す・閉じる。Screen のプレハブのインスタンス、Screen を単独で呼ぶための Session（`SingleScreenSession`）、受け付けられない操作の例外 |
-| `Layer/` | Screen の置き場と、描画の順 |
+| `Layer/` | 重なりの1段（`SessionLayer`）と、描画の順 |
 | `Loaders/` | シーンとプレハブの読み込み |
 | `Transition/` | 画面を隠す・見せる演出 |
 

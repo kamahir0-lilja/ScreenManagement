@@ -585,7 +585,7 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Scene_canvases_are_drawn_behind_all_layers() =>
+        public IEnumerator Scene_canvases_are_drawn_behind_all_screens() =>
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
@@ -622,6 +622,62 @@ namespace Lilja.ScreenManagement.Tests
 
                 release.TrySetResult("end");
                 await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Canvas_order_follows_layer_number_before_and_after_reload() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                context
+                    .Scenes()
+                    .Register("World", scene =>
+                    {
+                        var canvas = TestSceneLoader.AddRoot(
+                            scene,
+                            "Background",
+                            typeof(RectTransform),
+                            typeof(Canvas)
+                        );
+                        canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+                        canvas.GetComponent<Canvas>().sortingOrder = 500;
+                    });
+                // Layer の番号：一番下の Session のシーンが 0。上の Session は、シーンが 1、足した Layer が 2
+                var rootRelease = new UniTaskCompletionSource<string>();
+                var root = Waiting(rootRelease);
+                var rootTask = root.CallAsync(context, "r");
+                await TestAsync.Until(
+                    () => context.Sessions.Count == 1 && !context.IsOperating,
+                    "一番下の開始"
+                );
+                var release = new UniTaskCompletionSource<string>();
+                var screen = new ProbeScreen("S", log, TestPrefabs.Canvases(1));
+                var session = Waiting(
+                    release,
+                    s => s.NewLayer().ShowAsync(screen, "a"),
+                    scene: "World"
+                );
+                var task = session.CallAsync(root, "a");
+                await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
+
+                Assert.AreEqual(100, session.Part<Canvas>().sortingOrder, "シーンの Canvas");
+                Assert.AreEqual(200, screen.Canvases[0].sortingOrder, "Screen の Canvas");
+
+                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upperTask = upper.CallAsync(session, "u");
+                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
+                Assert.IsNull(screen.Root, "背後は、アンロードされている");
+                upper.Finish("x");
+                await TestAsync.Result(upperTask, "上の結果");
+
+                Assert.AreEqual(100, session.Part<Canvas>().sortingOrder, "再生成したシーン");
+                Assert.AreEqual(200, screen.Canvases[0].sortingOrder, "再生成した Screen");
+
+                release.TrySetResult("end");
+                await TestAsync.Result(task, "結果");
+                rootRelease.TrySetResult("end");
+                await TestAsync.Result(rootTask, "一番下の結果");
             });
 
         [UnityTest]

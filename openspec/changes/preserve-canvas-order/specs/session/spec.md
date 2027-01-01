@@ -8,7 +8,7 @@ Session のシーンに元からある Canvas は、その Session のどの Lay
 
 - **WHEN** Canvas を置いたシーンを宣言した Session が、一番奥の Layer に、Canvas を持つプレハブの Screen を出す
 - **THEN** シーンの Canvas は、Screen の Canvas より奥に描かれる
-- **検証**: 自動 Scene_canvases_are_drawn_behind_all_layers
+- **検証**: 自動 Scene_canvases_are_drawn_behind_all_screens
 
 #### Scenario: シーンに、置ける数を超える Canvas がある
 

@@ -549,7 +549,7 @@ namespace Lilja.ScreenManagement.Tests
             CancellationToken cancellationToken = default
         ) =>
             SessionProcedures.CallAsync(
-                caller.Core.Layer?.Session,
+                caller.Session?.Core,
                 session.Bind(args),
                 cancellationToken
             );
@@ -561,11 +561,7 @@ namespace Lilja.ScreenManagement.Tests
             TArgs args = default,
             CancellationToken cancellationToken = default
         ) =>
-            SessionProcedures.CallAsync(
-                caller.Core.Layer?.Session,
-                screen.Bind(args),
-                cancellationToken
-            );
+            SessionProcedures.CallAsync(caller.Session?.Core, screen.Bind(args), cancellationToken);
 
         public static TestPrefabLoader Prefabs(this SessionContext context)
         {

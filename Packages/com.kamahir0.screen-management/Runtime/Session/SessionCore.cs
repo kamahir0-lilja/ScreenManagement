@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -11,7 +12,7 @@ namespace Lilja.ScreenManagement
     /// <summary> Session の内部の状態。利用者が継承する <see cref="SessionBase"/> から分けて持つ </summary>
     internal sealed class SessionCore
     {
-        private readonly List<SessionLayer> _layerValues = new();
+        private readonly List<SessionLayer> _layers = new();
         private readonly List<Preload> _preloads = new();
         private readonly List<GameObject> _rootBuffer = new();
 
@@ -47,12 +48,14 @@ namespace Lilja.ScreenManagement
 
         public CancellationToken LifetimeToken => _lifetime?.Token ?? CancellationToken.None;
 
-        public List<ScreenLayer> Layers { get; } = new();
+        /// <summary> シーンが載る Layer。Screen は出せないので、<see cref="Layers"/> には入れない </summary>
+        public SessionLayer SceneLayer { get; private set; }
 
-        public IReadOnlyList<SessionLayer> LayerValues => _layerValues;
+        /// <summary> 足した Layer。奥から手前の順 </summary>
+        public ReadOnlyCollection<SessionLayer> Layers { get; }
 
-        /// <summary> 描画の順の通し番号の、最初の番号。シーンが使い、Layer が続きを使う </summary>
-        public int FirstSerial { get; private set; }
+        /// <summary> この Session の、一番手前の Layer </summary>
+        public SessionLayer FrontLayer => Layers.Count > 0 ? Layers[^1] : SceneLayer;
 
         /// <summary> 出したことがあり、まだ破棄していない Screen </summary>
         public HashSet<ScreenCore> OwnedScreens { get; } = new();
@@ -115,18 +118,20 @@ namespace Lilja.ScreenManagement
         public SessionCore(SessionBase owner)
         {
             Owner = owner;
+            // 書き込める型に戻せないように、包んで見せる
+            Layers = new ReadOnlyCollection<SessionLayer>(_layers);
         }
 
         /// <summary> 呼ばれた Session を、コンテキストと、背後の Session の寿命につなぐ </summary>
         public void Attach(
             SessionContext context,
             SessionCore below,
-            int firstSerial,
+            SessionLayer sceneLayer,
             CancellationToken callerToken
         )
         {
             Context = context;
-            FirstSerial = firstSerial;
+            SceneLayer = sceneLayer;
             _callerToken = callerToken;
             _belowToken = below?.LifetimeToken ?? CancellationToken.None;
             _lifetime = new CancellationTokenSource();
@@ -220,27 +225,21 @@ namespace Lilja.ScreenManagement
         public SessionLayer AddLayer()
         {
             RequireOperable("Layer を足す");
-            // 経緯: layer-serial-order / テスト: Session_can_add_layers_up_to_the_total_limit
-            CanvasOrder.RequireSerial(FirstSerial + 1 + Layers.Count);
-
-            var layer = new ScreenLayer(this, Layers.Count);
-            Layers.Add(layer);
-            _layerValues.Add(layer.Value);
-            return layer.Value;
+            var layer = Context.CreateFrontLayer(Owner);
+            _layers.Add(layer);
+            return layer;
         }
 
-        /// <summary> 自分が足した Layer の実体。別の Session の Layer なら例外 </summary>
+        /// <summary> 自分が足した Layer かを確かめる </summary>
         // 外すと、背後の Session が、呼んだ Session の Layer を渡して、その Screen を閉じられる
         // 経緯: session-operations / テスト: Covered_session_cannot_close_layer_of_upper_session
-        public ScreenLayer RequireOwnLayer(SessionLayer layer)
+        public void RequireOwnLayer(SessionLayer layer)
         {
-            var slot = layer.Slot;
-            if (slot.Session != this)
+            ArgumentNullException.ThrowIfNull(layer);
+            if (layer.Session != Owner)
             {
                 throw new ScreenOperationException("別の Session の Layer は、動かせません。");
             }
-
-            return slot;
         }
 
         public T Require<T>()

@@ -44,7 +44,7 @@ namespace Lilja.ScreenManagement
             }
 
             var layer = screen.Layer;
-            var session = layer.Session;
+            var session = layer.Session.Core;
             await AcquirePrefabAsync(session, screen);
             try
             {
@@ -54,10 +54,12 @@ namespace Lilja.ScreenManagement
                     screen.PrefabReference.Prefab,
                     new InstantiateParameters { scene = session.Scene }
                 );
+                // 元の順に戻っているので、生成し直すたびに付ける
+                // 経緯: unify-session-layer / テスト: Canvas_order_follows_layer_number_before_and_after_reload
                 CanvasOrder.Apply(
                     $"{screen.Label} のプレハブ",
                     new[] { screen.Instance },
-                    session.FirstSerial + 1 + layer.Index
+                    layer.Number
                 );
                 await screen.NotifyInstantiatedAsync(session.LifetimeToken);
             }
@@ -73,7 +75,7 @@ namespace Lilja.ScreenManagement
             screen.NotifyInstanceDestroy();
             if (screen.Instance != null)
             {
-                screen.Layer.Session.AddDyingInstance(screen.Instance);
+                screen.Layer.Session.Core.AddDyingInstance(screen.Instance);
                 Object.Destroy(screen.Instance);
             }
 

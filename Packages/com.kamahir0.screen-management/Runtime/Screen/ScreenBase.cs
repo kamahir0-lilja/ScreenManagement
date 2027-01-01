@@ -13,10 +13,10 @@ namespace Lilja.ScreenManagement
         public SessionContext Context => Session?.Context;
 
         /// <summary> 出ている先の Session。Layer に出ていなければ null </summary>
-        public SessionBase Session => Core.Layer?.Session.Owner;
+        public SessionBase Session => Layer?.Session;
 
         /// <summary> 出ている先の Layer。出ていなければ null </summary>
-        public SessionLayer? Layer => Core.Layer?.Value;
+        public SessionLayer Layer => Core.Layer;
 
         /// <summary> プレハブのインスタンスがあるか。背後でアンロードされている間は false </summary>
         public bool HasPrefabInstance => Core.Instance != null;
@@ -90,12 +90,7 @@ namespace Lilja.ScreenManagement
             Session<TArgs, TResult> session,
             TArgs args = default,
             CancellationToken cancellationToken = default
-        ) =>
-            SessionProcedures.CallAsync(
-                Core.Layer?.Session,
-                session?.Bind(args),
-                cancellationToken
-            );
+        ) => SessionProcedures.CallAsync(Session?.Core, session?.Bind(args), cancellationToken);
 
         /// <summary> 結果を返さない Session を呼び、閉じるのを待つ </summary>
         protected UniTask CallAsync<TArgs>(
@@ -104,7 +99,7 @@ namespace Lilja.ScreenManagement
             CancellationToken cancellationToken = default
         ) =>
             SessionProcedures
-                .CallAsync(Core.Layer?.Session, session?.Bind(args), cancellationToken)
+                .CallAsync(Session?.Core, session?.Bind(args), cancellationToken)
                 .AsUniTask();
 
         /// <summary> 別の Screen を単独で呼び、結果を待つ </summary>
@@ -112,8 +107,7 @@ namespace Lilja.ScreenManagement
             Screen<TArgs, TResult> screen,
             TArgs args = default,
             CancellationToken cancellationToken = default
-        ) =>
-            SessionProcedures.CallAsync(Core.Layer?.Session, screen?.Bind(args), cancellationToken);
+        ) => SessionProcedures.CallAsync(Session?.Core, screen?.Bind(args), cancellationToken);
 
         #endregion
 

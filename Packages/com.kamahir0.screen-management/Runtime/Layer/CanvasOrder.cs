@@ -6,24 +6,13 @@ namespace Lilja.ScreenManagement
     /// <summary> Canvas の描画の順 </summary>
     internal static class CanvasOrder
     {
-        // Canvas の描画の順は「通し番号 × 100 + その中での順」。Unity の上限が 32767 なので、通し番号は 326 まで。
-        // 通し番号は、スタックの下から順に、Session のシーンと Layer に1つずつ付ける
-        private const int OrdersPerSerial = 100;
-        private const int MaxSerial = 326;
+        // Canvas の描画の順は「Layer の番号 × 100 + その中での順」。Unity の上限が 32767 なので、番号は 326 まで
+        public const int MaxLayerNumber = 326;
+        private const int OrdersPerLayer = 100;
 
-        public static void RequireSerial(int serial)
-        {
-            if (serial > MaxSerial)
-            {
-                throw new ScreenOperationException(
-                    $"描画の順を使い切りました。スタックにある Session のシーンと Layer は、合わせて {MaxSerial + 1} までです。"
-                );
-            }
-        }
-
-        /// <summary> Canvas に、元の順を保ったまま、通し番号の範囲の順を付ける </summary>
-        // 経緯: layer-serial-order / テスト: Canvas_order_follows_layer_serial_across_sessions
-        public static void Apply(string owner, GameObject[] roots, int serial)
+        /// <summary> Canvas に、元の順を保ったまま、載っている Layer の範囲の順を付ける </summary>
+        // 経緯: layer-serial-order / テスト: Canvas_order_follows_layer_number_across_sessions
+        public static void Apply(string owner, GameObject[] roots, int layerNumber)
         {
             var canvases = new List<Canvas>();
             foreach (var root in roots)
@@ -37,15 +26,15 @@ namespace Lilja.ScreenManagement
                 }
             }
 
-            if (canvases.Count > OrdersPerSerial)
+            if (canvases.Count > OrdersPerLayer)
             {
                 throw new ScreenOperationException(
-                    $"{owner}に、sortingOrder を付け直す Canvas が {canvases.Count} 個あります。1つのシーン、1つのプレハブに {OrdersPerSerial} 個までです。"
+                    $"{owner}に、sortingOrder を付け直す Canvas が {canvases.Count} 個あります。1つのシーン、1つのプレハブに {OrdersPerLayer} 個までです。"
                 );
             }
 
             canvases.Sort((x, y) => x.sortingOrder.CompareTo(y.sortingOrder));
-            var order = serial * OrdersPerSerial;
+            var order = layerNumber * OrdersPerLayer;
             var previous = 0;
             for (var i = 0; i < canvases.Count; i++)
             {

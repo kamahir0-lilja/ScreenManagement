@@ -2,26 +2,23 @@ using System;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary> Session の中で Screen を出す場所。持ち主と番号だけを持つ値で、操作は持ち主が行う </summary>
-    public readonly struct SessionLayer : IEquatable<SessionLayer>
+    /// <summary> 重なりの1段。Session のシーンか、Screen 1つが載る。操作は、持ち主の Session が行う </summary>
+    public sealed class SessionLayer
     {
-        /// <summary> 今ある Layer を指しているか。default と、閉じた Session の Layer は false </summary>
-        // 経緯: session-operations / テスト: Layer_value_becomes_invalid_when_session_closes
-        public bool IsValid => Session != null && Session.Core.State != SessionState.Closed;
+        /// <summary> まだ使えるか。持ち主の Session が閉じると false </summary>
+        // 経緯: session-operations / テスト: Layer_becomes_invalid_when_session_closes
+        public bool IsValid => Session.Core.State != SessionState.Closed;
 
-        /// <summary> この Layer を持つ Session。どの Layer も指していなければ null </summary>
+        /// <summary> 持ち主の Session </summary>
         public SessionBase Session { get; }
 
-        /// <summary> 奥から数えた番号。0 が一番奥 </summary>
-        public int Index { get; }
-
         /// <summary> 出ている Screen。出ていなければ null </summary>
-        public ScreenBase Current => Session?.Core.Layers[Index].Screen?.Owner;
+        public ScreenBase Current => Screen?.Owner;
 
-        internal SessionLayer(SessionBase session, int index)
+        internal SessionLayer(SessionBase session, int number)
         {
             Session = session;
-            Index = index;
+            Number = number;
         }
 
         /// <summary> この Layer に Screen を出す割り当て。Session の ShowAsync に渡す </summary>
@@ -35,33 +32,12 @@ namespace Lilja.ScreenManagement
         )
         {
             ArgumentNullException.ThrowIfNull(screen);
-            return screen.AssignTo(Slot, args, disposePrevious);
+            return screen.AssignTo(this, args, disposePrevious);
         }
 
-        public override string ToString() =>
-            Session != null ? $"{Session.Label} の Layer {Index}" : "（どの Layer も指していない）";
+        /// <summary> スタック全体で、奥から数えた番号。描画の順は、これで決まる </summary>
+        internal int Number { get; }
 
-        internal ScreenLayer Slot =>
-            Session != null
-                ? Session.Core.Layers[Index]
-                : throw new ScreenOperationException(
-                    "どの Layer も指していません。Session の AddLayer で足した Layer を使ってください。"
-                );
-
-        #region IEquatable
-
-        public bool Equals(SessionLayer other) =>
-            ReferenceEquals(Session, other.Session) && Index == other.Index;
-
-        public override bool Equals(object obj) => obj is SessionLayer other && Equals(other);
-
-        public override int GetHashCode() => HashCode.Combine(Session, Index);
-
-        public static bool operator ==(SessionLayer left, SessionLayer right) => left.Equals(right);
-
-        public static bool operator !=(SessionLayer left, SessionLayer right) =>
-            !left.Equals(right);
-
-        #endregion
+        internal ScreenCore Screen { get; set; }
     }
 }

@@ -64,16 +64,14 @@ namespace Lilja.ScreenManagement
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            // 背後の Session が使っている通し番号の、続きから始める
-            // 経緯: layer-serial-order / テスト: Canvas_order_follows_layer_serial_across_sessions
+            // 操作を始める前に取る。Layer を使い切っていたら、背後の Session に何も届かないうちに断る
+            // 経緯: unify-session-layer / テスト: Session_cannot_be_called_when_no_layer_number_is_left
+            var sceneLayer = context.CreateFrontLayer(session.Owner);
             var below = context.Top;
-            var firstSerial = below == null ? 0 : below.FirstSerial + 1 + below.Layers.Count;
-            // 経緯: layer-serial-order / テスト: Session_cannot_be_called_when_no_layer_serial_is_left
-            CanvasOrder.RequireSerial(firstSerial);
 
             using (context.BeginOperation("Session を呼ぶ"))
             {
-                session.Attach(context, below, firstSerial, cancellationToken);
+                session.Attach(context, below, sceneLayer, cancellationToken);
                 session.State = SessionState.Opening;
                 try
                 {

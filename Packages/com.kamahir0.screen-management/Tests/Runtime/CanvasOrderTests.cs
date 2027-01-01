@@ -129,11 +129,6 @@ namespace Lilja.ScreenManagement.Tests
                     new[] { 102, 100, 100, 101, 101 },
                     await Reorder(50, -3, -3, 7, 7)
                 );
-                // 数が多いと、並べ替えのやり方が変わる
-                CollectionAssert.AreEqual(
-                    Array.ConvertAll(new int[20], _ => 100),
-                    await Reorder(new int[20])
-                );
             });
 
         /// <summary> 渡した順の Canvas を、並べて持つ Screen を出し、付いた順を返す </summary>

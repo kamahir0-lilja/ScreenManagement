@@ -38,10 +38,11 @@ namespace Lilja.ScreenManagement
             {
                 if (session.HasSceneAsset)
                 {
+                    // 経緯: unify-session-layer / テスト: Canvas_order_follows_layer_number_before_and_after_reload
                     CanvasOrder.Apply(
                         $"{session.Owner.Label} のシーン",
                         session.Scene.GetRootGameObjects(),
-                        session.FirstSerial
+                        session.SceneLayer.Number
                     );
                 }
 

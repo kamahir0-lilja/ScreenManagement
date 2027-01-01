@@ -31,24 +31,27 @@ Unity 7（7000.0）以降と、[UniTask](https://github.com/Cysharp/UniTask) 2.5
 ## 考え方
 
 ```text
-スタック（上にある Session ほど、手前に見える）
+スタック（上にある物ほど、手前に見える）
 
-  MenuSession     最前面   空のシーン
-    Layer 2（手前）  ConfirmScreen      プレハブ Screens/Confirm
-    Layer 1          MenuHeaderScreen   プレハブ Screens/MenuHeader
-    Layer 0（奥）    MenuTopScreen      プレハブ Screens/MenuTop
+  MenuSession     最前面
+    Layer   ConfirmScreen      プレハブ Screens/Confirm
+    Layer   MenuHeaderScreen   プレハブ Screens/MenuHeader
+    Layer   MenuTopScreen      プレハブ Screens/MenuTop
+    Layer   （空のシーン）
   ─────────────────────────────────────────────────
-  BattleSession   背後     シーン Battle3
-    Layer 0          BattleHudScreen    プレハブ Screens/BattleHud
+  BattleSession   背後
+    Layer   BattleHudScreen    プレハブ Screens/BattleHud
+    Layer   シーン Battle3
   ─────────────────────────────────────────────────
-  AppSession      背後     空のシーン（ルート）
+  AppSession      背後（ルート）
+    Layer   （空のシーン）
 ```
 
 | 言葉 | 意味 |
 | --- | --- |
 | Session | 呼んで結果を待つ単位。シーンを1つ持つ。呼ぶと、スタックの一番上に入る |
 | Screen | Session の中に出す画面。プレハブを1つ持つ |
-| Layer | Session の中で Screen を出す場所。1つの Layer に出る Screen は1つ。足した順に、奥から手前へ重なる |
+| Layer | 重なりの1段。Session のシーンか、Screen 1つが載る。Session を呼ぶと、シーンの載る Layer が一番手前に重なり、`AddLayer` で足した Layer が、さらにその手前に重なる |
 | 単独で呼ぶ | Screen を `CallAsync` に渡すこと。その Screen だけを出す Session が作られ、スタックに入る |
 | スタック | Session が積み重なったもの |
 | ルート | スタックの一番下の Session |
@@ -264,6 +267,8 @@ public sealed class MenuSession : Session<ValueTuple>
 | `ShowAndWaitAsync(layer, screen, args, token)` | 出して、結果を待って、閉じる |
 | `CloseScreenAsync(layer)` | Layer に出ている Screen を閉じる |
 
+共通の背景は、一番奥の Layer に出すほかに、Session のシーンに Canvas を置くだけでも出せます。シーンの Canvas は、その Session のどの Screen よりも奥に描かれます。
+
 **同じ Session の中で重ねた Screen は、奥の Layer への入力を止めません。** ポップアップのプレハブには、全画面の Image（`raycastTarget` を有効にする。透明でもよい）を敷いて、奥への入力を遮ってください。キーやパッドで操作する UI なら、奥の Screen の CanvasGroup の `interactable` も切ります。
 
 ## 残る物と消える物
@@ -450,10 +455,12 @@ await ShowAsync(AddLayer(), new BattleHudScreen(() => Require<BattleScope>()), s
 
 - **例外は、呼んだ側の `await` に届きます。** 開けなかった Session はスタックに残らず、呼んだ側は続けられます。閉じる、背後に回る、最前面に戻る、の途中のフックの例外は、ログに出るだけです。
 - **戻るときの再生成に失敗すると、ログに出して、シーンやインスタンスが無いまま再開します。** その間、`HasPrefabInstance` は false になり、`Require<T>()` は例外になります。シーンは、次に Screen を出すときに、もう一度読み込みます。シーンは戻ってインスタンスだけが無い Screen は、新しく作って出し直してください。
-- **Canvas の `sortingOrder` は、このパッケージが付け直します。** プレハブやシーンの中での見え方は変わりません。
+- **Canvas の `sortingOrder` は、このパッケージが付け直します。** プレハブやシーンの中での、Canvas どうしの重なり方は変わりません。
   - 付け直すのは、親に Canvas が無い Canvas と、`overrideSorting` を付けた入れ子の Canvas です。`overrideSorting` の無い入れ子の Canvas は、親の Canvas の中で描かれます。World Space の Canvas と、その中の Canvas には触りません。
   - 値の大小は保たれ、同じ値だった Canvas は、付け直した後も同じ値になります。前後をはっきり決めたい Canvas には、違う値を付けてください。
-  - スタックの中の Session と Layer は、合わせて 327 までです。付け直す Canvas は、1つのプレハブやシーンに 100 までです。
+  - Layer の順に重なるのは、Render Mode と、描くカメラと、Sorting Layer が同じ Canvas どうしです。
+  - カメラに描く Canvas（Screen Space - Camera）では、付け直すと、Sprite やパーティクル、World Space の Canvas との前後が変わることがあります。前後を決めたい物は、Sorting Layer を分けてください。Sorting Layer には触りません。
+  - Layer は、スタック全体で 327 までです。シーンの載る Layer も、Session ごとに1つ数えます。付け直す Canvas は、1つのプレハブやシーンに 100 までです。
 - **アクティブなシーンは、一番上にある、シーンのアセットを持つ Session のシーンになります。** 照明の設定は、これに従います。
 - **どの画面でも出し続ける物（通信中の表示など）は、Session の外に置きます。** 最初のシーンか、`DontDestroyOnLoad` に置いた Canvas を使います。
 

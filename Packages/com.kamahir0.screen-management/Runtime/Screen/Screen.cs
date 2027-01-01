@@ -59,7 +59,7 @@ namespace Lilja.ScreenManagement
 
         private UniTaskCompletionSource<TResult> _completion = new();
 
-        internal ScreenAssignment AssignTo(ScreenLayer layer, TArgs args, bool disposePrevious) =>
+        internal ScreenAssignment AssignTo(SessionLayer layer, TArgs args, bool disposePrevious) =>
             new(
                 layer,
                 Core,
