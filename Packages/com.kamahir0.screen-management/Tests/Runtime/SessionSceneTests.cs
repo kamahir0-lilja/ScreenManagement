@@ -706,6 +706,7 @@ namespace Lilja.ScreenManagement.Tests
                                 typeof(RectTransform),
                                 typeof(Canvas)
                             );
+                            child.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
                             child.transform.SetParent(root.transform, false);
                         }
                     });

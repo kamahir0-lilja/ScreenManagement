@@ -1,0 +1,44 @@
+[
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Layer/CanvasOrder.cs",
+    "from": "return top.renderMode != RenderMode.WorldSpace && (canvas == top || canvas.overrideSorting);",
+    "to": "canvas.overrideSorting = true; return top.renderMode != RenderMode.WorldSpace;",
+    "test": "Nested_canvas_is_still_sorted_inside_its_parent",
+    "confirmed": "0fc5e4481108"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Layer/CanvasOrder.cs",
+    "from": "return top.renderMode != RenderMode.WorldSpace && (canvas == top || canvas.overrideSorting);",
+    "to": "canvas.overrideSorting = true; return top.renderMode != RenderMode.WorldSpace;",
+    "test": "Nested_canvas_in_rect_mask_is_still_clipped",
+    "confirmed": "6ec3435002ac"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Layer/CanvasOrder.cs",
+    "from": "if (i > 0 && original != previous)",
+    "to": "if (i > 0)",
+    "test": "Canvases_with_same_order_stay_at_same_order",
+    "confirmed": "34e849065fc1"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Layer/CanvasOrder.cs",
+    "from": "canvas.GetComponentsInParent<Canvas>(true)[^1]",
+    "to": "canvas.rootCanvas",
+    "test": "Inactive_nested_canvas_with_override_sorting_gets_layer_order",
+    "confirmed": "fce6c1c7a6a7"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Layer/CanvasOrder.cs",
+    "from": "canvas.GetComponentsInParent<Canvas>(true)[^1]",
+    "to": "canvas.rootCanvas",
+    "test": "World_space_canvas_keeps_its_order",
+    "confirmed": "ed7551cd9821"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Layer/CanvasOrder.cs",
+    "from": "serial * OrdersPerSerial",
+    "to": "serial * 40",
+    "test": "Canvas_order_follows_layer_serial_across_sessions",
+    "confirmed": "bb45e22b260b"
+  }
+]

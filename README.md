@@ -450,7 +450,10 @@ await ShowAsync(AddLayer(), new BattleHudScreen(() => Require<BattleScope>()), s
 
 - **例外は、呼んだ側の `await` に届きます。** 開けなかった Session はスタックに残らず、呼んだ側は続けられます。閉じる、背後に回る、最前面に戻る、の途中のフックの例外は、ログに出るだけです。
 - **戻るときの再生成に失敗すると、ログに出して、シーンやインスタンスが無いまま再開します。** その間、`HasPrefabInstance` は false になり、`Require<T>()` は例外になります。シーンは、次に Screen を出すときに、もう一度読み込みます。シーンは戻ってインスタンスだけが無い Screen は、新しく作って出し直してください。
-- **Canvas の `sortingOrder` は、このパッケージが付け直します。** プレハブやシーンの中での前後は保たれます。スタックの中の Session と Layer は合わせて 327 まで、1つのプレハブやシーンの Canvas は 100 までです。
+- **Canvas の `sortingOrder` は、このパッケージが付け直します。** プレハブやシーンの中での見え方は変わりません。
+  - 付け直すのは、親に Canvas が無い Canvas と、`overrideSorting` を付けた入れ子の Canvas です。`overrideSorting` の無い入れ子の Canvas は、親の Canvas の中で描かれます。World Space の Canvas と、その中の Canvas には触りません。
+  - 値の大小は保たれ、同じ値だった Canvas は、付け直した後も同じ値になります。前後をはっきり決めたい Canvas には、違う値を付けてください。
+  - スタックの中の Session と Layer は、合わせて 327 までです。付け直す Canvas は、1つのプレハブやシーンに 100 までです。
 - **アクティブなシーンは、一番上にある、シーンのアセットを持つ Session のシーンになります。** 照明の設定は、これに従います。
 - **どの画面でも出し続ける物（通信中の表示など）は、Session の外に置きます。** 最初のシーンか、`DontDestroyOnLoad` に置いた Canvas を使います。
 
