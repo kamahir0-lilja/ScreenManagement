@@ -32,7 +32,7 @@
     "from": "startContext != null && startContext.IsOperating ? startContext.OperationSerial : 0;",
     "to": "0;",
     "test": "Waiting_for_result_inside_hook_does_not_hang",
-    "confirmed": "ae0206423369"
+    "confirmed": "9fd0cce3e449"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/Screen.cs",
@@ -81,7 +81,7 @@
     "from": "if (LayerBase + 1 + _layers.Count > SessionProcedures.MaxLayerSerial)",
     "to": "if (false)",
     "test": "Session_can_add_layers_up_to_the_total_limit",
-    "confirmed": "bbf014938bef"
+    "confirmed": "54effdf186e2"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
@@ -116,7 +116,7 @@
     "from": "public bool IsValid => _owner != null && _owner.State != SessionState.Closed;",
     "to": "public bool IsValid => _owner != null;",
     "test": "Layer_value_becomes_invalid_when_session_closes",
-    "confirmed": "54a17a9bd8d9"
+    "confirmed": "d24754397375"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
@@ -249,7 +249,7 @@
     "from": "                session.ReleasePreloads();\n\n                context.Stack.Remove(session);",
     "to": "\n                context.Stack.Remove(session);",
     "test": "Preloaded_prefab_is_released_when_session_closes",
-    "confirmed": "6a2ddfd71a1c"
+    "confirmed": "4ddcfc63afab"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
@@ -277,7 +277,7 @@
     "from": "assignment.Screen.NoteContext(context);",
     "to": "",
     "test": "Wait_started_before_show_resumes_after_operation_when_show_fails",
-    "confirmed": "79a36c4e7afb"
+    "confirmed": "6b25b78f9a4d"
   },
   {
     "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",

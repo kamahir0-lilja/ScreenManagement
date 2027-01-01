@@ -405,6 +405,19 @@ test("整形し直しただけなら、壊して確かめた印はそのまま�
   assert.match(checkTree(root).pending.join("\n"), /まだ見ていない/);
 });
 
+test("ファイルを移しただけなら、場所を直せば、壊して確かめた印はそのまま使える", () => {
+  const entry = { file: "src/a.rs", from: "a", to: "b", test: "fires_once" };
+  const confirmed = breakStamp(entry, "fn fires_once() {}");
+  const old = "openspec/changes/archive/2026-01-02-add-pad";
+  write(`${old}/proposal.md`, PROPOSAL);
+  write(`${old}/breaks.json`, JSON.stringify([{ ...entry, confirmed }]));
+  write("src/a.rs", "");
+  write("src/send/a.rs", "// 経緯: add-pad / テスト: fires_once\n");
+  onlyProblem(/src\/send\/a\.rs:1: .*まだ見ていない/);
+  write(`${old}/breaks.json`, JSON.stringify([{ ...entry, file: "src/send/a.rs", confirmed }]));
+  assert.deepEqual(checkTree(root), CLEAN);
+});
+
 test("前提を確かめる前に、作り始めない", () => {
   write("openspec/changes/x/proposal.md", unconfirmed);
   commitBase();
@@ -489,6 +502,7 @@ test("前の版の印も、中身が当時のままなら認める", () => {
   write(`${old}/proposal.md`, PROPOSAL);
   write("tests/b.rs", "use y;\nfn other() {}\n");
   for (const [version, confirmed] of [
+    ["ファイルの場所も数えていた版", "b9ca3a3f716e"],
     ["空白も数えていた版", "4ae07bd53176"],
     ["全ファイルをつないでいた版", "5453703fcb38"],
   ]) {

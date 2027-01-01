@@ -221,17 +221,21 @@ const stamp = (...parts) => createHash("sha256").update(JSON.stringify(parts)).d
 /**
  * 壊し方かテストの中身が、後から変わったら合わなくなる印。空白と改行だけの違いでは変わらない。
  * そのため、字下げに意味がある言語（Python など）の字下げや、文字列の中の空白だけで動作を変えた違いは見逃す。
+ * ファイルの場所も含めない。含めると、ファイルを移しただけで、全部を壊して確かめ直すことになる。
+ * そのため、印ごと写して別のファイルの分にしたものは見逃す。
  */
-export const breakStamp = ({ file, from, to, test }, body) =>
-  stamp(file, withoutSpaces(from), withoutSpaces(to), test, withoutSpaces(body));
+export const breakStamp = ({ from, to, test }, body) =>
+  stamp(withoutSpaces(from), withoutSpaces(to), test, withoutSpaces(body));
 
-/** 前の版の印の計算。空白の違いも、違いとみなしていた。 */
-const formerBreakStamp = ({ file, from, to, test }, body) => stamp(file, from, to, test, body);
+/** 前の版の印の計算。1つ目はファイルの場所を、2つ目は空白も含めていた。 */
+const breakStampWithFile = ({ file, from, to, test }, body) =>
+  stamp(file, withoutSpaces(from), withoutSpaces(to), test, withoutSpaces(body));
+const breakStampWithSpaces = ({ file, from, to, test }, body) => stamp(file, from, to, test, body);
 
 /**
  * 壊して落ちるのを確かめた印として認めるもの。1つ目が今の印で、テストの中身を、そのテストがあるファイルの中だけで切り出す。
- * 残りは前の版の印。しまった変更記録は書き換えないので、中身が当時のままなら今も認める。
- * 3つ目は、テストの置き場所の全ファイルをつないでから切り出していたころの印。ファイルの最後のテストには、
+ * 残りは前の版の印。中身が当時のままなら今も認め、npm run break を動かしたときに、今の印に付け替える。
+ * 4つ目は、テストの置き場所の全ファイルをつないでから切り出していたころの印。ファイルの最後のテストには、
  * 次のファイルの先頭までが入っていた。
  */
 export function breakStamper(config, tests) {
@@ -239,7 +243,12 @@ export function breakStamper(config, tests) {
   const inOwnFile = (name) => tests.map(([, source]) => testBody(config, source, name)).find((body) => body !== undefined);
   return (entry) => {
     const body = inOwnFile(entry.test);
-    return [breakStamp(entry, body), formerBreakStamp(entry, body), formerBreakStamp(entry, testBody(config, joined, entry.test))];
+    return [
+      breakStamp(entry, body),
+      breakStampWithFile(entry, body),
+      breakStampWithSpaces(entry, body),
+      breakStampWithSpaces(entry, testBody(config, joined, entry.test)),
+    ];
   };
 }
 
@@ -378,7 +387,7 @@ export function checkTree(root) {
         }
         const target = isWorking(record) || !working ? change : "<作業中の変更記録>";
         (isWorking(record) || planned.has(site(path, test)) ? pending : problems).push(
-          `${at}: ${test} が落ちるのをまだ見ていない。${target} の breaks.json に壊し方を書き、npm run break -- ${target}`,
+          `${at}: ${test} が落ちるのをまだ見ていない。${target} の breaks.json に壊し方を書き、npm run break -- ${target}（ファイルを移しただけなら、breaks.json の file を直す）`,
         );
       }
       if (manual && !manualIds.has(manual)) problems.push(`${at}: 手動項目 ${manual} がない`);

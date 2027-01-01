@@ -61,6 +61,24 @@ test("壊すと落ちるテストには印を付け、元のソースには触�
   assert.deepEqual(logs, ["✓ 1 件とも、壊すと落ちるのを確認済み"]);
 });
 
+test("前の版の印は、動かし直さずに、今の印に付け替える", () => {
+  // 印は、ファイルの場所も数えていた版の道具が実際に付けるものを写した。計算を変えても、この値は変えない。
+  const former = "4264da83d5df";
+  // しまった変更記録も付け替える。そこにある古くなった壊し方は、動かさず、変えない。
+  const old = "openspec/changes/archive/2026-01-01-y/breaks.json";
+  const entry = { file: "src/a.mjs", from: "limit = 3", to: "limit = 9", test: "stops_at_three" };
+  const stale = { ...entry, from: "limit = 2", confirmed: "000000000000" };
+  write(old, JSON.stringify([{ ...entry, confirmed: former }, stale]));
+  assert.equal(prove({ confirmed: former }), 0);
+  assert.deepEqual(logs, ["✓ 前の版の印を 2 件、今の印に付け替えた", "✓ 1 件とも、壊すと落ちるのを確認済み"]);
+  const { confirmed } = JSON.parse(read(BREAKS))[0];
+  assert.notEqual(confirmed, former);
+  assert.deepEqual(JSON.parse(read(old)), [{ ...entry, confirmed }, stale]);
+  // ファイルを移しても、今の印ならそのまま使える。
+  assert.equal(prove({ file: "src/moved/a.mjs", confirmed }), 0);
+  assert.deepEqual(logs, ["✓ 1 件とも、壊すと落ちるのを確認済み"]);
+});
+
 test("壊しても通るテストは認めない", () => {
   assert.equal(prove({ test: "weak" }), 1);
   assert.match(logs[0], /テストが動作を守れていない/);

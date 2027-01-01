@@ -122,6 +122,22 @@ function tryBreak(copy, config, tests, { file, from, to, test }) {
   return undefined;
 }
 
+const saveBreaks = (root, dir, breaks) => writeFileSync(join(root, dir, "breaks.json"), `${JSON.stringify(breaks, null, 2)}\n`);
+
+/** 前の版の印を、今の印に付け替える。前の版の印のままだと、ファイルを移したときに合わなくなる。 */
+function renewStamps(root, dirs, stamps, log) {
+  let count = 0;
+  for (const dir of dirs) {
+    const breaks = readBreaks(root, dir);
+    const former = breaks.filter((entry) => stamps(entry).slice(1).includes(entry.confirmed));
+    if (former.length === 0) continue;
+    for (const entry of former) entry.confirmed = stamps(entry)[0];
+    saveBreaks(root, dir, breaks);
+    count += former.length;
+  }
+  if (count > 0) log(`✓ 前の版の印を ${count} 件、今の印に付け替えた`);
+}
+
 /** 失敗した件数を返す。落ちたものには印を付ける。 */
 export function proveBreaks(root, only, log = console.log) {
   const config = loadConfig(root);
@@ -130,6 +146,7 @@ export function proveBreaks(root, only, log = console.log) {
   const dirs = only ? [records.get(only)] : [...records.values()].filter(isWorking);
   const tests = readTests(root, config, walk(root, config.ignore));
   const stamps = breakStamper(config, tests);
+  renewStamps(root, [...records.values()], stamps, log);
   const plans = dirs.map((dir) => ({ dir, breaks: readBreaks(root, dir) }));
   const rest = plans.flatMap(({ dir, breaks }) =>
     breaks.filter((entry) => !stamps(entry).includes(entry.confirmed)).map((entry) => ({ dir, entry })),
@@ -164,7 +181,7 @@ export function proveBreaks(root, only, log = console.log) {
       const latest = readBreaks(root, dir).map((other) =>
         same(other) ? { ...other, confirmed: reason ? undefined : stamps(entry)[0] } : other,
       );
-      writeFileSync(join(root, dir, "breaks.json"), `${JSON.stringify(latest, null, 2)}\n`);
+      saveBreaks(root, dir, latest);
     }
     return failures;
   } finally {
