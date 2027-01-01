@@ -59,7 +59,7 @@ Unity 7（7000.0）以降と、[UniTask](https://github.com/Cysharp/UniTask) 2.5
 | アンロード | シーンとインスタンスを破棄する。最前面に戻るときに再生成する |
 | 再生成 | アンロードした物を新しく作る。前の状態は戻らない |
 | 画面を隠す | フェードなどの演出で、画面の切り替わりを見えなくする |
-| ローダー | プレハブやシーンのアセットを読み込む物。`SessionOptions` で選べる |
+| ローダー | プレハブやシーンのアセットを読み込む物。`SessionOptions` で選べる。プレハブは、読み込み1回ごとに `PrefabHandle` で返す |
 
 Session と Screen は、MonoBehaviour ではなく、普通の C# のクラスとして書きます。
 
@@ -396,7 +396,7 @@ await SessionRoot.RunAsync(new AppSession(), options: options, cancellationToken
 - Layer の Screen の入れ替えでは、演出は使われません。使うときは `ShowAsync(transition, layer.With(...))` と書きます。
 - 演出を使わないと、画面が切り替わる間に、何も無い画面が見えることがあります。
 
-`SessionOptions` では、プレハブとシーンのローダーも選べます。Addressables なら `PrefabLoader = new AddressablePrefabLoader()` です。独自のローダーは、`IPrefabLoader` と `ISceneLoader` を実装して渡します。
+`SessionOptions` では、プレハブとシーンのローダーも選べます。Addressables なら `PrefabLoader = new AddressablePrefabLoader()` です。独自のローダーは、`IPrefabLoader` と `ISceneLoader` を実装して渡します。`IPrefabLoader` は、読み込んだプレハブを `PrefabHandle` で返します。解放が要るなら、`new PrefabHandle(prefab, () => 解放する処理)` のように、解放する処理を渡します。そのプレハブを使う Screen と先読みが無くなると、1回だけ呼ばれます。読み込めなければ、例外を投げます。
 
 ## DI と一緒に使う
 

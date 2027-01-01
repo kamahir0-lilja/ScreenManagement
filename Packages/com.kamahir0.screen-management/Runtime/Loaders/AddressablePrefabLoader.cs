@@ -1,5 +1,4 @@
 #if LILJA_SCREEN_MANAGEMENT_ADDRESSABLES_SUPPORT
-using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -11,7 +10,7 @@ namespace Lilja.ScreenManagement
     /// <summary> Addressables から読み込む、プレハブのローダー </summary>
     public sealed class AddressablePrefabLoader : IPrefabLoader
     {
-        public async UniTask<LoadedPrefab> LoadAsync(
+        public async UniTask<PrefabHandle> LoadAsync(
             string key,
             CancellationToken cancellationToken
         )
@@ -20,7 +19,7 @@ namespace Lilja.ScreenManagement
             try
             {
                 var prefab = await handle.WithCancellation(cancellationToken);
-                return new LoadedPrefab(prefab, new HandleRelease(handle));
+                return new PrefabHandle(prefab, () => ReleaseHandle(handle));
             }
             catch
             {
@@ -36,28 +35,6 @@ namespace Lilja.ScreenManagement
             if (handle.IsValid())
             {
                 Addressables.Release(handle);
-            }
-        }
-
-        private sealed class HandleRelease : IDisposable
-        {
-            private readonly AsyncOperationHandle<GameObject> _handle;
-            private bool _isReleased;
-
-            public HandleRelease(AsyncOperationHandle<GameObject> handle)
-            {
-                _handle = handle;
-            }
-
-            // 同じキーを読み込んだ側がほかにいると、解放した後もハンドルは有効なままなので、自分で覚える
-            // 経緯: prefab-provider-lease / テスト: Load_holds_one_handle_and_release_gives_it_back_once
-            public void Dispose()
-            {
-                if (!_isReleased)
-                {
-                    _isReleased = true;
-                    ReleaseHandle(_handle);
-                }
             }
         }
     }

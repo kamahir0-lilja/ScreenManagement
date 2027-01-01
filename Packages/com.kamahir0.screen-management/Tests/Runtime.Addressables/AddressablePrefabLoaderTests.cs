@@ -150,24 +150,23 @@ namespace Lilja.ScreenManagement.Tests
                     var before = await Count(probe);
                     var loader = new AddressablePrefabLoader();
 
-                    var load = await loader.LoadAsync(Key, CancellationToken.None);
-                    Assert.IsTrue(load.Prefab != null);
-                    Assert.IsNotNull(load.Prefab.GetComponent<TestView>());
-                    Assert.IsNotNull(load.Release, "解放する物を返す");
+                    var prefabHandle = await loader.LoadAsync(Key, CancellationToken.None);
+                    Assert.IsTrue(prefabHandle.Prefab != null);
+                    Assert.IsNotNull(prefabHandle.Prefab.GetComponent<TestView>());
                     Assert.AreEqual(
                         before + 1,
                         await Count(probe),
-                        "読み込み1回につき、ハンドルを1つ持つ"
+                        "読み込み1回につき、Addressables のハンドルを1つ持つ"
                     );
 
-                    load.Release.Dispose();
+                    prefabHandle.Dispose();
                     Assert.AreEqual(
                         before,
                         await Count(probe),
-                        "返された物を破棄すると、ハンドルを解放する"
+                        "PrefabHandle を破棄すると、Addressables のハンドルを解放する"
                     );
 
-                    load.Release.Dispose();
+                    prefabHandle.Dispose();
                     Assert.AreEqual(before, await Count(probe), "2回破棄しても、解放は1回だけ");
                 }
                 finally
@@ -194,9 +193,9 @@ namespace Lilja.ScreenManagement.Tests
                         "ローダーは、まとめない。数えるのは Addressables"
                     );
 
-                    first.Release.Dispose();
+                    first.Dispose();
                     Assert.AreEqual(before + 1, await Count(probe));
-                    second.Release.Dispose();
+                    second.Dispose();
                     Assert.AreEqual(before, await Count(probe));
                 }
                 finally
@@ -305,7 +304,7 @@ namespace Lilja.ScreenManagement.Tests
                     Assert.AreEqual(
                         before + 1,
                         whileShown,
-                        "基盤は、1つのキーにつき、ローダーのハンドルを1つだけ持つ"
+                        "基盤は、1つのキーにつき、ローダーの PrefabHandle を1つだけ持つ"
                     );
                     Assert.AreEqual(before, afterClose, "最後の1つが閉じたら、解放する");
                 }

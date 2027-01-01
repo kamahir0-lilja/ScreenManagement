@@ -6,6 +6,7 @@ using UnityEngine;
 namespace Lilja.ScreenManagement
 {
     /// <summary> <see cref="PrefabCache"/> にあるアセットへの参照1つ分。Dispose で手放す </summary>
+    /// <remarks> 読み込み1回分の <see cref="PrefabHandle"/> を、同じキーの参照どうしで分け合う。最後の1つを手放すと、解放される </remarks>
     internal sealed class PrefabReference : IDisposable
     {
         private readonly PrefabCache _cache;
@@ -13,7 +14,7 @@ namespace Lilja.ScreenManagement
         private bool _isDisposed;
 
         /// <summary> 読み込んだプレハブ。読み込みが終わるまでは null </summary>
-        public GameObject Prefab => _entry.Prefab;
+        public GameObject Prefab => _entry.Handle?.Prefab;
 
         public PrefabReference(PrefabCache cache, PrefabCache.Entry entry)
         {

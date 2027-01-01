@@ -52,7 +52,7 @@ namespace Lilja.ScreenManagement.Tests
                     "ITransition",
                     "ISceneLoader",
                     "IPrefabLoader",
-                    "LoadedPrefab",
+                    "PrefabHandle",
                     "AddressablePrefabLoader",
                 },
                 names

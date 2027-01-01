@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using UnityEngine;
 
 namespace Lilja.ScreenManagement
 {
@@ -84,11 +83,10 @@ namespace Lilja.ScreenManagement
         {
             try
             {
-                var loaded = await _loader.LoadAsync(entry.Key, CancellationToken.None);
+                var handle = await _loader.LoadAsync(entry.Key, CancellationToken.None);
                 await UniTask.SwitchToMainThread();
-                entry.Unloader = loaded.Release;
-                entry.Prefab = loaded.Prefab;
-                if (entry.Prefab == null)
+                entry.Handle = handle;
+                if (handle?.Prefab == null)
                 {
                     throw new FileNotFoundException(
                         $"[Lilja.ScreenManagement] キー '{entry.Key}' のプレハブを読み込めませんでした。"
@@ -128,14 +126,13 @@ namespace Lilja.ScreenManagement
         private void Unload(Entry entry)
         {
             _entries.Remove(entry.Key);
-            entry.Prefab = null;
             entry.IsLoaded = false;
             // 経緯: prefab-provider-lease / テスト: Prefab_asset_is_loaded_and_released_once_per_screen
-            var unloader = entry.Unloader;
-            entry.Unloader = null;
+            var handle = entry.Handle;
+            entry.Handle = null;
             try
             {
-                unloader?.Dispose();
+                handle?.Dispose();
             }
             catch (Exception exception)
             {
@@ -151,10 +148,8 @@ namespace Lilja.ScreenManagement
 
             public bool IsLoaded { get; set; }
 
-            public GameObject Prefab { get; set; }
-
-            /// <summary> アセットを解放する物。解放が要らなければ null </summary>
-            public IDisposable Unloader { get; set; }
+            /// <summary> ローダーが返した、読み込み1回分。読み込みが終わるまでは null </summary>
+            public PrefabHandle Handle { get; set; }
 
             public UniTaskCompletionSource Loaded { get; } = new();
         }

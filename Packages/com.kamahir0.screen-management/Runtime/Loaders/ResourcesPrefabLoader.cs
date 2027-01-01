@@ -8,7 +8,7 @@ namespace Lilja.ScreenManagement
     /// <summary> Resources から読み込む、既定のプレハブのローダー。個別には解放できない </summary>
     internal sealed class ResourcesPrefabLoader : IPrefabLoader
     {
-        public async UniTask<LoadedPrefab> LoadAsync(
+        public async UniTask<PrefabHandle> LoadAsync(
             string key,
             CancellationToken cancellationToken
         )
@@ -16,7 +16,7 @@ namespace Lilja.ScreenManagement
             var request = Resources.LoadAsync<GameObject>(key);
             await request.WithCancellation(cancellationToken);
             return request.asset is GameObject prefab
-                ? new LoadedPrefab(prefab)
+                ? new PrefabHandle(prefab)
                 : throw new FileNotFoundException(
                     $"[Lilja.ScreenManagement] Resources に、キー '{key}' のプレハブがありません。"
                 );

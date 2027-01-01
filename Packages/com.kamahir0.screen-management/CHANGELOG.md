@@ -34,7 +34,7 @@
 - **シーンのロード中のキャンセルは、ロードの完了を待ってから返ります。** ロードは途中で止められないため、完了を待ち、ロードされたシーンをアンロードしてから `OperationCanceledException` を投げます。
 - **一番下の Session は、`SessionRoot.RunAsync` で呼びます。** 設定は `SessionOptions` で渡します。コンテキスト（`SessionContext`）は、基盤が中で作るようになり、外からは作れなくなりました。次の Session を呼べるのは、最前面の Session と、その Screen だけです。設定は、呼んだ時点で写し取られ、途中では変えられません。
 - **`IPrefabProvider` を `IPrefabLoader` に、`AddressablePrefabProvider` を `AddressablePrefabLoader` に改名しました。** 設定は `new SessionOptions { PrefabLoader = new AddressablePrefabLoader() }` と書きます。
-- **`IPrefabLoader` の形を変えました。** `LoadAsync` は、読み込んだプレハブと、それを解放する物の組（`LoadedPrefab`）を返します。`Unload(key)` は無くなりました。ローダーは、参照を数えなくてよくなりました。基盤が、キーごとの参照の数を1か所で数え、同じキーの同時の読み込みを1回にまとめ、最後の利用者が手放したときに、それを1回だけ破棄します。
+- **`IPrefabLoader` の形を変えました。** `LoadAsync` は、読み込んだプレハブを持つ `PrefabHandle` を返します。破棄すると、その読み込みの分が解放されます。`Unload(key)` は無くなりました。ローダーは、参照を数えなくてよくなりました。基盤が、キーごとの参照の数を1か所で数え、同じキーの同時の読み込みを1回にまとめ、最後の参照が手放されたときに、`PrefabHandle` を破棄します。
 - **`AddressablePrefabLoader` は、キャッシュと参照カウンタを持たなくなりました。** 読み込み1回につき、Addressables のハンドルを1つ持ちます。
 - **描画の順は、Layer の通し番号で付けます。** Session のシーンと Layer に、スタックの下から順に通し番号を付け、Canvas の `sortingOrder` を「通し番号 × 100 + その中での順」にします。1つの Session の Layer の数（19）と、重ねる Session の数（32）の上限は無くなり、全体で327までになりました。
 - **アクティブなシーンを、基盤が決めます。** 一番上の、アセットのシーンを持つ Session のシーンをアクティブにします。そういう Session が無くなると、呼ぶ前にアクティブだったシーンに戻します。基盤が作った空のシーンは、アクティブにしません。

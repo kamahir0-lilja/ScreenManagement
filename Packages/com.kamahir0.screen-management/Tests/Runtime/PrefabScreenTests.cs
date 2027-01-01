@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -524,8 +525,8 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                // 解放する物を返さないローダー（Resources のローダーと同じ形）
-                context.Prefabs().ReturnsRelease = false;
+                // 解放する処理を渡さないローダー（Resources のローダーと同じ形）
+                context.Prefabs().NeedsRelease = false;
                 var key = TestPrefabs.Custom("NoRelease");
                 var first = new ProbeScreen("First", log, key);
                 var second = new ProbeScreen("Second", log, key);
@@ -548,5 +549,66 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(0, context.Prefabs().UnloadCount);
                 Assert.IsTrue(second.IsDisposedProbe);
             });
+
+        /// <summary>
+        /// どのキーにも、渡した物をそのまま返すローダー。
+        /// </summary>
+        private sealed class FixedPrefabLoader : IPrefabLoader
+        {
+            public FixedPrefabLoader(PrefabHandle handle)
+            {
+                _handle = handle;
+            }
+
+            public UniTask<PrefabHandle> LoadAsync(
+                string key,
+                CancellationToken cancellationToken
+            ) => UniTask.FromResult(_handle);
+
+            private readonly PrefabHandle _handle;
+        }
+
+        [UnityTest]
+        public IEnumerator Loader_returning_no_prefab_fails_the_show() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                const string key = "Tests/NoPrefab";
+                var log = new EventLog();
+                var releaseCount = 0;
+                var withoutPrefab = new PrefabHandle(null, () => releaseCount++);
+
+                foreach (var handle in new[] { null, withoutPrefab })
+                {
+                    var context = new SessionContext(
+                        new SessionOptions { PrefabLoader = new FixedPrefabLoader(handle) }
+                    );
+                    Exception caught = null;
+                    await Run(context, async session =>
+                    {
+                        caught = await TestAsync.Settle(
+                            session.NewLayer().ShowAsync(new ProbeScreen("S", log, key), "a"),
+                            "出す"
+                        );
+                    });
+
+                    Assert.IsInstanceOf<FileNotFoundException>(caught);
+                    StringAssert.Contains(key, caught.Message, "どのキーの話かが分かる");
+                    Assert.AreEqual(0, context.PrefabCache.ReferencedKeyCount);
+                }
+
+                Assert.AreEqual(1, releaseCount, "プレハブが無くても、返された物は破棄する");
+            });
+
+        [Test]
+        public void Prefab_handle_releases_only_once()
+        {
+            var releaseCount = 0;
+            var handle = new PrefabHandle(null, () => releaseCount++);
+
+            handle.Dispose();
+            handle.Dispose();
+
+            Assert.AreEqual(1, releaseCount);
+        }
     }
 }
