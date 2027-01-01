@@ -1503,7 +1503,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(
                     1,
                     context.Prefabs().UnloadCountOf(key),
-                    "アセットへの参照は、手放される"
+                    "読み込んだアセットは、解放される"
                 );
                 Assert.IsFalse(log.Contains("S:Instantiated"));
 

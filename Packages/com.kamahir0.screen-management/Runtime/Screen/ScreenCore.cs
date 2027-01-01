@@ -39,8 +39,8 @@ namespace Lilja.ScreenManagement
         /// <summary> プレハブのキー。持たなければ null </summary>
         public string PrefabKey { get; private set; }
 
-        /// <summary> 生成している間と、先に読み込んだ間に持つ、アセットへの参照 </summary>
-        public PrefabReference PrefabReference { get; set; }
+        /// <summary> この Screen が読み込んだプレハブ。生成する前に読み込み、インスタンスと一緒に手放す。無ければ null </summary>
+        public PrefabHandle PrefabHandle { get; set; }
 
         /// <summary> プレハブのインスタンスのルート。無ければ null </summary>
         public GameObject Instance { get; set; }
@@ -77,10 +77,10 @@ namespace Lilja.ScreenManagement
             }
         }
 
-        public void ReleasePrefabReference()
+        public void ReleasePrefabHandle()
         {
-            PrefabReference?.Dispose();
-            PrefabReference = null;
+            PrefabProcedures.Release(PrefabHandle, PrefabKey);
+            PrefabHandle = null;
         }
 
         public T Require<T>()

@@ -383,7 +383,7 @@ protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
 var preload = PreloadPrefabs("Screens/MenuTop", "Screens/MenuHeader");
 ```
 
-`RunAsync` の中から呼びます。読み込んだアセットは、呼んだ Session が閉じるか、戻り値を `Dispose` するまで残ります。シーンの先読みはありません。
+`RunAsync` の中から呼びます。読み込んだアセットは、呼んだ Session が閉じるか、戻り値を `Dispose` するまで残ります。ただし、既定のローダー（Resources）で読み込んだ物は、`Resources.UnloadUnusedAssets()` を呼ぶと消えることがあります。そのときは、出すときに読み込み直します。Screen を出す操作の途中で呼ぶと、出すのに失敗することがあります。シーンの先読みはありません。
 
 ## 画面を隠す演出
 
@@ -401,7 +401,16 @@ await SessionRoot.RunAsync(new AppSession(), options: options, cancellationToken
 - Layer の Screen の入れ替えでは、演出は使われません。使うときは `ShowAsync(transition, layer.With(...))` と書きます。
 - 演出を使わないと、画面が切り替わる間に、何も無い画面が見えることがあります。
 
-`SessionOptions` では、プレハブとシーンのローダーも選べます。Addressables なら `PrefabLoader = new AddressablePrefabLoader()` です。独自のローダーは、`IPrefabLoader` と `ISceneLoader` を実装して渡します。`IPrefabLoader` は、読み込んだプレハブを `PrefabHandle` で返します。解放が要るなら、`new PrefabHandle(prefab, () => 解放する処理)` のように、解放する処理を渡します。そのプレハブを使う Screen と先読みが無くなると、1回だけ呼ばれます。`PrefabHandle` は、頼まれるたびに新しく作ります。前に返した物は、使われなくなると破棄されるので、使い回すと読み込みに失敗します。読み込めなければ、例外を投げます。
+`SessionOptions` では、プレハブとシーンのローダーも選べます。Addressables なら `PrefabLoader = new AddressablePrefabLoader()` です。独自のローダーは、`IPrefabLoader` と `ISceneLoader` を実装して渡します。
+
+`IPrefabLoader` は、読み込んだプレハブを `PrefabHandle` で返します。解放が要るなら、`new PrefabHandle(prefab, () => 解放する処理)` のように、解放する処理を渡します。渡した処理は、その読み込みの分が要らなくなると、1回だけ呼ばれます。読み込めなければ、例外を投げます。
+
+読み込みは、Screen と先読みが、それぞれ頼みます。Screen の分は、プレハブのインスタンスと一緒に解放されます。先読みの分は、Session が閉じるか、先読みを `Dispose` すると解放されます。独自のローダーは、次の4つを守ってください。
+
+- 同じキーを、使われている間にも、読み込みの途中にも、重ねて頼まれます。頼まれるたびに、新しい `PrefabHandle` を返します。前に返した物を使い回すと、読み込みに失敗します。
+- 1つが解放されても、同じキーのほかの分のアセットは残します。Addressables は、使われている数を自分で数えます。AssetBundle を直接読む場合のように、数えない仕組みで読むなら、ローダーが数えます。頼まれた時点で1つ足し、例外を投げて終わるときか、解放のときに1つ減らし、0になったらアセットを解放します。
+- 使われているキーをもう一度頼まれたら、待たずに返します。待つと、先読みしても、Screen を出すときに待ちます。
+- 読み込みの途中でキャンセルされたら、頼まれた1回分だけをやめて、片付けてから `OperationCanceledException` を投げます。キャンセルは、別のスレッドから来ることもあります。最後まで読み込んで返してもよく、返した物はすぐに解放されます。ただし、Screen を出す途中や、再生成の途中なら、返すまでの間、Session が閉じ終わりません。
 
 ## DI と一緒に使う
 

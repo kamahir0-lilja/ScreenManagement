@@ -35,8 +35,6 @@ namespace Lilja.ScreenManagement
 
         internal SessionCore Top => _stack.Count > 0 ? _stack[^1] : null;
 
-        internal PrefabCache PrefabCache { get; }
-
         /// <summary> 始まった操作の通し番号 </summary>
         internal int OperationSerial { get; private set; }
 
@@ -62,7 +60,6 @@ namespace Lilja.ScreenManagement
             Transition = options?.Transition;
             PrefabLoader = options?.PrefabLoader ?? new ResourcesPrefabLoader();
             SceneLoader = options?.SceneLoader ?? new DefaultSceneLoader();
-            PrefabCache = new PrefabCache(PrefabLoader);
             // 書き込める型に戻せないように、包んで見せる
             Sessions = new ReadOnlyCollection<SessionBase>(_sessions);
         }

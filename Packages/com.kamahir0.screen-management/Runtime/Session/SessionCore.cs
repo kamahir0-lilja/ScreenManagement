@@ -326,39 +326,43 @@ namespace Lilja.ScreenManagement
             return _dyingInstances.Contains(root);
         }
 
-        /// <summary> 1回の先読みで持つ参照の束。Dispose すると、全部手放す </summary>
+        /// <summary> 1回の先読みで読み込んだプレハブの束。Dispose すると、途中の読み込みをキャンセルし、読み込んだ分を解放する </summary>
         private sealed class Preload : IDisposable
         {
             private readonly SessionCore _session;
-            private readonly List<PrefabReference> _references = new();
+            private readonly Dictionary<string, PrefabHandle> _handles = new();
+            private readonly CancellationTokenSource _lifetime = new();
 
             public Preload(SessionCore session, string[] keys)
             {
                 _session = session;
                 foreach (var key in new HashSet<string>(keys))
                 {
-                    var reference = session.Context.PrefabCache.Acquire(key);
-                    _references.Add(reference);
-                    LogFailureAsync(key, reference).Forget();
+                    LoadAsync(key).Forget();
                 }
             }
 
             public void Dispose()
             {
-                foreach (var reference in _references)
+                ExceptionGuard.CancelSafely(_lifetime, "先読みの終了の通知");
+                foreach (var (key, handle) in _handles)
                 {
-                    reference.Dispose();
+                    PrefabProcedures.Release(handle, key);
                 }
 
-                _references.Clear();
+                _handles.Clear();
                 _session._preloads.Remove(this);
             }
 
-            private static async UniTaskVoid LogFailureAsync(string key, PrefabReference reference)
+            private async UniTaskVoid LoadAsync(string key)
             {
                 try
                 {
-                    await reference.WhenLoadedAsync(CancellationToken.None);
+                    _handles[key] = await PrefabProcedures.LoadAsync(
+                        _session.Context.PrefabLoader,
+                        key,
+                        _lifetime.Token
+                    );
                 }
                 catch (Exception exception)
                 {

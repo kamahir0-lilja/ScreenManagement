@@ -129,6 +129,42 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
+        public IEnumerator Failed_batch_releases_the_asset_loaded_later() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                // 1つ目はすぐに失敗し、2つ目の読み込みは、合図まで終わらない
+                var broken = new ProbeScreen(
+                    "Broken",
+                    log,
+                    TestPrefabs.Failing(new InvalidOperationException("load failed"))
+                );
+                var gate = new UniTaskCompletionSource();
+                var slow = new ProbeScreen("Slow", log, TestPrefabs.Gated(gate));
+                Exception caught = null;
+
+                var task = Run(context, async (session, _) =>
+                {
+                    var back = session.NewLayer();
+                    var front = session.NewLayer();
+                    var show = session.ShowAll(back.With(broken, "b"), front.With(slow, "s"));
+                    await UniTask.DelayFrame(1);
+                    gate.TrySetResult();
+                    caught = await TestAsync.Settle(show, "出す操作");
+                });
+                await TestAsync.Result(task, "結果");
+
+                Assert.AreEqual("load failed", caught?.Message);
+                Assert.AreEqual(1, context.Prefabs().LoadCountOf(slow.Key));
+                Assert.AreEqual(
+                    1,
+                    context.Prefabs().UnloadCountOf(slow.Key),
+                    "失敗した後に読み込めたアセットも、解放される"
+                );
+            });
+
+        [UnityTest]
         public IEnumerator Initialize_failure_releases_preloaded_assets() =>
             UniTask.ToCoroutine(async () =>
             {

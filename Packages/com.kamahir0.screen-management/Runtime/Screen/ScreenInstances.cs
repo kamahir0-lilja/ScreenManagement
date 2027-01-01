@@ -9,14 +9,14 @@ namespace Lilja.ScreenManagement
     internal static class ScreenInstances
     {
         /// <returns> 読み込みに失敗したときの例外。成功なら null </returns>
-        public static async UniTask<Exception> TryAcquirePrefabAsync(
+        public static async UniTask<Exception> TryLoadPrefabAsync(
             SessionCore session,
             ScreenCore screen
         )
         {
             try
             {
-                await AcquirePrefabAsync(session, screen);
+                await LoadPrefabAsync(session, screen);
                 return null;
             }
             catch (Exception exception)
@@ -25,11 +25,12 @@ namespace Lilja.ScreenManagement
             }
         }
 
-        private static async UniTask AcquirePrefabAsync(SessionCore session, ScreenCore screen)
+        private static async UniTask LoadPrefabAsync(SessionCore session, ScreenCore screen)
         {
-            if (screen.PrefabKey != null && screen.PrefabReference == null)
+            if (screen.PrefabKey != null && screen.PrefabHandle == null)
             {
-                screen.PrefabReference = await session.Context.PrefabCache.AcquireAsync(
+                screen.PrefabHandle = await PrefabProcedures.LoadAsync(
+                    session.Context.PrefabLoader,
                     screen.PrefabKey,
                     session.LifetimeToken
                 );
@@ -45,13 +46,13 @@ namespace Lilja.ScreenManagement
 
             var layer = screen.Layer;
             var session = layer.Session.Core;
-            await AcquirePrefabAsync(session, screen);
+            await LoadPrefabAsync(session, screen);
             try
             {
                 // 生成してから移すと、Awake の時点では、別のシーンにいることになる
                 // 経緯: session-scene / テスト: Prefab_is_instantiated_into_session_scene
                 screen.Instance = Object.Instantiate(
-                    screen.PrefabReference.Prefab,
+                    screen.PrefabHandle.Prefab,
                     new InstantiateParameters { scene = session.Scene }
                 );
                 // 元の順に戻っているので、生成し直すたびに付ける
@@ -80,9 +81,9 @@ namespace Lilja.ScreenManagement
             }
 
             screen.Instance = null;
-            // 生成する前に失敗した Screen も、先に読み込んだアセットへの参照を持っている
+            // 生成する前に失敗した Screen も、先に読み込んだ PrefabHandle を持っている
             // 経緯: session-screen-layer / テスト: Initialize_failure_releases_preloaded_assets
-            screen.ReleasePrefabReference();
+            screen.ReleasePrefabHandle();
         }
     }
 }

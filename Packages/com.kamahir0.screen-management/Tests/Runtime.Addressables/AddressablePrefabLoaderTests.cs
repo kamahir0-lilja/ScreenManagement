@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Threading;
+using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
@@ -11,6 +12,7 @@ using Object = UnityEngine.Object;
 #if UNITY_EDITOR
 using UnityEditor;
 using UnityEditor.AddressableAssets;
+using UnityEditor.AddressableAssets.Settings;
 #endif
 
 namespace Lilja.ScreenManagement.Tests
@@ -26,6 +28,7 @@ namespace Lilja.ScreenManagement.Tests
             IPostBuildCleanup
     {
         private const string Key = "LiljaScreenManagementTests/Probe";
+        private const string OtherKey = "LiljaScreenManagementTests/Other";
         private const string Folder = "Assets/LiljaScreenManagementAddressablesTest";
         private const string SettingsFolder = "Assets/AddressableAssetsData";
 
@@ -49,19 +52,9 @@ namespace Lilja.ScreenManagement.Tests
                 AssetDatabase.CreateFolder("Assets", "LiljaScreenManagementAddressablesTest");
             }
 
-            var root = new GameObject("AddressableProbe", typeof(RectTransform));
-            root.AddComponent<TestView>();
-            var path = $"{Folder}/Probe.prefab";
-            PrefabUtility.SaveAsPrefabAsset(root, path);
-            Object.DestroyImmediate(root);
-            AssetDatabase.Refresh();
-
             var settings = AddressableAssetSettingsDefaultObject.GetSettings(true);
-            var entry = settings.CreateOrMoveEntry(
-                AssetDatabase.AssetPathToGUID(path),
-                settings.DefaultGroup
-            );
-            entry.address = Key;
+            AddPrefab(settings, "Probe", Key);
+            AddPrefab(settings, "Other", OtherKey);
             // アセットデータベースから直接読む方式。バンドルを作らずに動かせる
             settings.ActivePlayModeDataBuilderIndex = 0;
             EditorUtility.SetDirty(settings);
@@ -88,6 +81,22 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         #endregion
+
+#if UNITY_EDITOR
+        private static void AddPrefab(AddressableAssetSettings settings, string name, string key)
+        {
+            var root = new GameObject(name, typeof(RectTransform));
+            root.AddComponent<TestView>();
+            var path = $"{Folder}/{name}.prefab";
+            PrefabUtility.SaveAsPrefabAsset(root, path);
+            Object.DestroyImmediate(root);
+            var entry = settings.CreateOrMoveEntry(
+                AssetDatabase.AssetPathToGUID(path),
+                settings.DefaultGroup
+            );
+            entry.address = key;
+        }
+#endif
 
         /// <summary>
         /// 同じキーを自分でも読み込んでおく。このハンドルの参照の数が、「自分の1 + ほかが持っている数」になる。
@@ -235,6 +244,60 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
+        public IEnumerator Load_after_canceled_load_returns_its_own_prefab() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                await Ready();
+                var loader = new AddressablePrefabLoader();
+                using var cancellation = new CancellationTokenSource();
+                var canceled = loader.LoadAsync(Key, cancellation.Token);
+                cancellation.Cancel();
+                Assert.IsInstanceOf<OperationCanceledException>(
+                    await TestAsync.Settle(canceled, "読み込み")
+                );
+
+                // 待つのをやめても、前の読み込みは続いている。別のキーを待っている間に、前の読み込みが終わる
+                var running = Addressables.LoadAssetAsync<GameObject>(Key);
+                Assert.IsFalse(running.IsDone, "前の読み込みが、まだ続いていること");
+                var loading = loader.LoadAsync(OtherKey, CancellationToken.None);
+                running.WaitForCompletion();
+                Addressables.Release(running);
+
+                var handle = await loading;
+                Assert.AreEqual("Other", handle.Prefab.name);
+                handle.Dispose();
+            });
+
+        [UnityTest]
+        public IEnumerator Load_canceled_from_another_thread_ends_on_main_thread() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                await Ready();
+                var mainThreadId = Environment.CurrentManagedThreadId;
+                var threadId = 0;
+                using var cancellation = new CancellationTokenSource();
+                async UniTask Load()
+                {
+                    try
+                    {
+                        await new AddressablePrefabLoader().LoadAsync(Key, cancellation.Token);
+                    }
+                    finally
+                    {
+                        threadId = Environment.CurrentManagedThreadId;
+                    }
+                }
+
+                var loading = Load();
+                await Task.Run(() => cancellation.Cancel());
+
+                Assert.IsInstanceOf<OperationCanceledException>(
+                    await TestAsync.Settle(loading, "読み込み")
+                );
+                Assert.AreEqual(mainThreadId, threadId, "例外は、メインスレッドで届く");
+            });
+
+        [UnityTest]
         public IEnumerator Unknown_key_fails() =>
             UniTask.ToCoroutine(async () =>
             {
@@ -281,7 +344,7 @@ namespace Lilja.ScreenManagement.Tests
                     var session = new ScriptSession(
                         async (s, _, _) =>
                         {
-                            // 同じキーの Screen を2つ出す。基盤が1回にまとめるので、Addressables から見たハンドルは1つ
+                            // 同じキーの Screen を2つ出す。Screen ごとに読み込むので、Addressables から見たハンドルも2つ
                             var back = s.NewLayer();
                             var front = s.NewLayer();
                             await back.ShowAsync(first, "a");
@@ -290,9 +353,9 @@ namespace Lilja.ScreenManagement.Tests
 
                             await back.CloseAsync();
                             Assert.AreEqual(
-                                whileShown,
+                                whileShown - 1,
                                 await Count(probe),
-                                "まだ1つが使っている間は、解放しない"
+                                "閉じた Screen の分だけを、解放する"
                             );
                             await front.CloseAsync();
                             afterClose = await Count(probe);
@@ -302,16 +365,47 @@ namespace Lilja.ScreenManagement.Tests
                     await TestAsync.Result(SessionRoot.RunAsync(session, "args", options), "結果");
 
                     Assert.AreEqual(
-                        before + 1,
+                        before + 2,
                         whileShown,
-                        "基盤は、1つのキーにつき、ローダーの PrefabHandle を1つだけ持つ"
+                        "Screen ごとに、ローダーの PrefabHandle を1つ持つ"
                     );
-                    Assert.AreEqual(before, afterClose, "最後の1つが閉じたら、解放する");
+                    Assert.AreEqual(before, afterClose, "全部の Screen を閉じたら、元の数に戻る");
                 }
                 finally
                 {
                     Addressables.Release(probe);
                 }
+            });
+
+        [UnityTest]
+        public IEnumerator Preloaded_addressable_is_shown_without_waiting() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                await Ready();
+                var loader = new AddressablePrefabLoader();
+                var screen = new ProbeScreen("S", new EventLog(), Key);
+                var isShownAtOnce = false;
+                var session = new ScriptSession(
+                    async (s, _, _) =>
+                    {
+                        s.PreloadKey(Key);
+                        // 先読みの終わりを知る方法は無い。後から頼んだ読み込みが終われば、先読みも終わっている
+                        (await loader.LoadAsync(Key, CancellationToken.None)).Dispose();
+                        await UniTask.DelayFrame(3);
+
+                        var show = s.NewLayer().ShowAsync(screen, "a");
+                        isShownAtOnce = screen.Root != null;
+                        await show;
+                        return "end";
+                    }
+                );
+                var options = new SessionOptions { PrefabLoader = loader };
+                await TestAsync.Result(SessionRoot.RunAsync(session, "args", options), "結果");
+
+                Assert.IsTrue(
+                    isShownAtOnce,
+                    "先読みが終わっていれば、次のフレームを待たずに、生成まで進む"
+                );
             });
     }
 }

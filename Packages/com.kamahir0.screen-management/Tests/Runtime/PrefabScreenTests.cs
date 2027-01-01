@@ -12,7 +12,7 @@ using UnityEngine.TestTools;
 namespace Lilja.ScreenManagement.Tests
 {
     /// <summary>
-    /// プレハブのキーを返す Screen と、アセットへの参照の数え方のテスト。
+    /// プレハブのキーを返す Screen と、プレハブのアセットの読み込みと解放のテスト。
     /// </summary>
     public sealed class PrefabScreenTests : ScreenManagementTestBase
     {
@@ -45,7 +45,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary>
-        /// Screen を出すと、先にアセットへの参照を取ってから生成する。それでも、アセットの読み込みと解放は、1回ずつで釣り合う。
+        /// Screen を出すと、先にアセットを読み込んでから生成する。1つの Screen の、読み込みと解放は、1回ずつで釣り合う。
         /// </summary>
         [UnityTest]
         public IEnumerator Prefab_asset_is_loaded_and_released_once_per_screen() =>
@@ -62,7 +62,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(
                     0,
                     context.Prefabs().UnloadCountOf(KeyedScreen.Key),
-                    "出ている間は、参照を持ったまま"
+                    "出ている間は、解放しない"
                 );
 
                 screen.Finish("result");
@@ -139,16 +139,16 @@ namespace Lilja.ScreenManagement.Tests
                     var layer = session.NewLayer();
                     await layer.ShowAsync(screen, "a");
                     Assert.AreEqual(
-                        1,
+                        2,
                         context.Prefabs().LoadCountOf(key),
-                        "先読みしてあれば、出すときに読み込み直さない"
+                        "Screen は、先読みとは別に、自分の分を読み込む"
                     );
 
                     await layer.CloseAsync();
                     Assert.AreEqual(
-                        0,
+                        1,
                         context.Prefabs().UnloadCountOf(key),
-                        "Screen を閉じても、先読みの参照が残っている間は、解放しない"
+                        "Screen を閉じると、Screen の分だけを解放する。先読みの分は残る"
                     );
                 });
             });
@@ -171,7 +171,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(
                     1,
                     context.Prefabs().UnloadCountOf(key),
-                    "Session が閉じると、先読みの参照は手放される"
+                    "Session が閉じると、先読みの分を解放する"
                 );
             });
 
@@ -191,25 +191,25 @@ namespace Lilja.ScreenManagement.Tests
                     Assert.AreEqual(
                         1,
                         context.Prefabs().UnloadCountOf(key),
-                        "返された物を破棄すると、参照を手放す"
+                        "返された物を破棄すると、先読みの分を解放する"
                     );
                     preload.Dispose();
                     Assert.AreEqual(
                         1,
                         context.Prefabs().UnloadCountOf(key),
-                        "何度破棄しても、手放すのは1回"
+                        "何度破棄しても、解放は1回"
                     );
                 });
 
                 Assert.AreEqual(
                     1,
                     context.Prefabs().UnloadCountOf(key),
-                    "Session が閉じても、重ねて手放さない"
+                    "Session が閉じても、重ねて解放しない"
                 );
             });
 
         [UnityTest]
-        public IEnumerator Same_prefab_key_is_loaded_once_while_loading() =>
+        public IEnumerator Same_prefab_key_is_loaded_separately_while_loading() =>
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
@@ -220,14 +220,14 @@ namespace Lilja.ScreenManagement.Tests
 
                 await Run(context, async session =>
                 {
-                    // 読み込みが終わらないうちに、先読みと、出す操作が、同じキーを参照する
+                    // 先読みが終わらないうちに、同じキーの Screen を出す
                     session.PreloadKey(key);
                     var show = session.NewLayer().ShowAsync(screen, "a");
                     await UniTask.Yield();
                     Assert.AreEqual(
-                        1,
+                        2,
                         context.Prefabs().LoadCountOf(key),
-                        "同じキーの同時の読み込みは、1回にまとめる"
+                        "先読みと Screen が、1回ずつ読み込みを頼む"
                     );
                     Assert.IsFalse(
                         log.Contains("S:Instantiated"),
@@ -236,14 +236,14 @@ namespace Lilja.ScreenManagement.Tests
 
                     gate.TrySetResult();
                     await show;
-                    Assert.AreEqual(1, context.Prefabs().LoadCountOf(key));
+                    Assert.AreEqual(2, context.Prefabs().LoadCountOf(key));
                     Assert.IsNotNull(screen.Root);
                 });
 
                 Assert.AreEqual(
-                    1,
+                    2,
                     context.Prefabs().UnloadCountOf(key),
-                    "参照が全部手放されたら、1回だけ解放する"
+                    "読み込んだ回数だけ、解放する"
                 );
             });
 
@@ -281,7 +281,7 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Prefab_reacquired_while_loading_joins_the_same_load() =>
+        public IEnumerator Prefab_preloaded_again_while_loading_survives_the_first_release() =>
             UniTask.ToCoroutine(async () =>
             {
                 var gate = new UniTaskCompletionSource();
@@ -290,33 +290,29 @@ namespace Lilja.ScreenManagement.Tests
 
                 await Run(context, async session =>
                 {
-                    // 読み込みの途中で、参照が全部手放される
+                    // 読み込みの途中で、先読みを破棄する
                     var first = session.PreloadKey(key);
                     await UniTask.Yield();
                     first.Dispose();
 
-                    // 読み込みが終わらないうちに、同じキーをもう一度参照する
+                    // 読み込みが終わらないうちに、同じキーをもう一度先読みする
                     var second = session.PreloadKey(key);
                     await UniTask.Yield();
-                    Assert.AreEqual(
-                        1,
-                        context.Prefabs().LoadCountOf(key),
-                        "続いている読み込みを使う。もう一度は読み込まない"
-                    );
+                    Assert.AreEqual(2, context.Prefabs().LoadCountOf(key));
 
                     gate.TrySetResult();
                     await UniTask.Yield();
                     await UniTask.Yield();
                     Assert.AreEqual(
-                        0,
+                        1,
                         context.Prefabs().UnloadCountOf(key),
-                        "参照が残っているので、解放しない"
+                        "破棄した分だけを解放する。2つ目の先読みの分は残る"
                     );
 
                     second.Dispose();
-                    Assert.AreEqual(1, context.Prefabs().LoadCountOf(key));
+                    Assert.AreEqual(2, context.Prefabs().LoadCountOf(key));
                     Assert.AreEqual(
-                        1,
+                        2,
                         context.Prefabs().UnloadCountOf(key),
                         "1回の読み込みにつき、解放は1回"
                     );
@@ -421,6 +417,8 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var mainThreadId = Environment.CurrentManagedThreadId;
                 var context = TestContext.Create();
+                // Addressables のローダーと同じく、キャンセルしたスレッドで、すぐに待つのをやめる
+                context.Prefabs().ObservesToken = true;
                 var gate = new UniTaskCompletionSource();
                 var screen = new ProbeScreen("S", log, TestPrefabs.Gated(gate));
                 using var cancellation = new CancellationTokenSource();
@@ -441,14 +439,66 @@ namespace Lilja.ScreenManagement.Tests
 
                 // 別のスレッドで、キャンセルする
                 await Task.Run(() => cancellation.Cancel());
+                // 読み込みは、最後まで終わらせない
                 await TestAsync.Settle(task, "終了");
-                gate.TrySetResult();
 
                 Assert.IsTrue(screen.IsDisposedProbe);
                 Assert.AreEqual(
                     mainThreadId,
                     screen.DisposeThreadId,
                     "出す操作の片付けは、メインスレッドで行われる"
+                );
+                Assert.AreEqual(
+                    0,
+                    context.Prefabs().UnloadCountOf(screen.Key),
+                    "ローダーが何も返していないので、解放する物は無い"
+                );
+            });
+
+        [UnityTest]
+        public IEnumerator Canceled_show_waits_for_loader_ignoring_the_token() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var mainThreadId = Environment.CurrentManagedThreadId;
+                // このローダーは、キャンセルされても、最後まで読み込んで返す
+                var context = TestContext.Create();
+                var gate = new UniTaskCompletionSource();
+                var screen = new ProbeScreen("S", log, TestPrefabs.Gated(gate));
+                using var cancellation = new CancellationTokenSource();
+                var session = new ScriptSession(
+                    async (s, _, _) =>
+                    {
+                        await s.NewLayer().ShowAsync(screen, "a");
+                        return "end";
+                    }
+                );
+                var task = session.CallAsync(context, "args", cancellation.Token);
+                await UniTask.Yield();
+                await Task.Run(() => cancellation.Cancel());
+                await UniTask.DelayFrame(5);
+
+                Assert.AreEqual(
+                    1,
+                    context.Sessions.Count,
+                    "読み込みが終わるまで、Session は閉じ終わらない"
+                );
+                Assert.IsFalse(screen.IsDisposedProbe);
+
+                gate.TrySetResult();
+                var caught = await TestAsync.Settle(task, "終了");
+
+                Assert.IsInstanceOf<OperationCanceledException>(caught);
+                Assert.AreEqual(0, context.Sessions.Count);
+                Assert.IsFalse(
+                    log.Contains("S:Instantiated"),
+                    "キャンセルの後に読み込めても、生成しない"
+                );
+                Assert.AreEqual(mainThreadId, screen.DisposeThreadId);
+                Assert.AreEqual(
+                    1,
+                    context.Prefabs().UnloadCountOf(screen.Key),
+                    "返された物は、すぐに解放する"
                 );
             });
 
@@ -480,7 +530,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(
                     1,
                     context.Prefabs().UnloadCountOf(key),
-                    "先に読んだアセットへの参照は、手放される"
+                    "先に読んだアセットは、解放される"
                 );
             });
 
@@ -536,16 +586,12 @@ namespace Lilja.ScreenManagement.Tests
                     var layer = session.NewLayer();
                     await layer.ShowAsync(first, "a");
                     await layer.CloseAsync();
-                    // 手放した後でも、もう一度読み込める
+                    // 閉じた後でも、もう一度読み込める
                     await layer.ShowAsync(second, "b");
                     Assert.IsTrue(second.Root != null);
                 });
 
-                Assert.AreEqual(
-                    2,
-                    context.Prefabs().LoadCountOf(key),
-                    "最後の1つが手放したら、次は読み込み直す"
-                );
+                Assert.AreEqual(2, context.Prefabs().LoadCountOf(key), "Screen ごとに読み込む");
                 Assert.AreEqual(0, context.Prefabs().UnloadCount);
                 Assert.IsTrue(second.IsDisposedProbe);
             });
@@ -593,7 +639,6 @@ namespace Lilja.ScreenManagement.Tests
 
                     Assert.IsInstanceOf<FileNotFoundException>(caught);
                     StringAssert.Contains(key, caught.Message, "どのキーの話かが分かる");
-                    Assert.AreEqual(0, context.PrefabCache.ReferencedKeyCount);
                 }
 
                 Assert.AreEqual(1, releaseCount, "プレハブが無くても、返された物は破棄する");
@@ -635,7 +680,6 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.IsFalse(instantiated, "解放したプレハブから、生成してはいけない");
                 Assert.IsTrue(handle.Prefab == null, "破棄した後は、プレハブを持たない");
                 Assert.AreEqual(1, releaseCount, "解放は、2回行わない");
-                Assert.AreEqual(0, context.PrefabCache.ReferencedKeyCount);
             });
 
         [Test]

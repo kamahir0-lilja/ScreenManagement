@@ -184,15 +184,15 @@ namespace Lilja.ScreenManagement
                 await BelowSessionProcedures.RestoreSessionAsync(session);
             }
 
-            var acquiring = new UniTask<Exception>[ordered.Length];
+            var loading = new UniTask<Exception>[ordered.Length];
             for (var i = 0; i < ordered.Length; i++)
             {
-                acquiring[i] = ScreenInstances.TryAcquirePrefabAsync(session, ordered[i].Screen);
+                loading[i] = ScreenInstances.TryLoadPrefabAsync(session, ordered[i].Screen);
             }
 
-            // 1つが失敗しても、全部の読み込みの終わりを待つ。待たないと、後から取れた参照が残る
-            // 経緯: session-screen-layer / テスト: Preload_failure_disposes_screens_and_releases_preloaded_assets
-            foreach (var exception in await UniTask.WhenAll(acquiring))
+            // 1つが失敗しても、全部の読み込みの終わりを待つ。待たないと、後から読み込めた分が残る
+            // 経緯: remove-prefab-refcount / テスト: Failed_batch_releases_the_asset_loaded_later
+            foreach (var exception in await UniTask.WhenAll(loading))
             {
                 if (exception != null)
                 {
@@ -256,7 +256,7 @@ namespace Lilja.ScreenManagement
                 }
                 else if (screen.Layer == null)
                 {
-                    screen.ReleasePrefabReference();
+                    screen.ReleasePrefabHandle();
                     if (!kept.Contains(screen))
                     {
                         screen.Dispose();

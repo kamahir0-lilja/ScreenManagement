@@ -298,7 +298,11 @@ namespace Lilja.ScreenManagement.Tests
             _loadCounts[key] = LoadCountOf(key) + 1;
             if (TestPrefabs.TryGetGate(key, out var gate))
             {
-                await gate.Task;
+                await (
+                    ObservesToken
+                        ? gate.Task.AttachExternalCancellation(cancellationToken)
+                        : gate.Task
+                );
             }
             if (TestPrefabs.TryGetFailure(key, out var exception))
             {
@@ -313,6 +317,9 @@ namespace Lilja.ScreenManagement.Tests
 
         /// <summary> false にすると、解放する処理を渡さない（Resources のローダーと同じ形） </summary>
         public bool NeedsRelease { get; set; } = true;
+
+        /// <summary> true にすると、読み込みの途中でキャンセルされたら、すぐに待つのをやめる。false なら、最後まで読み込んで返す </summary>
+        public bool ObservesToken { get; set; }
 
         private void CountUnload(string key)
         {

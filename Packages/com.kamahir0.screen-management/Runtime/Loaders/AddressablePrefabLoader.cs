@@ -18,11 +18,20 @@ namespace Lilja.ScreenManagement
             var handle = Addressables.LoadAssetAsync<GameObject>(key);
             try
             {
-                var prefab = await handle.WithCancellation(cancellationToken);
+                // cancelImmediately を付けないと、UniTask は、待つのをやめた部品を、この読み込みにつないだまま使い回す。
+                // 次に頼まれた別のキーの読み込みが、このキーのプレハブで終わってしまう
+                // 経緯: remove-prefab-refcount / テスト: Load_after_canceled_load_returns_its_own_prefab
+                var prefab = await handle.WithCancellation(
+                    cancellationToken,
+                    cancelImmediately: true
+                );
                 return new PrefabHandle(prefab, () => ReleaseHandle(handle));
             }
             catch
             {
+                // 別のスレッドでキャンセルされると、ここへはそのスレッドで来る
+                // 経緯: remove-prefab-refcount / テスト: Load_canceled_from_another_thread_ends_on_main_thread
+                await UniTask.SwitchToMainThread(CancellationToken.None);
                 // 待つのをやめても、読み込みは止まらない。ハンドルを解放しないと、アセットが残る
                 // 経緯: prefab-provider-lease / テスト: Canceled_load_does_not_leave_a_handle
                 ReleaseHandle(handle);

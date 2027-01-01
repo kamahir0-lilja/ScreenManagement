@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Lilja.ScreenManagement
 {
     /// <summary> プレハブの読み込み1回分。Dispose すると、その分のアセットを解放する </summary>
-    /// <remarks> ローダーが作って返す。そのプレハブを使う Screen と先読みが無くなると、Dispose される </remarks>
+    /// <remarks> ローダーが作って返す。受け取った Screen か先読みが、1つずつ持ち、使い終わると Dispose する </remarks>
     public sealed class PrefabHandle : IDisposable
     {
         /// <summary> 読み込んだプレハブ。Dispose した後は null </summary>
