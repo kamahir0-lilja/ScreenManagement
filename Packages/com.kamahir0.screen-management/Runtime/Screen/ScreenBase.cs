@@ -59,13 +59,13 @@ namespace Lilja.ScreenManagement
 
         /// <summary> 入場。Layer に出たときと、Session が最前面に戻ったとき </summary>
         protected virtual UniTask EnterAsync(
-            ScreenEnterContext context,
+            EnterContext context,
             CancellationToken cancellationToken
         ) => UniTask.CompletedTask;
 
         /// <summary> 退場。Layer から閉じるときと、Session が背後に回るとき </summary>
         protected virtual UniTask ExitAsync(
-            ScreenExitContext context,
+            ExitContext context,
             CancellationToken cancellationToken
         ) => UniTask.CompletedTask;
 
@@ -80,22 +80,12 @@ namespace Lilja.ScreenManagement
         protected T Require<T>()
             where T : class => Core.Require<T>();
 
-        /// <summary> Session を呼び、結果を待つ </summary>
+        /// <summary> Session を呼び、閉じるまで待って、結果を受け取る </summary>
         protected UniTask<TResult> CallAsync<TArgs, TResult>(
             Session<TArgs, TResult> session,
             TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionProcedures.CallAsync(Session?.Core, session?.Bind(args), cancellationToken);
-
-        /// <summary> 結果を返さない Session を呼び、閉じるのを待つ </summary>
-        protected UniTask CallAsync<TArgs>(
-            Session<TArgs> session,
-            TArgs args = default!,
-            CancellationToken cancellationToken = default
-        ) =>
-            SessionProcedures
-                .CallAsync(Session?.Core, session?.Bind(args), cancellationToken)
-                .AsUniTask();
 
         #endregion
 
@@ -107,11 +97,11 @@ namespace Lilja.ScreenManagement
         internal void InvokeOnPrefabInstanceDestroy() => OnPrefabInstanceDestroy();
 
         internal UniTask InvokeEnterAsync(
-            ScreenEnterContext context,
+            EnterContext context,
             CancellationToken cancellationToken
         ) => EnterAsync(context, cancellationToken);
 
-        internal UniTask InvokeExitAsync(ScreenExitContext context) =>
+        internal UniTask InvokeExitAsync(ExitContext context) =>
             ExitAsync(context, CancellationToken.None);
 
         internal void InvokeDisposeCore() => DisposeCore();

@@ -43,10 +43,10 @@ namespace Lilja.ScreenManagement.Tests
                     "BelowMode",
                     // 読む
                     "SessionContext",
-                    "ScreenEnterContext",
-                    "ScreenEnterReason",
-                    "ScreenExitContext",
-                    "ScreenExitReason",
+                    "EnterContext",
+                    "EnterReason",
+                    "ExitContext",
+                    "ExitReason",
                     "ScreenOperationException",
                     // 差し替える
                     "ITransition",
@@ -78,9 +78,9 @@ namespace Lilja.ScreenManagement.Tests
             }
 
             CollectionAssert.AreEquivalent(
-                new Dictionary<Type, int> { [typeof(SessionBase)] = 2, [typeof(ScreenBase)] = 2 },
+                new Dictionary<Type, int> { [typeof(SessionBase)] = 1, [typeof(ScreenBase)] = 1 },
                 calls,
-                "呼ぶ口は、Session と Screen の中に、2つずつだけ（結果のある Session と、無い Session）"
+                "呼ぶ口は、Session と Screen の中に、1つずつだけ。結果の無い Session も、同じ口で呼ぶ"
             );
         }
 

@@ -32,7 +32,7 @@ namespace Lilja.ScreenManagement.Tests
     public sealed class SessionSceneTests : ScreenManagementTestBase
     {
         /// <summary>
-        /// 中身が合図（release）を待つだけの Session を作る。始まるときに、渡した関数を呼ぶ。
+        /// 合図（release）が来たら閉じる Session を作る。始まるときに、渡した関数を呼ぶ。
         /// </summary>
         private static ScriptSession Waiting(
             UniTaskCompletionSource<string> release,
@@ -45,13 +45,13 @@ namespace Lilja.ScreenManagement.Tests
         )
         {
             return new ScriptSession(
-                async (session, _, cancellationToken) =>
+                async (session, _) =>
                 {
+                    release.Task.ContinueWith(session.Finish).Forget();
                     if (onStart != null)
                     {
                         await onStart(session);
                     }
-                    return await release.Task.AttachExternalCancellation(cancellationToken);
                 },
                 below,
                 transition,
@@ -425,7 +425,7 @@ namespace Lilja.ScreenManagement.Tests
                     "L:SceneUnload",
                     "L:SceneLoaded",
                     "A:Instantiated",
-                    "L:Resumed(reloaded)",
+                    "L:Enter(Resumed,reloaded)",
                     "A:Enter(Resumed,reloaded)"
                 );
 
@@ -526,19 +526,19 @@ namespace Lilja.ScreenManagement.Tests
                 );
                 var lowerTask = lower.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
-                Assert.IsFalse(log.Contains("L:Paused"));
+                Assert.IsFalse(log.Contains("L:Exit(Paused)"));
 
                 var upper = new ProbeScreen("U", log);
                 var upperTask = upper.CallAsync(lower, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
-                log.AssertOrder("A:Exit(Paused)", "L:Paused", "U:Enter(Opened)");
-                Assert.IsFalse(log.Contains("L:Resumed"));
+                log.AssertOrder("A:Exit(Paused)", "L:Exit(Paused)", "U:Enter(Opened)");
+                Assert.IsFalse(log.Contains("L:Enter(Resumed)"));
 
                 upper.Finish("x");
                 await TestAsync.Result(upperTask, "上の結果");
-                log.AssertOrder("L:Paused", "L:Resumed", "A:Enter(Resumed)");
-                Assert.AreEqual(1, log.CountOf("L:Paused"));
-                Assert.AreEqual(1, log.CountOf("L:Resumed"));
+                log.AssertOrder("L:Exit(Paused)", "L:Enter(Resumed)", "A:Enter(Resumed)");
+                Assert.AreEqual(1, log.CountOf("L:Exit(Paused)"));
+                Assert.AreEqual(1, log.CountOf("L:Enter(Resumed)"));
 
                 lowerRelease.TrySetResult("end");
                 await TestAsync.Result(lowerTask, "背後の結果");
@@ -577,8 +577,11 @@ namespace Lilja.ScreenManagement.Tests
                 var task = session.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("Front:Enter(Opened)"), "表示");
                 AssertLog(
-                    "出す",
+                    "呼んで、出す",
+                    "L:Initialize(l)",
                     "L:SceneLoaded",
+                    "L:Enter(Opened)",
+                    "L:Start",
                     "Back:Initialize(b)",
                     "Back:Instantiated",
                     "Front:Initialize(f)",
@@ -598,7 +601,7 @@ namespace Lilja.ScreenManagement.Tests
                     "背後に回って、アンロードされる",
                     "Front:Exit(Paused)",
                     "Back:Exit(Paused)",
-                    "L:Paused",
+                    "L:Exit(Paused)",
                     "Front:InstanceDestroy",
                     "Back:InstanceDestroy",
                     "L:SceneUnload"
@@ -611,7 +614,7 @@ namespace Lilja.ScreenManagement.Tests
                     "L:SceneLoaded",
                     "Back:Instantiated",
                     "Front:Instantiated",
-                    "L:Resumed(reloaded)",
+                    "L:Enter(Resumed,reloaded)",
                     "Back:Enter(Resumed,reloaded)",
                     "Front:Enter(Resumed,reloaded)"
                 );
@@ -622,11 +625,13 @@ namespace Lilja.ScreenManagement.Tests
                     "閉じる",
                     "Front:Exit(Closed)",
                     "Back:Exit(Closed)",
+                    "L:Exit(Closed)",
                     "Front:InstanceDestroy",
                     "Front:Dispose",
                     "Back:InstanceDestroy",
                     "Back:Dispose",
-                    "L:SceneUnload"
+                    "L:SceneUnload",
+                    "L:Dispose"
                 );
             });
 
@@ -916,7 +921,7 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.IsFalse(
                     transition.IsCovering,
-                    "シーンという見せる物があるので、中身が待ちに入ったら、画面が見える"
+                    "シーンという見せる物があるので、StartAsync が終わったら、画面が見える"
                 );
                 log.AssertOrder("Transition:Out", "W:SceneLoaded", "Transition:In");
 
@@ -935,7 +940,7 @@ namespace Lilja.ScreenManagement.Tests
                     .Scenes()
                     .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 var release = new UniTaskCompletionSource<string>();
-                // 中身の最初で、Screen を出す。プレハブの読み込みは、合図まで終わらない
+                // StartAsync で、Screen を出す。プレハブの読み込みは、合図まで終わらない
                 var gate = new UniTaskCompletionSource();
                 var screen = new ProbeScreen("S", log, TestPrefabs.Gated(gate));
                 var session = Waiting(
@@ -998,9 +1003,9 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Settle(lowerTask, "背後の終了");
 
                 Assert.AreEqual(0, context.Sessions.Count);
-                Assert.IsTrue(log.Contains("L:Paused"));
+                Assert.IsTrue(log.Contains("L:Exit(Paused)"));
                 Assert.IsFalse(
-                    log.Contains("L:Resumed"),
+                    log.Contains("L:Enter(Resumed)"),
                     "これから閉じる背後の Session に、戻った通知は届かない"
                 );
                 Assert.IsFalse(
@@ -1011,7 +1016,7 @@ namespace Lilja.ScreenManagement.Tests
 
         /// <summary>
         /// シーンのアセットを持つ Session が Screen A を出し、上に呼んだ Session から戻るときに、シーンを再生成できなかった状態を作る。
-        /// その後、読み込めるようにしてから、<paramref name="then"/> を、背後の Session の中身の続きとして走らせる。
+        /// その後、読み込めるようにしてから、<paramref name="then"/> を、背後の Session の続きとして走らせる。
         /// </summary>
         private static async UniTask<(
             ScriptSession lower,
@@ -1202,7 +1207,7 @@ namespace Lilja.ScreenManagement.Tests
                 context
                     .Scenes()
                     .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
-                // 中身の最初で出す Screen が、待った後に失敗する。中身は、失敗を受け止めて続ける
+                // 最初に出す Screen が、待った後に失敗する。StartAsync は、失敗を受け止めて続ける
                 var gate = new UniTaskCompletionSource();
                 var key = TestPrefabs.FailingAfter(
                     gate,
@@ -1211,13 +1216,17 @@ namespace Lilja.ScreenManagement.Tests
                 var screen = new ProbeScreen("S", log, key);
                 var release = new UniTaskCompletionSource<string>();
                 Exception? caught = null;
+                var next = new UniTaskCompletionSource();
                 var session = Waiting(
                     release,
                     async s =>
+                    {
                         caught = await TestAsync.Settle(
                             s.NewLayer().ShowAsync(screen, "a"),
                             "出す"
-                        ),
+                        );
+                        await next.Task;
+                    },
                     scene: "World"
                 );
 
@@ -1228,7 +1237,13 @@ namespace Lilja.ScreenManagement.Tests
                 gate.TrySetResult();
                 await TestAsync.Until(() => caught != null, "失敗");
                 Assert.AreEqual("load failed", caught?.Message);
-                // 中身が失敗を受け止めて続けたことは、次のフレームに分かる。そこで、画面が見える
+                for (var i = 0; i < 3; i++)
+                {
+                    await UniTask.Yield();
+                }
+                Assert.IsTrue(transition.IsCovering, "StartAsync が続いている間は、隠れたまま");
+
+                next.TrySetResult();
                 await TestAsync.Until(
                     () => !transition.IsCovering,
                     "シーンという見せる物があるので、出せなくても、画面が見える"
@@ -1247,7 +1262,7 @@ namespace Lilja.ScreenManagement.Tests
                 context
                     .Scenes()
                     .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
-                // 中身の最初で出す Screen が、待った後に失敗する。中身は、失敗を受け止めずに終わる
+                // 最初に出す Screen が、待った後に失敗する。StartAsync は、失敗を受け止めずに終わる
                 var gate = new UniTaskCompletionSource();
                 var key = TestPrefabs.FailingAfter(
                     gate,
@@ -1289,7 +1304,7 @@ namespace Lilja.ScreenManagement.Tests
                 context
                     .Scenes()
                     .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
-                // 中身が、1度も待たずに終わる
+                // StartAsync が、1度も待たずに、結果を返して閉じる
                 var session = new ScriptSession(
                     (_, _, _) => UniTask.FromResult("end"),
                     scene: "World"
@@ -1483,19 +1498,12 @@ namespace Lilja.ScreenManagement.Tests
                     .Register("World", scene => TestSceneLoader.AddRoot(scene, "WorldRoot"));
                 var screen = new ProbeScreen("S", log);
                 var release = new UniTaskCompletionSource<string>();
-                // 中身が、少し待ってから、画面を隠す演出つきで Screen を出す。その時、呼んだときに隠した画面を、まだ見せている途中
-                var session = Waiting(
-                    release,
-                    async s =>
-                    {
-                        await UniTask.Yield();
-                        await s.ShowWith(transition, s.NewLayer().With(screen, "a"));
-                    },
-                    scene: "World"
-                );
+                var session = Waiting(release, scene: "World");
 
                 var task = session.CallAsync(context, "a");
                 await TestAsync.Until(() => transition.IsUncovering, "画面を見せ始める");
+                // 呼んだときに隠した画面を、まだ見せている途中に、画面を隠す演出つきで Screen を出す
+                var showing = session.ShowWith(transition, session.NewLayer().With(screen, "a"));
                 await UniTask.Yield();
                 await UniTask.Yield();
                 await UniTask.Yield();
@@ -1513,6 +1521,7 @@ namespace Lilja.ScreenManagement.Tests
                     "画面を見せる演出の途中に、画面を隠す演出を重ねない"
                 );
                 Assert.AreEqual(2, transition.OutCount);
+                await TestAsync.Done(showing, "出す");
 
                 release.TrySetResult("end");
                 await TestAsync.Result(task, "結果");
@@ -1669,19 +1678,28 @@ namespace Lilja.ScreenManagement.Tests
 
             public StageScreen Screen { get; } = new();
 
-            public UniTaskCompletionSource<string> Release { get; } = new();
+            private int _stage;
 
+            public void Finish(string result) => Complete(result);
+
+            // 引数ではなく、初期化で決めた状態から、名前を作る
             protected override string GetSceneName(int stage)
             {
                 NameCount++;
-                return $"Stage{stage}";
+                return $"Stage{_stage}";
             }
 
-            protected override async UniTask<string> RunAsync(int stage, CancellationToken token)
+            protected override UniTask InitializeAsync(
+                int stage,
+                CancellationToken cancellationToken
+            )
             {
-                await ShowAsync(NextLayer, Screen, stage);
-                return await Release.Task.AttachExternalCancellation(token);
+                _stage = stage;
+                return UniTask.CompletedTask;
             }
+
+            protected override UniTask StartAsync(CancellationToken cancellationToken) =>
+                ShowAsync(NextLayer, Screen, _stage);
         }
 
         private sealed class StageScreen : Screen<int>
@@ -1721,7 +1739,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(1, session.NameCount, "名前を決めるのは、1回だけ");
                 Assert.AreEqual(1, session.Screen.KeyCount, "キーを決めるのは、1回だけ");
 
-                session.Release.TrySetResult("end");
+                session.Finish("end");
                 await TestAsync.Result(task, "結果");
             });
 

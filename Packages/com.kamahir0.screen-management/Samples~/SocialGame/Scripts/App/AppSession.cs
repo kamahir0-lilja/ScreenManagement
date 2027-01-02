@@ -16,10 +16,7 @@ namespace SocialGameSample
     //         BattleSession
     public sealed class AppSession(GoHomeButton goHomeButton) : Session<ValueTuple>
     {
-        protected override async UniTask RunAsync(
-            ValueTuple args,
-            CancellationToken cancellationToken
-        )
+        protected override async UniTask StartAsync(CancellationToken cancellationToken)
         {
             while (true)
             {
@@ -50,7 +47,11 @@ namespace SocialGameSample
                 }
                 finally
                 {
-                    goHomeButton.Hide();
+                    // アプリが終わるときは、ボタンが先に破棄されている
+                    if (goHomeButton != null)
+                    {
+                        goHomeButton.Hide();
+                    }
                 }
             }
         }

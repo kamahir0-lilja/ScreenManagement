@@ -70,16 +70,26 @@ namespace Lilja.ScreenManagement
         /// <summary> シーンをアンロードする直前。シーンにはまだ触れる </summary>
         protected virtual void OnSceneUnload() { }
 
-        /// <summary> 別の Session が呼ばれて、背後に回ったとき。中の Screen の退場の後 </summary>
-        protected virtual UniTask OnPausedAsync() => UniTask.CompletedTask;
-
-        /// <summary> 呼ばれた Session が閉じて、最前面に戻ったとき。中の Screen の入場の前 </summary>
-        /// <param name="isSceneReloaded">背後にいる間に、シーンが再生成されたか</param>
-        /// <param name="cancellationToken">この Session が閉じ始めるとキャンセルされる</param>
-        protected virtual UniTask OnResumedAsync(
-            bool isSceneReloaded,
+        /// <summary> 入場。呼ばれてシーンができたときと、最前面に戻ったとき。中の Screen の入場より前 </summary>
+        protected virtual UniTask EnterAsync(
+            EnterContext context,
             CancellationToken cancellationToken
         ) => UniTask.CompletedTask;
+
+        /// <summary> 始まり。最初の入場の後に1回だけ呼ばれる。ここから、Screen を出したり、Session を呼んだりできる </summary>
+        /// <remarks> 終わっても、Session は閉じない。Screen を1つ出すか、これが終わるまで、画面は演出で隠れたまま </remarks>
+        /// <param name="cancellationToken">この Session が閉じ始めるとキャンセルされる</param>
+        protected virtual UniTask StartAsync(CancellationToken cancellationToken) =>
+            UniTask.CompletedTask;
+
+        /// <summary> 退場。閉じるときと、別の Session が呼ばれて背後に回るとき。中の Screen の退場より後 </summary>
+        protected virtual UniTask ExitAsync(
+            ExitContext context,
+            CancellationToken cancellationToken
+        ) => UniTask.CompletedTask;
+
+        /// <summary> この Session の破棄。持っている物の後片付けを書く </summary>
+        protected virtual void DisposeCore() { }
 
         #endregion
 
@@ -116,19 +126,12 @@ namespace Lilja.ScreenManagement
         protected UniTask CloseScreenAsync(Layer layer) =>
             ScreenProcedures.CloseLayerAsync(Core, layer);
 
-        /// <summary> 別の Session を呼び、結果を待つ </summary>
+        /// <summary> 別の Session を呼び、閉じるまで待って、結果を受け取る </summary>
         protected UniTask<TResult> CallAsync<TArgs, TResult>(
             Session<TArgs, TResult> session,
             TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionProcedures.CallAsync(Core, session?.Bind(args), cancellationToken);
-
-        /// <summary> 結果を返さない Session を呼び、閉じるのを待つ </summary>
-        protected UniTask CallAsync<TArgs>(
-            Session<TArgs> session,
-            TArgs args = default!,
-            CancellationToken cancellationToken = default
-        ) => SessionProcedures.CallAsync(Core, session?.Bind(args), cancellationToken).AsUniTask();
 
         #endregion
 
@@ -143,12 +146,18 @@ namespace Lilja.ScreenManagement
 
         internal void InvokeOnSceneUnload() => OnSceneUnload();
 
-        internal UniTask InvokeOnPausedAsync() => OnPausedAsync();
-
-        internal UniTask InvokeOnResumedAsync(
-            bool isSceneReloaded,
+        internal UniTask InvokeEnterAsync(
+            EnterContext context,
             CancellationToken cancellationToken
-        ) => OnResumedAsync(isSceneReloaded, cancellationToken);
+        ) => EnterAsync(context, cancellationToken);
+
+        internal UniTask InvokeStartAsync(CancellationToken cancellationToken) =>
+            StartAsync(cancellationToken);
+
+        internal UniTask InvokeExitAsync(ExitContext context) =>
+            ExitAsync(context, CancellationToken.None);
+
+        internal void InvokeDisposeCore() => DisposeCore();
 
         #endregion
     }

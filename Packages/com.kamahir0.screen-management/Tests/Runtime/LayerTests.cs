@@ -129,7 +129,7 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Result(session.CallAsync(TestContext.Create(), "a"), "結果");
 
                 Assert.IsInstanceOf<ScreenOperationException>(session.OnLoaded, "シーンのフック");
-                Assert.IsNull(session.OnRun, "中身の中では、読める");
+                Assert.IsNull(session.OnRun, "StartAsync では、読める");
                 Assert.IsInstanceOf<ScreenOperationException>(session.Read(), "閉じた後");
             });
 
@@ -156,10 +156,11 @@ namespace Lilja.ScreenManagement.Tests
 
             protected override void OnSceneLoaded() => OnLoaded = Read();
 
-            protected override UniTask<string> RunAsync(string args, CancellationToken token)
+            protected override UniTask StartAsync(CancellationToken cancellationToken)
             {
                 OnRun = Read();
-                return UniTask.FromResult("end");
+                Complete("end");
+                return UniTask.CompletedTask;
             }
         }
 
@@ -585,7 +586,7 @@ namespace Lilja.ScreenManagement.Tests
                         );
                         stacked = context.Sessions.Count;
                         // 断るのは、背後を非アクティブにしたり、画面を隠したりする前。背後の Session には、何も届いていない
-                        Assert.IsFalse(log.Contains("Outer:Paused"));
+                        Assert.IsFalse(log.Contains("Outer:Exit(Paused)"));
                         Assert.IsFalse(log.Contains("Last:Exit(Paused)"));
                         return "end";
                     },

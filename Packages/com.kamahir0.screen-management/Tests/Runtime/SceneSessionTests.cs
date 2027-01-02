@@ -98,7 +98,7 @@ namespace Lilja.ScreenManagement.Tests
 
                 var session = new SceneSession();
                 var task = session.CallAsync(context, "x");
-                await TestAsync.Until(() => session.Running, "中身の開始");
+                await TestAsync.Until(() => session.Running, "開始");
 
                 Assert.AreEqual(2, CountLoadedTestScenes());
                 Assert.IsTrue(session.View != null, "シーンの中のコンポーネントを受け取れていない");
@@ -174,7 +174,7 @@ namespace Lilja.ScreenManagement.Tests
                     "キャンセルしたロードのシーンが残っている"
                 );
                 Assert.AreEqual(0, context.Sessions.Count);
-                Assert.IsFalse(session.Running, "中身は、始まらない");
+                Assert.IsFalse(session.Running, "StartAsync は、呼ばれない");
             });
 
         private static int CountLoadedTestScenes()
@@ -204,7 +204,7 @@ namespace Lilja.ScreenManagement.Tests
 
             public void Finish(string result)
             {
-                _result.TrySetResult(result);
+                Complete(result);
             }
 
             /// <summary> シーンを用意した直後のフックで、コンポーネントの Start が走っていたか </summary>
@@ -216,16 +216,11 @@ namespace Lilja.ScreenManagement.Tests
                 WasStartedOnLoaded = View.IsStarted;
             }
 
-            protected override async UniTask<string> RunAsync(
-                string args,
-                CancellationToken cancellationToken
-            )
+            protected override UniTask StartAsync(CancellationToken cancellationToken)
             {
                 Running = true;
-                return await _result.Task.AttachExternalCancellation(cancellationToken);
+                return UniTask.CompletedTask;
             }
-
-            private readonly UniTaskCompletionSource<string> _result = new();
         }
     }
 }

@@ -100,8 +100,11 @@ namespace Lilja.ScreenManagement
         /// <summary> 背後の Session に <see cref="BelowMode.Deactivate"/> を効かせ始めたか </summary>
         public bool IsDeactivatingBelow { get; set; }
 
-        /// <summary> 背後に回った通知を届けて、戻った通知をまだ届けていないか </summary>
-        public bool IsPausedNotified { get; set; }
+        /// <summary> 入場が届いて、退場がまだ届いていないか </summary>
+        public bool IsEntered { get; set; }
+
+        /// <summary> 画面を隠す演出を、外してよいか。最初の Screen が出るか、StartAsync が終わると、true になる </summary>
+        public bool IsReadyToShow { get; set; }
 
         /// <summary> 基盤が非アクティブにしたルート。戻すときは、これだけを戻す </summary>
         public List<GameObject> DeactivatedRoots { get; } = new();
@@ -143,24 +146,46 @@ namespace Lilja.ScreenManagement
             SessionContext context,
             SessionCore? below,
             Layer sceneLayer,
+            Action cancelCompletion,
             CancellationToken callerToken
         )
         {
+            // 利用者のコードがトークンを見ていなくても、閉じられたら待つのをやめる
+            // 経緯: session-screen-layer / テスト: Cancel_closes_session_even_if_its_code_ignores_the_token
+            // 終わり方を、トークンで知らせるより先に決める。後にすると、知らせを受けて走った後始末の Complete が、先に効く
+            // 経緯: session-hooks-and-complete / テスト: First_of_complete_and_cancel_decides_the_end
+            void Cancel()
+            {
+                cancelCompletion();
+                CancelLifetime();
+            }
+
             Context = context;
             SceneLayer = sceneLayer;
             _callerToken = callerToken;
             _belowToken = below?.LifetimeToken ?? CancellationToken.None;
             _lifetime = new CancellationTokenSource();
-            _callerRegistration = callerToken.Register(CancelLifetime);
+            _callerRegistration = callerToken.Register(Cancel);
             // 背後の Session が閉じるときは、トークンを渡されていなくても、上から順に閉じる
             // 経緯: session-screen-layer / テスト: Canceling_lower_session_closes_upper_sessions_first
-            _belowRegistration = _belowToken.Register(CancelLifetime);
+            _belowRegistration = _belowToken.Register(Cancel);
         }
 
-        public void Detach()
+        /// <summary> 閉じ終わりにする。呼ばれた Session に、1回だけ行う </summary>
+        public void Dispose()
         {
+            State = SessionState.Closed;
+            CancelLifetime();
             _callerRegistration.Dispose();
             _belowRegistration.Dispose();
+            try
+            {
+                Owner.InvokeDisposeCore();
+            }
+            catch (Exception exception)
+            {
+                ExceptionGuard.Log($"{Owner.Label} の破棄", exception);
+            }
         }
 
         public void CancelLifetime() =>
@@ -221,7 +246,7 @@ namespace Lilja.ScreenManagement
             var isBefore = State == SessionState.Created || State == SessionState.Opening;
             throw new ScreenOperationException(
                 isBefore
-                    ? $"まだ呼ばれていない Session では、「{operation}」はできません。RunAsync の中で行ってください。"
+                    ? $"まだ始まっていない Session では、「{operation}」はできません。StartAsync の中か、その後で行ってください。"
                     : $"閉じた（または閉じている途中の）Session では、「{operation}」はできません。"
             );
         }

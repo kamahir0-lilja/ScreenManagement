@@ -79,7 +79,7 @@ namespace Lilja.ScreenManagement
             if (_operation != null)
             {
                 throw new ScreenOperationException(
-                    $"別の操作（{_operation}）の途中です。「{name}」は、前の操作が終わってから行ってください。フックの中からは、操作できません。"
+                    $"別の操作（{_operation}）の途中です。「{name}」は、前の操作が終わってから行ってください。StartAsync のほかのフックの中からは、操作できません。"
                 );
             }
 
@@ -101,7 +101,17 @@ namespace Lilja.ScreenManagement
                 _context = context;
             }
 
-            public void Dispose() => _context._operation = null;
+            public void Dispose()
+            {
+                _context._operation = null;
+                // 操作の途中に Complete した Session は、ここから閉じ始める。操作を待っていた利用者のコードが、先に次の操作を始めないように、
+                // その続きが走る前に知らせる
+                // 経緯: session-hooks-and-complete / テスト: Lifetime_is_canceled_before_code_waiting_for_the_operation_continues
+                if (_context.Top is { State: SessionState.Closing } top)
+                {
+                    top.CancelLifetime();
+                }
+            }
         }
     }
 }

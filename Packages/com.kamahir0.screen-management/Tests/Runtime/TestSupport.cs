@@ -527,14 +527,6 @@ namespace Lilja.ScreenManagement.Tests
             CancellationToken cancellationToken = default
         ) => SessionRoot.RunAsync(context, session.Bind(args), cancellationToken);
 
-        /// <summary> 用意したコンテキストで、結果を返さない Session をルートとして呼ぶ </summary>
-        public static UniTask CallAsync<TArgs>(
-            this Session<TArgs> session,
-            SessionContext context,
-            TArgs args = default!,
-            CancellationToken cancellationToken = default
-        ) => SessionRoot.RunAsync(context, session.Bind(args), cancellationToken).AsUniTask();
-
         /// <summary> 用意したコンテキストで、Screen を1つだけ出す Session を、ルートとして呼ぶ </summary>
         public static UniTask<string> CallAsync(
             this ProbeScreen screen,

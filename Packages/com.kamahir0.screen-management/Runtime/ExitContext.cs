@@ -2,12 +2,12 @@
 namespace Lilja.ScreenManagement
 {
     /// <summary> 退場のときに渡される情報 </summary>
-    public readonly struct ScreenExitContext
+    public readonly struct ExitContext
     {
         /// <summary> 退場が届いた理由 </summary>
-        public ScreenExitReason Reason { get; }
+        public ExitReason Reason { get; }
 
-        internal ScreenExitContext(ScreenExitReason reason)
+        internal ExitContext(ExitReason reason)
         {
             Reason = reason;
         }

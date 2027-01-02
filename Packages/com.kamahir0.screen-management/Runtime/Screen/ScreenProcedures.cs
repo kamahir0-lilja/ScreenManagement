@@ -15,25 +15,6 @@ namespace Lilja.ScreenManagement
             ITransition? transition
         )
         {
-            try
-            {
-                await ShowCoreAsync(session, assignments, transition);
-            }
-            catch
-            {
-                // 利用者が例外を受け止めて続けたときに、画面を隠したままにしない
-                // 経緯: session-scene / テスト: Cover_is_lifted_when_first_show_of_session_with_scene_fails
-                TransitionProcedures.TransitionInLaterAsync(session).Forget();
-                throw;
-            }
-        }
-
-        private static async UniTask ShowCoreAsync(
-            SessionCore session,
-            ScreenAssignment[] assignments,
-            ITransition? transition
-        )
-        {
             ArgumentNullException.ThrowIfNull(assignments);
             session.RequireOperable("Screen を出す");
             ValidateAssignments(session, assignments);
@@ -98,6 +79,12 @@ namespace Lilja.ScreenManagement
                     {
                         await TransitionProcedures.TransitionInAsync(context);
                     }
+                    // 出している途中に StartAsync が終わっていたら、ここで見せる。見せないと、シーンだけの Session が、隠れたままになる
+                    // 経緯: session-hooks-and-complete / テスト: Cover_is_lifted_when_show_left_running_by_start_fails
+                    else
+                    {
+                        await TransitionProcedures.TransitionInIfVisibleAsync(context);
+                    }
 
                     throw;
                 }
@@ -111,7 +98,13 @@ namespace Lilja.ScreenManagement
                     await BelowSessionProcedures.StartDeactivatingBelowAsync(context);
                 }
 
-                await TransitionProcedures.TransitionInAsync(context);
+                session.IsReadyToShow = true;
+                // 出している途中に、閉じることが決まったら、見せない。すぐ閉じるので、画面が一瞬だけ見える
+                // 経緯: session-hooks-and-complete / テスト: Cover_is_not_lifted_when_session_completes_while_showing
+                if (!session.IsEnding)
+                {
+                    await TransitionProcedures.TransitionInAsync(context);
+                }
             }
         }
 
@@ -231,7 +224,7 @@ namespace Lilja.ScreenManagement
             {
                 var screen = assignment.Screen;
                 await screen.Owner.InvokeEnterAsync(
-                    new ScreenEnterContext(ScreenEnterReason.Opened, false),
+                    new EnterContext(EnterReason.Opened, false),
                     session.LifetimeToken
                 );
                 screen.IsEntered = true;
@@ -266,10 +259,7 @@ namespace Lilja.ScreenManagement
         {
             for (var i = ordered.Length - 1; i >= 0; i--)
             {
-                await ExitScreenAsync(
-                    session.FindScreen(ordered[i].Layer),
-                    ScreenExitReason.Closed
-                );
+                await ExitScreenAsync(session.FindScreen(ordered[i].Layer), ExitReason.Closed);
             }
         }
 
@@ -312,12 +302,12 @@ namespace Lilja.ScreenManagement
 
         private static async UniTask CloseScreenAsync(SessionCore session, ScreenCore screen)
         {
-            await ExitScreenAsync(screen, ScreenExitReason.Closed);
+            await ExitScreenAsync(screen, ExitReason.Closed);
             RemoveScreen(session, screen);
         }
 
         /// <summary> 退場を届ける。入場が届いていない Screen には届けない </summary>
-        public static async UniTask ExitScreenAsync(ScreenCore? screen, ScreenExitReason reason)
+        public static async UniTask ExitScreenAsync(ScreenCore? screen, ExitReason reason)
         {
             if (screen == null || !screen.IsEntered)
             {
@@ -326,7 +316,7 @@ namespace Lilja.ScreenManagement
 
             screen.IsEntered = false;
             await ExceptionGuard.RunSafelyAsync(
-                () => screen.Owner.InvokeExitAsync(new ScreenExitContext(reason)),
+                () => screen.Owner.InvokeExitAsync(new ExitContext(reason)),
                 $"{screen.Label} の退場"
             );
         }

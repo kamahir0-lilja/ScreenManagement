@@ -34,7 +34,7 @@ namespace Lilja.ScreenManagement.Tests
             public TestView? View => PrefabInstance != null ? Require<TestView>() : null;
 
             protected override UniTask EnterAsync(
-                ScreenEnterContext context,
+                EnterContext context,
                 CancellationToken cancellationToken
             )
             {
@@ -168,8 +168,9 @@ namespace Lilja.ScreenManagement.Tests
                 KeyedScreen.Key,
             };
 
-            protected override UniTask RunAsync(string args, CancellationToken cancellationToken)
+            protected override UniTask StartAsync(CancellationToken cancellationToken)
             {
+                Complete();
                 return UniTask.CompletedTask;
             }
         }

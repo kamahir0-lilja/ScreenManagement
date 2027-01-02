@@ -8,17 +8,11 @@ namespace SocialGameSample
 {
     public sealed class TitleSession : Session<ValueTuple>
     {
-        protected override async UniTask RunAsync(
-            ValueTuple args,
-            CancellationToken cancellationToken
-        )
+        protected override UniTask StartAsync(CancellationToken cancellationToken)
         {
-            var started = new UniTaskCompletionSource();
             var title = new TitleScreen();
-            title.Pressed += () => started.TrySetResult();
-
-            await ShowAsync(NextLayer, title);
-            await started.Task.AttachExternalCancellation(cancellationToken);
+            title.Pressed += Complete;
+            return ShowAsync(NextLayer, title);
         }
     }
 }

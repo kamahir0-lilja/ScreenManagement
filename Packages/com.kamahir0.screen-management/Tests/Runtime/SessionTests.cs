@@ -89,14 +89,20 @@ namespace Lilja.ScreenManagement.Tests
 
             public bool Finished { get; private set; }
 
-            protected override async UniTask RunAsync(
+            protected override UniTask InitializeAsync(
                 string args,
                 CancellationToken cancellationToken
             )
             {
                 Args = args;
+                return UniTask.CompletedTask;
+            }
+
+            protected override async UniTask StartAsync(CancellationToken cancellationToken)
+            {
                 await UniTask.Yield(cancellationToken);
                 Finished = true;
+                Complete();
             }
         }
 
@@ -110,8 +116,8 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Done(session.CallAsync(context, "x"), "終わり");
 
                 Assert.AreEqual("x", session.Args, "引数が届く");
-                Assert.IsTrue(session.Finished, "中身が終わるまで待つ");
-                Assert.AreEqual(0, context.Sessions.Count, "中身が終わると、閉じる");
+                Assert.IsTrue(session.Finished, "閉じるまで待つ");
+                Assert.AreEqual(0, context.Sessions.Count, "Complete を呼ぶと、閉じる");
             });
 
         [UnityTest]
@@ -417,7 +423,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(
                     0,
                     context.Sessions.Count,
-                    "中身がトークンを見ていなくても、閉じる"
+                    "StartAsync がトークンを見ていなくても、閉じる"
                 );
                 Assert.IsTrue(a.IsDisposedProbe);
             });
@@ -552,7 +558,7 @@ namespace Lilja.ScreenManagement.Tests
                 var lowerTask = lower.CallAsync(context, "l", cancellation.Token);
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
 
-                // 背後の中身が待ちに入った後で、上を呼ぶ（ボタンの処理から呼ぶ場合に当たる）
+                // 背後の StartAsync が待ちに入った後で、上を呼ぶ（ボタンの処理から呼ぶ場合に当たる）
                 var upperTask = CallUnloadingUpper(context, lower, log);
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
 
@@ -1290,7 +1296,7 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Exception_in_run_closes_session_and_restores_below() =>
+        public IEnumerator Exception_in_start_closes_session_and_restores_below() =>
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
@@ -1761,9 +1767,13 @@ namespace Lilja.ScreenManagement.Tests
         {
             public string? Args { get; private set; }
 
-            protected override UniTask RunAsync(string args, CancellationToken cancellationToken)
+            protected override UniTask InitializeAsync(
+                string args,
+                CancellationToken cancellationToken
+            )
             {
                 Args = args;
+                Complete();
                 return UniTask.CompletedTask;
             }
         }
@@ -1813,7 +1823,7 @@ namespace Lilja.ScreenManagement.Tests
                     );
                 }
             }
-            Assert.AreEqual(2, entries, "結果のある Session と、無い Session の、2つの入口がある");
+            Assert.AreEqual(1, entries, "入口は1つ。結果の無い Session も、同じ入口で呼ぶ");
 
             foreach (var name in new[] { "Transition", "PrefabLoader", "SceneLoader" })
             {

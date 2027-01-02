@@ -5,17 +5,25 @@ using Lilja.ScreenManagement;
 
 namespace BasicSample
 {
-    // 画面を1つ出して、「Start」が押されるまで待つ。引数は、ボタンに出す文字
+    // 画面を1つ出して、「Start」が押されたら閉じる。引数は、ボタンに出す文字
     public sealed class TitleSession : Session<string>
     {
-        protected override async UniTask RunAsync(string label, CancellationToken cancellationToken)
-        {
-            var started = new UniTaskCompletionSource();
-            var title = new TitleScreen();
-            title.StartPressed += () => started.TrySetResult();
+        private string _label = "";
 
-            await ShowAsync(NextLayer, title, label);
-            await started.Task.AttachExternalCancellation(cancellationToken);
+        protected override UniTask InitializeAsync(
+            string label,
+            CancellationToken cancellationToken
+        )
+        {
+            _label = label;
+            return UniTask.CompletedTask;
+        }
+
+        protected override UniTask StartAsync(CancellationToken cancellationToken)
+        {
+            var title = new TitleScreen();
+            title.StartPressed += Complete;
+            return ShowAsync(NextLayer, title, _label);
         }
     }
 }

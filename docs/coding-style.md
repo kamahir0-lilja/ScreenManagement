@@ -14,7 +14,7 @@
 | `Loaders/` | シーンとプレハブの読み込み |
 | `Transition/` | 画面を隠す・見せる演出 |
 
-直下に置く型は、複数のフォルダから使う補助（`ExceptionGuard`）だけ。名前空間は、どれも `Lilja.ScreenManagement`。
+直下に置く型は、複数のフォルダで使う物だけ（Session と Screen の両方のフックが受け取る `EnterContext`、`ExitContext` と、補助の `ExceptionGuard`）。名前空間は、どれも `Lilja.ScreenManagement`。
 
 ## メンバーの並び
 

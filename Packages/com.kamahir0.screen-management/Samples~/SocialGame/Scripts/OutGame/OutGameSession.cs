@@ -17,10 +17,9 @@ namespace SocialGameSample
     // ここに書くのは、どの画面を出すかだけ。画面の中で起きることは、それぞれの画面に書く
     public sealed class OutGameSession(PlayerData player) : Session<ValueTuple>
     {
-        private readonly UniTaskCompletionSource _loggedOut = new();
         private readonly FrameScreen _frame = new(player);
 
-        // RunAsync の最初で決める
+        // StartAsync の最初で決める
         private Layer _contentLayer;
 
         // 画面が切り替わる途中か、確認が出ているときは、ボタンが押されても何もしない
@@ -29,10 +28,7 @@ namespace SocialGameSample
 
         protected override string GetSceneName(ValueTuple args) => "SocialGameOutGame";
 
-        protected override async UniTask RunAsync(
-            ValueTuple args,
-            CancellationToken cancellationToken
-        )
+        protected override UniTask StartAsync(CancellationToken cancellationToken)
         {
             // 重なりの位置を決める。枠は、中身の1つ手前
             _contentLayer = NextLayer;
@@ -40,8 +36,7 @@ namespace SocialGameSample
             _frame.TabSelected += ChangeTab;
 
             // 最初の中身と枠を、一緒に出す。この後は、中身だけを入れ替える
-            await ShowAsync(_contentLayer.With(CreateHome()), frameLayer.With(_frame));
-            await _loggedOut.Task.AttachExternalCancellation(cancellationToken);
+            return ShowAsync(_contentLayer.With(CreateHome()), frameLayer.With(_frame));
         }
 
         private void ChangeTab(OutGameTab tab)
@@ -116,7 +111,7 @@ namespace SocialGameSample
         {
             if (await ConfirmAsync("Log out?"))
             {
-                _loggedOut.TrySetResult();
+                Complete();
             }
         }
 

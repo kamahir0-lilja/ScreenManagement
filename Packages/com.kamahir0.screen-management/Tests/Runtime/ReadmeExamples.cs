@@ -29,14 +29,13 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
     // アプリ全体の流れ。引数と結果が要らないので、引数の型は ValueTuple にする
     public sealed class AppSession : Session<ValueTuple>
     {
-        protected override async UniTask RunAsync(
-            ValueTuple args,
-            CancellationToken cancellationToken
-        )
+        protected override async UniTask StartAsync(CancellationToken cancellationToken)
         {
             // TitleSession は、次の節で書く
             var stageId = await CallAsync(new TitleSession(), "はじめる", cancellationToken);
             Debug.Log($"ステージ {stageId} を始める");
+            // 閉じる。呼ばないと、開いたままになる
+            Complete();
         }
     }
 
@@ -47,18 +46,24 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
     // Session。画面を1つ出して、ボタンが押されたら、結果を返して閉じる
     public sealed class TitleSession : Session<string, int>
     {
-        protected override async UniTask<int> RunAsync(
+        private string _label = "";
+
+        // 引数を、自分の状態にする
+        protected override UniTask InitializeAsync(
             string label,
             CancellationToken cancellationToken
         )
         {
-            var selected = new UniTaskCompletionSource<int>();
-            var title = new TitleScreen();
-            title.StartPressed += stageId => selected.TrySetResult(stageId);
+            _label = label;
+            return UniTask.CompletedTask;
+        }
 
-            await ShowAsync(NextLayer, title, label);
-            // 返すと、タイトルも一緒に閉じて、呼んだ側の await が再開する
-            return await selected.Task.AttachExternalCancellation(cancellationToken);
+        protected override UniTask StartAsync(CancellationToken cancellationToken)
+        {
+            var title = new TitleScreen();
+            // 押されたら、番号を結果にして閉じる。タイトルも一緒に閉じて、呼んだ側の await が再開する
+            title.StartPressed += Complete;
+            return ShowAsync(NextLayer, title, _label);
         }
     }
 
@@ -122,17 +127,22 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class BattleSession : Session<int, bool>
     {
+        private int _stageId;
+
+        protected override UniTask InitializeAsync(int stageId, CancellationToken cancellationToken)
+        {
+            _stageId = stageId;
+            return UniTask.CompletedTask;
+        }
+
         // Build Profiles のシーンの一覧に登録しておく
         protected override string GetSceneName(int stageId) => $"Battle{stageId}";
 
-        protected override async UniTask<bool> RunAsync(
-            int stageId,
-            CancellationToken cancellationToken
-        )
+        protected override async UniTask StartAsync(CancellationToken cancellationToken)
         {
-            await ShowAsync(NextLayer, new BattleHudScreen(), stageId);
+            await ShowAsync(NextLayer, new BattleHudScreen(), _stageId);
             // Session の Require は、シーンの中から探す
-            return await Require<BattleDirector>().PlayAsync(cancellationToken);
+            Complete(await Require<BattleDirector>().PlayAsync(cancellationToken));
         }
     }
 
@@ -153,14 +163,12 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class AppSessionWithBattle : Session<ValueTuple>
     {
-        protected override async UniTask RunAsync(
-            ValueTuple args,
-            CancellationToken cancellationToken
-        )
+        protected override async UniTask StartAsync(CancellationToken cancellationToken)
         {
             var stageId = await CallAsync(new TitleSession(), "はじめる", cancellationToken);
             var won = await CallAsync(new BattleSession(), stageId, cancellationToken);
             Debug.Log(won);
+            Complete();
         }
     }
 
@@ -170,30 +178,24 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class MenuSession : Session<ValueTuple>
     {
-        private readonly UniTaskCompletionSource _quit = new();
-
-        // RunAsync の最初で決める
+        // StartAsync の最初で決める
         private Layer _contentLayer;
 
         // 画面が切り替わる途中か、確認が出ているときは、ボタンが押されても何もしない
         private bool IsBusy =>
             Context is not { IsOperating: false } || Screens is [.., ConfirmScreen];
 
-        protected override async UniTask RunAsync(
-            ValueTuple args,
-            CancellationToken cancellationToken
-        )
+        protected override UniTask StartAsync(CancellationToken cancellationToken)
         {
             // 重なりの位置を決める。ヘッダーは、中身の1つ手前
             _contentLayer = NextLayer;
             var headerLayer = _contentLayer.Next;
 
             // 2つの Layer に、まとめて出す
-            await ShowAsync(
+            return ShowAsync(
                 _contentLayer.With(CreateTop()),
                 headerLayer.With(new MenuHeaderScreen(), "メニュー")
             );
-            await _quit.Task.AttachExternalCancellation(cancellationToken);
         }
 
         private MenuTopScreen CreateTop()
@@ -240,7 +242,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
             await CloseScreenAsync(layer);
             if (isYes)
             {
-                _quit.TrySetResult();
+                Complete();
             }
         }
     }
@@ -295,39 +297,46 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     #region 残る物と消える物
 
-    public sealed class FieldSession : Session<ValueTuple>
+    public sealed class FieldSession : Session<int>
     {
         private int _winCount;
-        private UniTaskCompletionSource<int> _encounter = new();
 
-        protected override string GetSceneName(ValueTuple args) => "Field";
+        protected override string GetSceneName(int slot) => "Field";
 
-        // 最初と、再生成のたびに呼ばれる
+        // 引数を、自分の状態にする。読み込みもここに書く。1回だけ呼ばれる
+        protected override async UniTask InitializeAsync(
+            int slot,
+            CancellationToken cancellationToken
+        )
+        {
+            _winCount = await SaveData.LoadWinCountAsync(slot, cancellationToken);
+        }
+
+        // 今の状態を、シーンに映す。最初と、再生成のたびに呼ばれる
         protected override void OnSceneLoaded()
         {
             var director = Require<FieldDirector>();
             director.ShowWinCount(_winCount);
             // MonoBehaviour は、敵に当たったことを知らせるだけ
-            director.EnemyTouched += stageId => _encounter.TrySetResult(stageId);
+            director.EnemyTouched += stageId => BattleAsync(stageId).Forget();
         }
 
-        protected override async UniTask RunAsync(
-            ValueTuple args,
-            CancellationToken cancellationToken
-        )
+        private async UniTaskVoid BattleAsync(int stageId)
         {
-            while (true)
+            if (Context is not { IsOperating: false })
             {
-                var stageId = await _encounter.Task.AttachExternalCancellation(cancellationToken);
-                _encounter = new UniTaskCompletionSource<int>();
+                return;
+            }
 
-                // この間に Field のシーンがアンロードされても、ここから再開する
-                if (!await CallAsync(new BattleSession(), stageId, cancellationToken))
-                {
-                    return;
-                }
+            // この間に Field のシーンがアンロードされても、ここから再開する
+            if (await CallAsync(new BattleSession(), stageId, LifetimeToken))
+            {
                 _winCount++;
                 Require<FieldDirector>().ShowWinCount(_winCount);
+            }
+            else
+            {
+                Complete();
             }
         }
     }
@@ -340,7 +349,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
     {
         protected override BelowMode BelowMode => BelowMode.Unload;
 
-        protected override UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
+        protected override UniTask StartAsync(CancellationToken cancellationToken)
         {
             var preload = PreloadPrefabs("Screens/MenuTop", "Screens/MenuHeader");
             preload.Dispose();
@@ -367,7 +376,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class FieldSessionWithNotice : Session<ValueTuple>
     {
-        protected override UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken) =>
+        protected override UniTask StartAsync(CancellationToken cancellationToken) =>
             ShowNoticeAsync("メンテナンスのお知らせ");
 
         // サーバーからの知らせなど、いつ来るか分からない物を出す
@@ -384,19 +393,22 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class AppSessionWithToTitle : Session<ValueTuple>
     {
-        protected override async UniTask RunAsync(
-            ValueTuple args,
-            CancellationToken cancellationToken
-        )
+        protected override async UniTask StartAsync(CancellationToken cancellationToken)
         {
-            using var toTitle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            try
+            while (true)
             {
-                await CallAsync(new FieldSession(), default, toTitle.Token);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                // FieldSession と、その上の Session が全部閉じた
+                await CallAsync(new TitleSession(), "はじめる", cancellationToken);
+                using var toTitle = CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken
+                );
+                try
+                {
+                    await CallAsync(new FieldSession(), default, toTitle.Token);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // FieldSession と、その上の Session が全部閉じた。もう一度、タイトルから始める
+                }
             }
         }
     }
@@ -404,11 +416,11 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
     public abstract class ReasonScreen : Screen<ValueTuple>
     {
         protected override UniTask EnterAsync(
-            ScreenEnterContext context,
+            EnterContext context,
             CancellationToken cancellationToken
         )
         {
-            Debug.Log(context.Reason == ScreenEnterReason.Resumed && context.IsReloaded);
+            Debug.Log(context.Reason == EnterReason.Resumed && context.IsReloaded);
             return UniTask.CompletedTask;
         }
     }
@@ -474,6 +486,15 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
         public void ShowWinCount(int count) => WinCount.text = $"{count}";
 
         public void OnTriggerEnter(Collider other) => EnemyTouched?.Invoke(other.gameObject.layer);
+    }
+
+    public static class SaveData
+    {
+        public static async UniTask<int> LoadWinCountAsync(int slot, CancellationToken token)
+        {
+            await UniTask.Yield(token);
+            return PlayerPrefs.GetInt($"WinCount{slot}");
+        }
     }
 
     public static class DebugSwitches

@@ -8,31 +8,34 @@ namespace SocialGameSample
     // ステージごとのシーンで戦い、勝ったかどうかを返す。どこから呼ばれたか、報酬が何かは知らない
     public sealed class BattleSession : Session<int, bool>
     {
+        private int _stageId;
+
         // アウトゲームのシーンとインスタンスをアンロードして、メモリを空ける
         protected override BelowMode BelowMode => BelowMode.Unload;
 
+        protected override UniTask InitializeAsync(int stageId, CancellationToken cancellationToken)
+        {
+            _stageId = stageId;
+            return UniTask.CompletedTask;
+        }
+
         protected override string GetSceneName(int stageId) => $"SocialGameStage{stageId}";
 
-        protected override async UniTask<bool> RunAsync(
-            int stageId,
-            CancellationToken cancellationToken
-        )
+        // 始まりから決着まで、順番が決まっているので、上から順に書く
+        protected override async UniTask StartAsync(CancellationToken cancellationToken)
         {
             // 決着したときに待たせないように、戦っている間に読み込んでおく
             PreloadPrefabs(BattleResultScreen.PrefabKey);
 
             var hud = new BattleHudScreen();
             hud.PauseRequested += () => PauseAsync().Forget();
-            await ShowAsync(NextLayer, hud, stageId);
+            await ShowAsync(NextLayer, hud, _stageId);
 
             var isWin = await Require<BattleField>().PlayAsync(cancellationToken);
-            var confirmed = new UniTaskCompletionSource();
             var result = new BattleResultScreen();
-            result.OkPressed += () => confirmed.TrySetResult();
+            // 結果の Screen は、自分では閉じない。出したまま、画面を隠す演出に入る
+            result.OkPressed += () => Complete(isWin);
             await ShowAsync(NextLayer, result, isWin);
-            await confirmed.Task.AttachExternalCancellation(cancellationToken);
-            // ここでは閉じない。結果を出したまま、画面を隠す演出に入る
-            return isWin;
         }
 
         private async UniTaskVoid PauseAsync()

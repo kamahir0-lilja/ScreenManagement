@@ -10,17 +10,18 @@
 
 - **対応する Unity を、7（7000.0）以降にしました。** Unity 6 では動きません。UniTask は 2.5.11 以上が必要です（2.5.10 は Unity 7 でコンパイルできません）。
 - **呼んで待つ画面、グループ、フローを、Session にまとめました。**
-  - `Session<TArgs, TResult>` は、引数を渡して呼び、結果を待つ単位です。中身を `RunAsync` に書き、その戻り値が結果になります。結果を返すのは、Session だけです。
+  - `Session<TArgs, TResult>` は、引数を渡して呼び、結果を待つ単位です。`StartAsync` で始まり、`Complete(結果)` で閉じます。失敗を伝えるときは、`Fail(例外)` です。結果を返すのは、Session だけです。
   - `Screen<TArgs>` は、Session の Layer に出す画面です。Session が出している間だけあり、起きたことを知らせるだけです。結果は持ちません。知らせ方（C# のイベントなど）は、プロジェクトで選びます。
   - `Layer` は、重なりの位置です。奥から何段目か、だけを表す値で、`NextLayer`（今の一番手前の次の段）と `Next`（1つ手前の段）で決めて、Screen を1つずつ出します。共通の背景やヘッダーは、別の Layer に出します。今出ている Screen は、`Screens` で調べます。
-  - Session は、呼ばれてから結果を返すまで、Screen は、Layer に出てから閉じるまで生きます。どちらも使い捨てで、閉じた Screen を、もう一度出すことはできません。
+  - Session は、呼ばれてから `Complete` を呼ぶまで、Screen は、Layer に出てから閉じるまで生きます。どちらも使い捨てで、閉じた Screen を、もう一度出すことはできません。
   - Screen を出す、閉じる、の操作は、Session のメソッド（`ShowAsync`、`CloseScreenAsync`）です。Session の中からだけ呼べます。
-  - 結果の要らない Session は、`Session<TArgs>` と書けます。
+  - 結果の要らない Session は、`Session<TArgs>` と書けます。`Complete()` で閉じます。
+  - Session と Screen のフックを、同じ形にしました（`InitializeAsync`、`EnterAsync`、`ExitAsync`、`DisposeCore`）。入場と退場の理由は、どちらも `EnterContext` と `ExitContext` で受け取ります。
   - `AwaitableGameScreen`、`GameScreen`、`GameScreenGroup`、`GameFlow`、`GameScreenContext` は無くなりました。
 - **Session がシーンを持ち、Screen がプレハブを持つ形にしました。**
-  - Session は、実行時に必ずシーンを1つ持ちます。`GetSceneName` で、引数からシーンの名前を決めて返すと、そのシーンを追加で読み込みます。返さない Session には、基盤が空のシーンを作ります。
+  - Session は、実行時に必ずシーンを1つ持ちます。`GetSceneName` でシーンの名前を返すと、そのシーンを追加で読み込みます。返さない Session には、基盤が空のシーンを作ります。
   - Screen が持てるのは、プレハブだけです。`GetPrefabKey` で、引数からプレハブのキーを決めて返します。インスタンスは、所属する Session のシーンに置かれます。
-  - シーンを動かすコードは、Session に書きます。Session に、シーンの前後のフック（`OnSceneLoaded` など）と、背後に回った・最前面に戻ったの通知（`OnPausedAsync`、`OnResumedAsync`）が届きます。
+  - シーンを動かすコードは、Session に書きます。Session に、シーンの前後のフック（`OnSceneLoaded` など）が届きます。
   - 公開の名前から「View」を無くしました。Screen のフックは `OnPrefabInstantiated`、`OnPrefabInstanceDestroy`、トークンは `PrefabInstanceToken` です。
 - **Session を呼べるのは、Session と Screen の中からだけです。** `CallAsync(new BattleSession(), args, cancellationToken)` と書きます。外から呼べるのは、ルートを呼ぶ `SessionRoot.RunAsync` だけです。
 - **背後の Session の扱いは、呼ばれる側が選びます。** 非アクティブ化（既定）とアンロードの2つです。どちらも、Session のシーンごとに行います。以前は、画面の種類（シーンはアンロードする、プレハブは残す）で決まっていました。
@@ -40,7 +41,7 @@
 - **描画の順は、Layer の番号で決まります。** Session を呼ぶと、そのシーンが、背後の Session の一番手前の次の段に入り、Screen は、さらにその手前の段に出ます。番号は、スタックの一番奥から数え、Canvas の `sortingOrder` は「Layer の番号 × 100 + その中での順」になります。1つの Session の Layer の数（19）と、重ねる Session の数（32）の上限は無くなり、Layer が全体で327段までになりました。
 - **Canvas の順を付け直しても、プレハブやシーンの中での、Canvas どうしの重なり方は変わりません。** 付け直すのは、親に Canvas が無い Canvas と、`overrideSorting` を付けた入れ子の Canvas だけです。同じ値だった Canvas は、付け直した後も同じ値になります。
 - **アクティブなシーンを、基盤が決めます。** 一番上の、アセットのシーンを持つ Session のシーンをアクティブにします。そういう Session が無くなると、呼ぶ前にアクティブだったシーンに戻します。基盤が作った空のシーンは、アクティブにしません。
-- **隠した画面を見せる時期を変えました。** シーンのアセットを持つ Session は、Screen を出さなくても、`RunAsync` が最初の待ちに入ったときに画面を見せます。
+- **隠した画面を見せる時期を変えました。** 最初の Screen を出し終えたときか、`StartAsync` が終わったとき（シーンのアセットを持つ Session なら、Screen を出さなくても）に見せます。`StartAsync` の中で、何も出さずに待っている間は、隠れたままです。
 
 ### Added
 

@@ -62,7 +62,7 @@ Session を呼ぶと、それまで最前面だった Session は背後に回る
 - **THEN** 次の段は読める。ほかは、どれも例外になり、背後の Session に出ている Screen は変わらない
 - **検証**: 自動 Covered_session_rejects_operations
 
-#### Scenario: 覆われている Session の中身が先に終わる
+#### Scenario: 覆われている Session の結果が、先に決まる
 
 - **WHEN** 上に Session を呼んだまま、背後の Session の中身が終わる
 - **THEN** 上の Session が開いている間は、背後の Session は閉じない。上が閉じた後に、背後だった Session が閉じて結果が届く
@@ -88,7 +88,7 @@ Session を呼ぶと、それまで最前面だった Session は背後に回る
 
 Session の中身が例外で終わったら、その Session を閉じ、アンロードしていた背後のインスタンスを再生成し、呼んだ側を再開させてから、原因を呼んだ側に返さなければならない（MUST）。
 
-#### Scenario: Screen を出した後に、中身が例外を投げる
+#### Scenario: Screen を出した後に、StartAsync が例外を投げる
 
 - **WHEN** 背後をアンロードする Session が、Screen を出した後に例外を投げる
 - **THEN** その Session の Screen は破棄され、背後のインスタンスは再生成され、呼んだ側は再開する。例外は、呼んだ側で受け取れる
@@ -150,25 +150,25 @@ Session の中身が例外で終わったら、その Session を閉じ、アン
 - **THEN** シーンができた後、中身が待ちに入ったときに、画面が見える
 - **検証**: 自動 Cover_is_lifted_when_session_with_scene_shows_no_screen
 
-#### Scenario: シーンのアセットを持つ Session が、中身の最初で Screen を出す
+#### Scenario: シーンのアセットを持つ Session が、始まりの最初で Screen を出す
 
 - **WHEN** 画面を隠す演出を設定して、シーンのアセットを持つ Session を呼び、その Session が中身の最初で、読み込みに時間のかかる Screen を出す
 - **THEN** Screen を出している途中は、画面は隠れたまま。入場が届いた後に、1回だけ画面が見える
 - **検証**: 自動 Cover_stays_until_first_show_ends_when_session_with_scene_shows_a_screen
 
-#### Scenario: シーンのアセットを持つ Session が、中身の最初で出す Screen に失敗する
+#### Scenario: シーンのアセットを持つ Session が、始まりの最初で出す Screen に失敗する
 
 - **WHEN** 画面を隠す演出を設定して、シーンのアセットを持つ Session を呼び、中身の最初で出す Screen のアセットの読み込みが、待った後に失敗する。中身は、失敗を受け止めて続ける
 - **THEN** 出している途中は、画面は隠れたまま。失敗した後に、画面が見える
 - **検証**: 自動 Cover_is_lifted_when_first_show_of_session_with_scene_fails
 
-#### Scenario: シーンのアセットを持つ Session が、中身の最初で出す Screen に失敗して、そのまま終わる
+#### Scenario: シーンのアセットを持つ Session が、始まりの最初で出す Screen に失敗して、そのまま終わる
 
 - **WHEN** 画面を隠す演出を設定して、シーンのアセットを持つ Session を呼び、中身の最初で出す Screen のアセットの読み込みが、待った後に失敗する。中身は、失敗を受け止めずに終わる
 - **THEN** 画面を隠す演出も、見せる演出も、1回ずつだけ行われる
 - **検証**: 自動 Cover_is_not_lifted_when_first_show_fails_and_session_ends
 
-#### Scenario: シーンのアセットを持つ Session の中身が、1度も待たずに終わる
+#### Scenario: シーンのアセットを持つ Session が、1度も待たずに結果を返す
 
 - **WHEN** 画面を隠す演出を設定して、シーンのアセットを持ち、中身が1度も待たずに終わる Session を呼ぶ
 - **THEN** 画面を隠す演出も、見せる演出も、1回ずつだけ行われる
@@ -232,7 +232,7 @@ Session を呼ぶときに渡したトークンをキャンセルすると、そ
 - **THEN** 上の Session が先に閉じ、次に背後の Session が閉じる。待っていた側には、キャンセルが届く
 - **検証**: 自動 Canceling_lower_session_closes_upper_sessions_first
 
-#### Scenario: 下の中身が待ちに入った後で上を呼び、下をキャンセルする
+#### Scenario: 下の Session が待ちに入った後で上を呼び、下をキャンセルする
 
 - **WHEN** Screen を出して待っている Session の上に、後から、背後をアンロードする Session を呼び、背後の Session のトークンをキャンセルする
 - **THEN** 上が先に閉じ、次に背後の Session が閉じる。背後の Screen に再開は届かず、背後のインスタンスは再生成されない
@@ -256,7 +256,7 @@ Session を呼ぶときに渡したトークンをキャンセルすると、そ
 - **THEN** Session は閉じ、Screen の破棄はメインスレッドで行われる
 - **検証**: 自動 Cancel_from_another_thread_closes_on_main_thread
 
-#### Scenario: 中身がトークンを見ていない Session をキャンセルする
+#### Scenario: トークンを見ていない Session をキャンセルする
 
 - **WHEN** 渡されたトークンを見ずに待ち続けている Session の、トークンをキャンセルする
 - **THEN** Session は閉じ、Screen は破棄され、待っていた側にキャンセルが届く

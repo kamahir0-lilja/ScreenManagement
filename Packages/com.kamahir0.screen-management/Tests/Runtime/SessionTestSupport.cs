@@ -118,7 +118,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         protected override async UniTask EnterAsync(
-            ScreenEnterContext context,
+            EnterContext context,
             CancellationToken cancellationToken
         )
         {
@@ -142,7 +142,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         protected override UniTask ExitAsync(
-            ScreenExitContext context,
+            ExitContext context,
             CancellationToken cancellationToken
         )
         {
@@ -189,20 +189,24 @@ namespace Lilja.ScreenManagement.Tests
 
         protected override BelowMode BelowMode => _screen.BelowMode;
 
-        protected override async UniTask<string> RunAsync(
-            string args,
-            CancellationToken cancellationToken
-        )
+        protected override UniTask InitializeAsync(string args, CancellationToken cancellationToken)
         {
-            await ShowAsync(NextLayer, _screen, args);
-            return await _screen.Finished.AttachExternalCancellation(cancellationToken);
+            _args = args;
+            return UniTask.CompletedTask;
+        }
+
+        protected override async UniTask StartAsync(CancellationToken cancellationToken)
+        {
+            await ShowAsync(NextLayer, _screen, _args);
+            Complete(await _screen.Finished.AttachExternalCancellation(cancellationToken));
         }
 
         private readonly ProbeScreen _screen;
+        private string _args = "";
     }
 
     /// <summary>
-    /// 中身を、渡した関数で動かす Session。シーンの名前を渡すと、そのシーンを持つ。
+    /// 始まりを、渡した関数で動かす Session。関数が値を返すと、それを結果にして閉じる。シーンの名前を渡すと、そのシーンを持つ。
     /// </summary>
     public sealed class ScriptSession : Session<string, string>
     {
@@ -214,8 +218,27 @@ namespace Lilja.ScreenManagement.Tests
             EventLog? log = null,
             string name = "Session"
         )
+            : this(
+                async (session, cancellationToken) =>
+                    session.Complete(await run(session, session._args, cancellationToken)),
+                below,
+                transition,
+                scene,
+                log,
+                name
+            ) { }
+
+        /// <summary> 始まりが終わっても閉じない Session。<see cref="Finish"/> か <see cref="FinishWith"/> で閉じる </summary>
+        public ScriptSession(
+            Func<ScriptSession, CancellationToken, UniTask> start,
+            BelowMode below = BelowMode.Deactivate,
+            ITransition? transition = null,
+            string? scene = null,
+            EventLog? log = null,
+            string name = "Session"
+        )
         {
-            _run = run;
+            _start = start;
             _below = below;
             _transition = transition;
             _scene = scene;
@@ -226,6 +249,29 @@ namespace Lilja.ScreenManagement.Tests
         public string Name { get; }
 
         public Exception? SceneLoadedException { get; set; }
+
+        public Exception? DisposeException { get; set; }
+
+        /// <summary> 初期化で呼ぶ処理 </summary>
+        public Func<UniTask>? OnInitialize { get; set; }
+
+        /// <summary> シーンを用意した直後のフックで呼ぶ処理 </summary>
+        public Action? OnLoaded { get; set; }
+
+        /// <summary> 入場で呼ぶ処理 </summary>
+        public Func<EnterContext, UniTask>? OnEnter { get; set; }
+
+        /// <summary> 結果を返して閉じる（テストから呼べるようにしたもの） </summary>
+        public void Finish(string result)
+        {
+            Complete(result);
+        }
+
+        /// <summary> 失敗で閉じる（テストから呼べるようにしたもの） </summary>
+        public void FinishWith(Exception exception)
+        {
+            Fail(exception);
+        }
 
         /// <summary> 次の段を読む（テストから呼べるようにしたもの） </summary>
         public Layer ReadNextLayer() => NextLayer;
@@ -286,9 +332,23 @@ namespace Lilja.ScreenManagement.Tests
 
         protected override string? GetSceneName(string args) => _scene;
 
+        protected override async UniTask InitializeAsync(
+            string args,
+            CancellationToken cancellationToken
+        )
+        {
+            _args = args;
+            _log?.Add($"{Name}:Initialize({args})");
+            if (OnInitialize != null)
+            {
+                await OnInitialize();
+            }
+        }
+
         protected override void OnSceneLoaded()
         {
             _log?.Add($"{Name}:SceneLoaded");
+            OnLoaded?.Invoke();
             if (SceneLoadedException != null)
             {
                 throw SceneLoadedException;
@@ -300,32 +360,50 @@ namespace Lilja.ScreenManagement.Tests
             _log?.Add($"{Name}:SceneUnload");
         }
 
-        protected override UniTask OnPausedAsync()
-        {
-            _log?.Add($"{Name}:Paused");
-            return UniTask.CompletedTask;
-        }
-
-        protected override UniTask OnResumedAsync(
-            bool isSceneReloaded,
+        protected override async UniTask EnterAsync(
+            EnterContext context,
             CancellationToken cancellationToken
         )
         {
-            _log?.Add(isSceneReloaded ? $"{Name}:Resumed(reloaded)" : $"{Name}:Resumed");
-            return UniTask.CompletedTask;
+            _log?.Add(
+                context.IsReloaded
+                    ? $"{Name}:Enter({context.Reason},reloaded)"
+                    : $"{Name}:Enter({context.Reason})"
+            );
+            if (OnEnter != null)
+            {
+                await OnEnter(context);
+            }
         }
 
-        protected override UniTask<string> RunAsync(
-            string args,
+        protected override UniTask StartAsync(CancellationToken cancellationToken)
+        {
+            _log?.Add($"{Name}:Start");
+            return _start(this, cancellationToken);
+        }
+
+        protected override UniTask ExitAsync(
+            ExitContext context,
             CancellationToken cancellationToken
         )
         {
-            return _run(this, args, cancellationToken);
+            _log?.Add($"{Name}:Exit({context.Reason})");
+            return UniTask.CompletedTask;
+        }
+
+        protected override void DisposeCore()
+        {
+            _log?.Add($"{Name}:Dispose");
+            if (DisposeException != null)
+            {
+                throw DisposeException;
+            }
         }
 
         private Layer? _lastLayer;
+        private string _args = "";
 
-        private readonly Func<ScriptSession, string, CancellationToken, UniTask<string>> _run;
+        private readonly Func<ScriptSession, CancellationToken, UniTask> _start;
         private readonly BelowMode _below;
         private readonly ITransition? _transition;
         private readonly string? _scene;

@@ -47,26 +47,13 @@ namespace Lilja.ScreenManagement
             transitioningIn.TrySetResult();
         }
 
-        /// <summary> 最前面の Session に見せる物があれば、画面を見せる </summary>
+        /// <summary> 最前面の Session に見せる物があり、用意も済んでいれば、画面を見せる </summary>
         public static UniTask TransitionInIfVisibleAsync(SessionContext context)
         {
             var top = context.Top;
-            return top != null && !top.IsEnding && top.HasVisibleContent
+            return top is { IsEnding: false, IsReadyToShow: true, HasVisibleContent: true }
                 ? TransitionInAsync(context)
                 : UniTask.CompletedTask;
-        }
-
-        /// <summary> Screen を出すのに失敗した後、Session が続いていたら、画面を見せる </summary>
-        public static async UniTaskVoid TransitionInLaterAsync(SessionCore session)
-        {
-            // 続くかどうかは、次のフレームまで分からない。待たずに見せると、すぐ閉じる Session の画面が一瞬見える
-            // 経緯: session-scene / テスト: Cover_is_not_lifted_when_first_show_fails_and_session_ends
-            await UniTask.Yield();
-            var context = session.Context;
-            if (context != null && context.Top == session && !context.IsOperating)
-            {
-                await TransitionInIfVisibleAsync(context);
-            }
         }
     }
 }
