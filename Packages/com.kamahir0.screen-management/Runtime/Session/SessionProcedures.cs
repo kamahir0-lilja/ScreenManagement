@@ -98,14 +98,8 @@ namespace Lilja.ScreenManagement
                     session.CancelLifetime();
                     session.Detach();
                     await BelowSessionProcedures.ReconcileAsync(context);
-                    // シーンの読み込みを待つ間に、背後の Session もキャンセルされていたら、再開させない
-                    // 経緯: session-scene / テスト: Lower_canceled_during_upper_scene_load_is_not_resumed
-                    if (below != null && !below.IsEnding)
-                    {
-                        await ResumeAsync(below);
-                    }
-
-                    await TransitionProcedures.TransitionInAsync(context);
+                    // 経緯: keep-cover-after-failed-call / テスト: Cover_stays_when_scene_load_fails_over_session_showing_nothing, Cover_stays_until_lower_closes_when_both_are_canceled_during_scene_load, Cover_is_lifted_when_session_ends_after_failed_scene_load
+                    await ReturnToTopAsync(context);
                     throw;
                 }
 
@@ -225,21 +219,29 @@ namespace Lilja.ScreenManagement
                 session.State = SessionState.Closed;
                 session.Detach();
                 await BelowSessionProcedures.ReconcileAsync(context);
+                await ReturnToTopAsync(context);
+            }
+        }
 
-                var top = context.Top;
-                if (top == null)
-                {
-                    await TransitionProcedures.TransitionInAsync(context);
-                }
-                // 背後の Session も閉じるなら、再開させない。すぐ閉じる Screen に、入場が届く
-                // 経緯: session-screen-layer / テスト: Canceling_lower_session_closes_upper_sessions_first
-                else if (!top.IsEnding)
-                {
-                    await ResumeAsync(top);
-                    // 見せる物が無ければ、次を呼ぶまで隠したままにする
-                    // 経緯: session-screen-layer / テスト: Cover_stays_while_top_session_shows_nothing
-                    await TransitionProcedures.TransitionInIfVisibleAsync(context);
-                }
+        /// <summary> 上の Session が無くなった後に、最前面に戻った Session を再開し、画面を見せる </summary>
+        private static async UniTask ReturnToTopAsync(SessionContext context)
+        {
+            var top = context.Top;
+            if (top == null)
+            {
+                await TransitionProcedures.TransitionInAsync(context);
+            }
+            // 背後の Session も閉じるなら、再開させない。すぐ閉じる Screen に、入場が届く
+            // 経緯: session-screen-layer / テスト: Canceling_lower_session_closes_upper_sessions_first
+            // 経緯: session-scene / テスト: Lower_canceled_during_upper_scene_load_is_not_resumed
+            else if (!top.IsEnding)
+            {
+                // 再開の途中の画面が見えないように、見せる前に終える
+                // 経緯: keep-cover-after-failed-call / テスト: Cover_is_lifted_when_scene_load_fails_over_session_showing_a_screen
+                await ResumeAsync(top);
+                // 見せる物が無ければ、次を呼ぶまで隠したままにする
+                // 経緯: session-screen-layer / テスト: Cover_stays_while_top_session_shows_nothing
+                await TransitionProcedures.TransitionInIfVisibleAsync(context);
             }
         }
 

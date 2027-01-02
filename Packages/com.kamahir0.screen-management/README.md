@@ -514,7 +514,7 @@ await ShowAsync(AddLayer(), new BattleHudScreen(() => Require<BattleScope>()), s
   }
   ```
 
-- **例外は、呼んだ側の `await` に届きます。** 開けなかった Session はスタックに残らず、呼んだ側は続けられます。閉じる、背後に回る、最前面に戻る、の途中のフックの例外は、ログに出るだけです。
+- **例外は、呼んだ側の `await` に届きます。** 開けなかった Session はスタックに残らず、呼んだ側は続けられます。画面を隠す演出を使っていて、呼んだ側がシーンもプレハブも出していなければ、次に何かを出すか、呼んだ側が閉じるまで、画面は隠れたままです。閉じる、背後に回る、最前面に戻る、の途中のフックの例外は、ログに出るだけです。
 - **戻るときの再生成に失敗すると、ログに出して、シーンやインスタンスが無いまま再開します。** その間、`HasPrefabInstance` は false になり、`Require<T>()` は例外になります。シーンは、次に Screen を出すときに、もう一度読み込みます。シーンは戻ってインスタンスだけが無い Screen は、新しく作って出し直してください。
 - **Canvas の `sortingOrder` は、このパッケージが付け直します。** プレハブやシーンの中での、Canvas どうしの重なり方は変わりません。
   - 付け直すのは、親に Canvas が無い Canvas と、`overrideSorting` を付けた入れ子の Canvas です。`overrideSorting` の無い入れ子の Canvas は、親の Canvas の中で描かれます。World Space の Canvas と、その中の Canvas には触りません。

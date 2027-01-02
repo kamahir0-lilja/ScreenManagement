@@ -60,6 +60,29 @@ namespace Lilja.ScreenManagement.Tests
             );
         }
 
+        /// <summary> 画面を隠したまま、シーンの読み込みに失敗するか、読み込みの途中でキャンセルされる呼び出しを行う </summary>
+        private static async UniTask CallFailingScene(ScriptSession caller, bool cancels)
+        {
+            var scenes = caller.Context.Scenes();
+            using var cancellation = new CancellationTokenSource();
+            var gate = new UniTaskCompletionSource();
+            scenes.Gates["Slow"] = gate;
+            scenes.Failures["Broken"] = new InvalidOperationException("scene failed");
+            var upper = Waiting(
+                new UniTaskCompletionSource<string>(),
+                scene: cancels ? "Slow" : "Broken"
+            );
+            var task = upper.CallAsync(caller, "u", cancellation.Token);
+            if (cancels)
+            {
+                await UniTask.Yield();
+                cancellation.Cancel();
+                gate.TrySetResult();
+            }
+
+            await task;
+        }
+
         private static bool IsLoaded(Scene scene)
         {
             return scene.IsValid() && scene.isLoaded;
@@ -1196,6 +1219,169 @@ namespace Lilja.ScreenManagement.Tests
                     "画面を見せて、すぐ隠し直すことはしない"
                 );
                 Assert.AreEqual(1, log.CountOf("Transition:In"));
+            });
+
+        [UnityTest]
+        public IEnumerator Cover_stays_when_scene_load_fails_over_session_showing_nothing() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                foreach (var cancels in new[] { false, true })
+                {
+                    var log = new EventLog();
+                    var transition = new RecordingTransition(log);
+                    var context = TestContext.Create(transition);
+                    var a = new ProbeScreen("A", log);
+                    var release = new UniTaskCompletionSource<string>();
+                    Exception caught = null;
+                    var stayedCovered = false;
+                    var flow = new ScriptSession(
+                        async (s, _, _) =>
+                        {
+                            caught = await TestAsync.Settle(CallFailingScene(s, cancels), "上");
+                            stayedCovered = transition.IsCovering && !log.Contains("Transition:In");
+
+                            // 失敗を受け止めて、別の画面を出す
+                            await s.NewLayer().ShowAsync(a, "a");
+                            return await release.Task;
+                        }
+                    );
+                    var task = flow.CallAsync(context, "f");
+                    await TestAsync.Until(
+                        () => log.Contains("A:Enter(Opened)") && !context.IsOperating,
+                        "A の表示"
+                    );
+
+                    Assert.IsNotNull(caught);
+                    Assert.IsTrue(stayedCovered, "見せる物が無い間は、隠したまま");
+                    Assert.AreEqual(cancels, caught is OperationCanceledException);
+                    Assert.IsFalse(transition.IsCovering, "画面を出すと、見える");
+                    Assert.AreEqual(1, log.CountOf("Transition:In"));
+                    log.AssertOrder("A:Enter(Opened)", "Transition:In");
+
+                    release.TrySetResult("end");
+                    await TestAsync.Result(task, "結果");
+                    Assert.IsFalse(transition.IsCovering);
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Cover_is_lifted_when_scene_load_fails_over_session_showing_a_screen() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                foreach (var cancels in new[] { false, true })
+                {
+                    var log = new EventLog();
+                    var transition = new RecordingTransition(log);
+                    var context = TestContext.Create(transition);
+                    var a = new ProbeScreen("A", log);
+                    var lower = new ScriptSession(
+                        async (s, _, _) =>
+                        {
+                            await s.NewLayer().ShowAsync(a, "a");
+                            await TestAsync.Settle(CallFailingScene(s, cancels), "上");
+                            Assert.IsFalse(transition.IsCovering, "背後の画面が見える");
+                            Assert.IsTrue(a.Root.activeInHierarchy);
+                            // 閉じるときにも画面を見せるので、閉じる前に順番を見る
+                            log.AssertOrder(
+                                "A:Exit(Paused)",
+                                "Transition:Out",
+                                "A:Enter(Resumed)",
+                                "Transition:In"
+                            );
+                            return "end";
+                        }
+                    );
+                    await TestAsync.Result(lower.CallAsync(context, "l"), "結果");
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Cover_is_lifted_when_session_ends_after_failed_scene_load() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                foreach (var cancels in new[] { false, true })
+                {
+                    var log = new EventLog();
+                    var transition = new RecordingTransition(log);
+                    var context = TestContext.Create(transition);
+                    var a = new ProbeScreen("A", log);
+
+                    // 見せる物を出していない Session が、失敗を受け止めずに終わる
+                    ScriptSession NewFlow() =>
+                        new(
+                            async (s, _, _) =>
+                            {
+                                await CallFailingScene(s, cancels);
+                                return "end";
+                            }
+                        );
+
+                    // 背後に、画面を出している Session がある
+                    var lower = new ScriptSession(
+                        async (s, _, _) =>
+                        {
+                            await s.NewLayer().ShowAsync(a, "a");
+                            await TestAsync.Settle(NewFlow().CallAsync(s, "f"), "真ん中");
+                            Assert.IsFalse(transition.IsCovering, "背後の画面が見える");
+                            Assert.AreEqual(
+                                2,
+                                log.CountOf("Transition:In"),
+                                "A を出したときと、真ん中が閉じたときだけ、画面が見える"
+                            );
+                            return "end";
+                        }
+                    );
+                    await TestAsync.Result(lower.CallAsync(context, "l"), "結果");
+                    Assert.IsFalse(transition.IsCovering);
+
+                    // ルートが、そのまま終わる
+                    var shown = log.CountOf("Transition:In");
+                    Assert.IsNotNull(
+                        await TestAsync.Settle(NewFlow().CallAsync(context, "r"), "ルート")
+                    );
+                    Assert.AreEqual(0, context.Sessions.Count);
+                    Assert.IsFalse(transition.IsCovering, "全部閉じたら、画面が見える");
+                    Assert.AreEqual(shown + 1, log.CountOf("Transition:In"));
+                }
+            });
+
+        [UnityTest]
+        public IEnumerator Cover_stays_until_lower_closes_when_both_are_canceled_during_scene_load() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var transition = new RecordingTransition(log);
+                var context = TestContext.Create(transition);
+                var a = new ProbeScreen("A", log);
+                var lower = Waiting(new UniTaskCompletionSource<string>(), s =>
+                    s.NewLayer().ShowAsync(a, "a")
+                );
+                using var cancellation = new CancellationTokenSource();
+                var lowerTask = lower.CallAsync(context, "l", cancellation.Token);
+                await TestAsync.Until(
+                    () => log.Contains("A:Enter(Opened)") && !context.IsOperating,
+                    "背後の表示"
+                );
+
+                // 上のシーンの読み込みが終わらないうちに、背後ごとキャンセルする。背後は、先に非アクティブにしてある
+                var gate = new UniTaskCompletionSource();
+                context.Scenes().Gates["Slow"] = gate;
+                var upper = Waiting(new UniTaskCompletionSource<string>(), scene: "Slow");
+                var upperTask = upper.CallAsync(lower, "u");
+                await UniTask.Yield();
+                Assert.IsFalse(a.Root.activeInHierarchy);
+                cancellation.Cancel();
+                gate.TrySetResult();
+                await TestAsync.Settle(upperTask, "上の終了");
+                await TestAsync.Settle(lowerTask, "背後の終了");
+
+                Assert.AreEqual(
+                    2,
+                    log.CountOf("Transition:In"),
+                    "背後を出したときと、全部閉じたときだけ、画面が見える"
+                );
+                Assert.Less(log.IndexOf("A:Dispose"), log.LastIndexOf("Transition:In"));
+                Assert.IsFalse(transition.IsCovering);
             });
 
         [UnityTest]
