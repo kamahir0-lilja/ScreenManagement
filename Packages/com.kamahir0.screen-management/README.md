@@ -4,7 +4,7 @@
 ![unity-version](https://img.shields.io/badge/unity-7000.0+-blue.svg)
 
 Unity の画面遷移を、関数の呼び出しのように書くためのパッケージです。画面を呼び、その場で `await` し、結果を受け取ります。
-呼ばれる画面は、どこから呼ばれたかを知らずに、自分のことだけを書けます。待っている間は、背後の画面をアンロードして、メモリを空けることもできます。
+呼ばれる画面は、どこから呼ばれたかを知らずに、自分のことだけを書けます。待っている間は、背後の画面のシーンとプレハブをアンロードして、メモリを空けることもできます。
 
 ```csharp
 var stageId = await CallAsync(new TitleScreen(), "はじめる", cancellationToken);
@@ -26,7 +26,7 @@ Unity 7（7000.0）以降と、[UniTask](https://github.com/Cysharp/UniTask) 2.5
 
 プレハブを Addressables から読み込むなら、`com.unity.addressables` も入れます。
 
-すぐに動かして見たいときは、Package Manager のこのパッケージのページにある **Samples** から「Basic」を取り込み、`Basic.unity` を開いて再生してください。タイトル、メニュー、確認のポップアップが動きます。実際のゲームに近い流れは、「Social Game」（`SocialGame.unity`）にあります。枠を出したままのタブの切り替え、メニューをアンロードして始まるバトル、どこからでもホームへ戻る移動の例です。
+すぐに動かして見たいときは、Package Manager のこのパッケージのページにある **Samples** から「Basic」を取り込み、`Basic.unity` を開いて再生してください。タイトル、メニュー、確認のポップアップが動きます。実際のゲームに近い流れは、「Social Game」（`SocialGame.unity`）にあります。枠を出したままのタブの切り替え、メニューのシーンとプレハブをアンロードして始まるバトル、どこからでもホームへ戻る移動の例です。
 
 ## 考え方
 
@@ -65,6 +65,19 @@ Unity 7（7000.0）以降と、[UniTask](https://github.com/Cysharp/UniTask) 2.5
 | ローダー | プレハブやシーンのアセットを読み込む物。`SessionOptions` で選べる。プレハブは、読み込み1回ごとに `PrefabHandle` で返す |
 
 Session と Screen は、MonoBehaviour ではなく、普通の C# のクラスとして書きます。
+
+### 画面の一生
+
+画面（Session と Screen）は、次のように生きます。
+
+- **Session は、呼ばれてから、結果を返すまで生きます。** 自分の Layer と Screen を持ちます。
+- **Screen は、Layer に出てから、閉じるまで生きます。** 属する Session と、出ている Layer は、その間ずっと同じです。閉じるのは、Session が Screen を閉じるか入れ替えたときと、Session が終わったときです。
+- **Layer は、重なりの位置です。** 足した Session が終わるまで残り、Screen が閉じると空になります。
+- **シーンとインスタンスは、画面の見た目です。** 背後にいる間に、メモリを空けるためにアンロードされることがあります。その間も画面は出たままで、最前面に戻ると、見た目だけが再生成されます。
+- **結果は、画面の仕事が終わったときに、1回だけ返します。** Session が Layer に出した Screen は、結果を返しただけでは閉じず、出たままです。単独で呼んだ Screen は、結果を返すと閉じます。
+- **Session と Screen は、使い捨てです。** 閉じた物と、出すのに失敗した物は、もう一度使えません。そのたびに、新しく `new` します。
+
+重いプレハブを早めに読み込んでおく[先読み](#先読み)もあります。読み込むのはアセットだけで、画面は作りません。
 
 ## 使い方
 
@@ -105,7 +118,7 @@ public sealed class AppSession : Session<ValueTuple>
 ```
 
 - 最初のシーンは、アンロードされずに残ります。EventSystem のように、どの画面でも使う物は、このシーンに置きます。AudioListener も、このシーンだけに置きます。
-- `CallAsync` を呼べるのは、Session と Screen の中からだけです。Session と Screen は使い捨てなので、呼ぶたびに `new` します。
+- `CallAsync` を呼べるのは、Session と Screen の中からだけです。呼ぶ Session と Screen は、そのたびに `new` します。
 - 同時に動かすルートは、1つにしてください。
 
 ### プレハブだけの画面
@@ -300,9 +313,11 @@ public sealed class MenuTopScreen : Screen<ValueTuple, MenuChoice>
 | --- | --- |
 | `ShowAsync(layer, screen, args)` | Layer に Screen を出す。前からあった Screen は、閉じて破棄する |
 | `ShowAsync(a.With(...), b.With(...))` | 複数の Layer に、まとめて出す |
-| `screen.WaitForResultAsync(token)` | 出した Screen の結果を待つ。Screen は出たまま |
+| `screen.WaitForResultAsync(token)` | 出した Screen の結果を待つ。Screen は出たまま。もう一度待つと、同じ結果がすぐ届く |
 | `ShowAndWaitAsync(layer, screen, args, token)` | 出して、結果を待って、閉じる |
-| `CloseScreenAsync(layer)` | Layer に出ている Screen を閉じる |
+| `CloseScreenAsync(layer)` | Layer に出ている Screen を、閉じて破棄する |
+
+もう出ている Screen を、同じ Layer にもう一度渡すと、そのまま残ります（引数は使いません）。中身の Screen と、出したままの枠を、毎回まとめて渡せます。
 
 共通の背景は、一番奥の Layer に出すほかに、Session のシーンに Canvas を置くだけでも出せます。シーンの Canvas は、その Session のどの Screen よりも奥に描かれます。
 
@@ -310,7 +325,7 @@ public sealed class MenuTopScreen : Screen<ValueTuple, MenuChoice>
 
 ## 残る物と消える物
 
-Session を呼ぶと、呼んだ側は背後に回ります。呼ばれた側が、背後をアンロードすると決めていると（[`BelowMode.Unload`](#背後の-session-の扱い)）、背後の Session は次のようになります。
+Session を呼ぶと、呼んだ側は背後に回ります。呼ばれた側が、背後をアンロードすると決めていると（[`BelowMode.Unload`](#背後の-session-の扱い)）、背後のシーンとインスタンスだけが消えます。画面は出たままで、Session と Screen は生きています。
 
 | 残る物 | 消える物 |
 | --- | --- |
@@ -379,7 +394,7 @@ public sealed class FieldSession : Session<ValueTuple>
 
 | フック | いつ呼ばれるか | インスタンスに触れるか |
 | --- | --- | --- |
-| `InitializeAsync` | 最初に出すときに1回。引数を受け取る | まだ無い |
+| `InitializeAsync` | 出すときに1回。引数を受け取る | まだ無い |
 | `OnPrefabInstantiated`（待つ処理は `OnPrefabInstantiatedAsync`） | インスタンスができた直後。再生成のたびに呼ばれる | 触れる。`Start` はまだ走っていない |
 | `EnterAsync` | Layer に出たときと、最前面に戻ったとき。`context.Reason`（`Opened`、`Resumed`）で見分ける。再生成されたかは `context.IsReloaded` | 触れる |
 | `ExitAsync` | 閉じるときと、背後に回るとき。`context.Reason`（`Closed`、`Paused`）で見分ける | 触れる |
@@ -397,7 +412,7 @@ public sealed class FieldSession : Session<ValueTuple>
 | `BelowMode` | 背後の Session | 向いている画面 |
 | --- | --- | --- |
 | `Deactivate`（既定） | 非アクティブ化する。閉じるとアクティブに戻る | ふつうの画面 |
-| `Unload` | アンロードする。閉じると再生成する | メモリを多く使う画面 |
+| `Unload` | シーンとインスタンスをアンロードする。閉じると再生成する | メモリを多く使う画面 |
 
 ```csharp
 // Session では

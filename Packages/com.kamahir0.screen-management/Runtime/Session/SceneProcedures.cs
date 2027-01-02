@@ -42,7 +42,7 @@ namespace Lilja.ScreenManagement
                     CanvasOrder.Apply(
                         $"{session.Owner.Label} のシーン",
                         session.Scene.GetRootGameObjects(),
-                        session.SceneLayer.Number
+                        session.SceneLayerNumber
                     );
                 }
 

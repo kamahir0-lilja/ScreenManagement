@@ -76,11 +76,11 @@ namespace Lilja.ScreenManagement
             _sessions.Remove(session.Owner);
         }
 
-        /// <summary> スタックの一番手前に重ねる Layer を作る。シーンにも、足す Layer にも使う。Session に持たせるのは、呼んだ側 </summary>
-        internal SessionLayer CreateFrontLayer(SessionBase session)
+        /// <summary> 次に、スタックの一番手前に重ねる Layer の番号。シーンが載る Layer にも、足す Layer にも使う </summary>
+        internal int GetNextLayerNumber()
         {
             // 経緯: unify-session-layer / テスト: Canvas_order_follows_layer_number_across_sessions
-            var number = Top == null ? 0 : Top.FrontLayer.Number + 1;
+            var number = Top == null ? 0 : Top.FrontLayerNumber + 1;
             // 経緯: unify-session-layer / テスト: Session_can_add_layers_up_to_the_total_limit, Session_cannot_be_called_when_no_layer_number_is_left
             if (number > CanvasOrder.MaxLayerNumber)
             {
@@ -89,7 +89,7 @@ namespace Lilja.ScreenManagement
                 );
             }
 
-            return new SessionLayer(session, number);
+            return number;
         }
 
         /// <summary> 操作を始める。別の操作の途中なら例外。戻り値の Dispose で終わる </summary>

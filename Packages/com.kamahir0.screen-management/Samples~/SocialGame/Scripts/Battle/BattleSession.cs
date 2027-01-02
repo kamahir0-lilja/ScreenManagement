@@ -7,7 +7,7 @@ namespace SocialGameSample
     // ステージごとのシーンで戦い、勝ったかどうかを返す。どこから呼ばれたか、報酬が何かは知らない
     public sealed class BattleSession : Session<int, bool>
     {
-        // アウトゲームをアンロードして、メモリを空ける
+        // アウトゲームのシーンとインスタンスをアンロードして、メモリを空ける
         protected override BelowMode BelowMode => BelowMode.Unload;
 
         private SessionLayer _popupLayer;

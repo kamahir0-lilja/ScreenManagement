@@ -11,22 +11,21 @@ namespace Lilja.ScreenManagement
         // _lifetime は、Screen を破棄した後もトークンを読めるように、破棄しないで残す
         private readonly CancellationTokenSource _lifetime = new();
         private CancellationTokenSource _instanceLifetime;
-        private bool _isPrefabKeyResolved;
 
         /// <summary> この状態の持ち主。利用者が書いた Screen </summary>
         public ScreenBase Owner { get; }
 
         public string Label => Owner.GetType().Name;
 
+        /// <summary> 属する Session。出す操作の始めに決まり、変わらない。その前は null </summary>
+        // 閉じた後も残す。結果を待っていた側が、閉じる操作の終わりまで待てるようにするため
+        // 経緯: define-screen-lifetime / テスト: Wait_started_before_show_resumes_after_operation_when_disposed
+        public SessionCore Session { get; set; }
+
         /// <summary> 出ている先の Layer。出ていなければ null </summary>
         public SessionLayer Layer { get; private set; }
 
-        /// <summary> 最後に出た（出ようとした）先のコンテキスト。Layer から外れた後も残る </summary>
-        public SessionContext LastContext { get; set; }
-
         public CancellationToken LifetimeToken => _lifetime.Token;
-
-        public bool IsInitialized { get; set; }
 
         public bool IsDisposed { get; private set; }
 
@@ -37,7 +36,7 @@ namespace Lilja.ScreenManagement
         public bool IsReloaded { get; set; }
 
         /// <summary> プレハブのキー。持たなければ null </summary>
-        public string PrefabKey { get; private set; }
+        public string PrefabKey { get; set; }
 
         /// <summary> この Screen が読み込んだプレハブ。生成する前に読み込み、インスタンスと一緒に手放す。無ければ null </summary>
         public PrefabHandle PrefabHandle { get; set; }
@@ -66,15 +65,6 @@ namespace Lilja.ScreenManagement
         {
             Layer.Screen = null;
             Layer = null;
-        }
-
-        public void ResolvePrefabKey(Func<string> getPrefabKey)
-        {
-            if (!_isPrefabKeyResolved)
-            {
-                PrefabKey = getPrefabKey();
-                _isPrefabKeyResolved = true;
-            }
         }
 
         public void ReleasePrefabHandle()

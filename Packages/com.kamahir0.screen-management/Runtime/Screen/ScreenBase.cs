@@ -12,8 +12,8 @@ namespace Lilja.ScreenManagement
         /// <summary> 属しているコンテキスト。Layer に出ていなければ null </summary>
         public SessionContext Context => Session?.Context;
 
-        /// <summary> 出ている先の Session。Layer に出ていなければ null </summary>
-        public SessionBase Session => Layer?.Session;
+        /// <summary> 属する Session。Layer に出ていなければ null </summary>
+        public SessionBase Session => Layer == null ? null : Core.Session.Owner;
 
         /// <summary> 出ている先の Layer。出ていなければ null </summary>
         public SessionLayer Layer => Core.Layer;
@@ -114,8 +114,6 @@ namespace Lilja.ScreenManagement
         #endregion
 
         #region 基盤から呼ぶ口
-
-        internal abstract void ResetResult();
 
         internal abstract void CancelPendingResult();
 

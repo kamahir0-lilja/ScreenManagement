@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
@@ -210,7 +211,17 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary> Layer を足す（テストから呼べるようにしたもの） </summary>
         public SessionLayer NewLayer()
         {
-            return AddLayer();
+            var layer = AddLayer();
+            _ownerOf.Add(layer, this);
+            return layer;
+        }
+
+        /// <summary> <see cref="NewLayer"/> で足した Layer から、足した Session を引く。Layer は、Session を知らないため </summary>
+        public static ScriptSession OwnerOf(SessionLayer layer)
+        {
+            return _ownerOf.TryGetValue(layer, out var owner)
+                ? owner
+                : throw new ArgumentException("NewLayer で足した Layer ではありません。");
         }
 
         /// <summary> 1つの Layer に出す（テストから呼べるようにしたもの） </summary>
@@ -247,9 +258,9 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary> Layer の Screen を閉じる（テストから呼べるようにしたもの） </summary>
-        public UniTask Close(SessionLayer layer, bool dispose = true)
+        public UniTask Close(SessionLayer layer)
         {
-            return CloseScreenAsync(layer, dispose);
+            return CloseScreenAsync(layer);
         }
 
         /// <summary> シーンの中のコンポーネントを、型で受け取る（テストから呼べるようにしたもの） </summary>
@@ -308,6 +319,8 @@ namespace Lilja.ScreenManagement.Tests
             return _run(this, args, cancellationToken);
         }
 
+        private static readonly ConditionalWeakTable<SessionLayer, ScriptSession> _ownerOf = new();
+
         private readonly Func<ScriptSession, string, CancellationToken, UniTask<string>> _run;
         private readonly BelowMode _below;
         private readonly ITransition _transition;
@@ -317,7 +330,7 @@ namespace Lilja.ScreenManagement.Tests
 
     /// <summary>
     /// テストの中で、Session の操作を、Layer を主語にして書くための補助。
-    /// 操作そのものは、Layer の持ち主の <see cref="ScriptSession"/> が、自分のメソッドで行う。
+    /// 操作そのものは、Layer を足した <see cref="ScriptSession"/> が、自分のメソッドで行う。
     /// </summary>
     public static class SessionLayerTestExtensions
     {
@@ -325,11 +338,10 @@ namespace Lilja.ScreenManagement.Tests
             this SessionLayer layer,
             Screen<TArgs, TResult> screen,
             TArgs args = default,
-            ITransition transition = null,
-            bool disposePrevious = true
+            ITransition transition = null
         )
         {
-            return Owner(layer).ShowWith(transition, layer.With(screen, args, disposePrevious));
+            return ScriptSession.OwnerOf(layer).ShowWith(transition, layer.With(screen, args));
         }
 
         public static UniTask<TResult> CallAsync<TArgs, TResult>(
@@ -339,17 +351,12 @@ namespace Lilja.ScreenManagement.Tests
             CancellationToken cancellationToken = default
         )
         {
-            return Owner(layer).ShowAndWait(layer, screen, args, cancellationToken);
+            return ScriptSession.OwnerOf(layer).ShowAndWait(layer, screen, args, cancellationToken);
         }
 
-        public static UniTask CloseAsync(this SessionLayer layer, bool dispose = true)
+        public static UniTask CloseAsync(this SessionLayer layer)
         {
-            return Owner(layer).Close(layer, dispose);
-        }
-
-        private static ScriptSession Owner(SessionLayer layer)
-        {
-            return (ScriptSession)layer.Session;
+            return ScriptSession.OwnerOf(layer).Close(layer);
         }
     }
 

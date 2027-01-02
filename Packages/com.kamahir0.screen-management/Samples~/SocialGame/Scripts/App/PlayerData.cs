@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace SocialGameSample
 {
-    // ログインしている間のデータ。画面とは別に持つので、画面がアンロードされても残る。
+    // ログインしている間のデータ。画面とは別に持つので、画面が閉じても残る。
     // 多くの画面がずっと使うので、コンストラクタで渡す。呼ぶたびに変わる物（キャラ、ステージの番号など）は、引数で渡す
     public sealed class PlayerData
     {

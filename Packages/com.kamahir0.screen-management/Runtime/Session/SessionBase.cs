@@ -129,18 +129,13 @@ namespace Lilja.ScreenManagement
             }
             finally
             {
-                await ScreenProcedures.CloseScreenIfShownAsync(layer, screen.Core);
+                await ScreenProcedures.CloseScreenIfShownAsync(Core, layer, screen.Core);
             }
         }
 
-        /// <summary> Layer に出ている Screen を閉じる。出ていなければ何もしない </summary>
-        /// <param name="layer">閉じる Screen が出ている Layer</param>
-        /// <param name="dispose">false なら破棄せずに残し、後でもう一度出せる</param>
-        protected async UniTask CloseScreenAsync(SessionLayer layer, bool dispose = true)
-        {
-            Core.RequireOwnLayer(layer);
-            await ScreenProcedures.CloseLayerAsync(layer, dispose);
-        }
+        /// <summary> Layer に出ている Screen を閉じて破棄する。出ていなければ何もしない </summary>
+        protected UniTask CloseScreenAsync(SessionLayer layer) =>
+            ScreenProcedures.CloseLayerAsync(Core, layer);
 
         /// <summary> 別の Session を呼び、結果を待つ </summary>
         protected UniTask<TResult> CallAsync<TArgs, TResult>(

@@ -9,14 +9,11 @@ namespace Lilja.ScreenManagement
     internal static class ScreenInstances
     {
         /// <returns> 読み込みに失敗したときの例外。成功なら null </returns>
-        public static async UniTask<Exception> TryLoadPrefabAsync(
-            SessionCore session,
-            ScreenCore screen
-        )
+        public static async UniTask<Exception> TryLoadPrefabAsync(ScreenCore screen)
         {
             try
             {
-                await LoadPrefabAsync(session, screen);
+                await LoadPrefabAsync(screen);
                 return null;
             }
             catch (Exception exception)
@@ -25,14 +22,14 @@ namespace Lilja.ScreenManagement
             }
         }
 
-        private static async UniTask LoadPrefabAsync(SessionCore session, ScreenCore screen)
+        private static async UniTask LoadPrefabAsync(ScreenCore screen)
         {
             if (screen.PrefabKey != null && screen.PrefabHandle == null)
             {
                 screen.PrefabHandle = await PrefabProcedures.LoadAsync(
-                    session.Context.PrefabLoader,
+                    screen.Session.Context.PrefabLoader,
                     screen.PrefabKey,
-                    session.LifetimeToken
+                    screen.Session.LifetimeToken
                 );
             }
         }
@@ -44,9 +41,8 @@ namespace Lilja.ScreenManagement
                 return;
             }
 
-            var layer = screen.Layer;
-            var session = layer.Session.Core;
-            await LoadPrefabAsync(session, screen);
+            var session = screen.Session;
+            await LoadPrefabAsync(screen);
             try
             {
                 // 生成してから移すと、Awake の時点では、別のシーンにいることになる
@@ -60,7 +56,7 @@ namespace Lilja.ScreenManagement
                 CanvasOrder.Apply(
                     $"{screen.Label} のプレハブ",
                     new[] { screen.Instance },
-                    layer.Number
+                    screen.Layer.Number
                 );
                 await screen.NotifyInstantiatedAsync(session.LifetimeToken);
             }
@@ -76,7 +72,7 @@ namespace Lilja.ScreenManagement
             screen.NotifyInstanceDestroy();
             if (screen.Instance != null)
             {
-                screen.Layer.Session.Core.AddDyingInstance(screen.Instance);
+                screen.Session.AddDyingInstance(screen.Instance);
                 Object.Destroy(screen.Instance);
             }
 

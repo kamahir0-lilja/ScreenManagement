@@ -15,21 +15,17 @@ namespace Lilja.ScreenManagement
 
         internal Func<CancellationToken, UniTask> InitializeAsync { get; }
 
-        internal bool DisposePrevious { get; }
-
         internal ScreenAssignment(
             SessionLayer layer,
             ScreenCore screen,
             Func<string> getPrefabKey,
-            Func<CancellationToken, UniTask> initializeAsync,
-            bool disposePrevious
+            Func<CancellationToken, UniTask> initializeAsync
         )
         {
             Layer = layer;
             Screen = screen;
             GetPrefabKey = getPrefabKey;
             InitializeAsync = initializeAsync;
-            DisposePrevious = disposePrevious;
         }
     }
 }

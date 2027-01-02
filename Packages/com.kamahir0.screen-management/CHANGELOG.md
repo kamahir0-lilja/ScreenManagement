@@ -13,6 +13,7 @@
   - `Session<TArgs, TResult>` は、呼んで結果を待つ単位です。中身を `RunAsync` に書き、その戻り値が結果になります。
   - `Screen<TArgs, TResult>` は、Session の Layer に出す画面です。単独で呼ぶこともできます。
   - `SessionLayer` は、重なりの1段です。Session が `AddLayer` で自由に足して、Screen を1つずつ載せます。共通の背景やヘッダーは、別の Layer に出します。
+  - Session は、呼ばれてから結果を返すまで、Screen は、Layer に出てから閉じるまで生きます。どちらも使い捨てで、閉じた Screen を、もう一度出すことはできません。
   - Screen を出す、閉じる、出して待つ、の操作は、Session のメソッド（`ShowAsync`、`CloseScreenAsync`、`ShowAndWaitAsync`）です。Session の中からだけ呼べます。
   - 結果の要らない Session と Screen は、`Session<TArgs>`、`Screen<TArgs>` と書けます。
   - `AwaitableGameScreen`、`GameScreen`、`GameScreenGroup`、`GameFlow`、`GameScreenContext` は無くなりました。

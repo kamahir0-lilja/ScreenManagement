@@ -9,14 +9,14 @@ namespace Lilja.ScreenManagement
     /// <typeparam name="TResult">結果の型。要らなければ <see cref="Screen{TArgs}"/></typeparam>
     public abstract class Screen<TArgs, TResult> : ScreenBase
     {
-        private UniTaskCompletionSource<TResult> _completion = new();
+        private readonly UniTaskCompletionSource<TResult> _completion = new();
 
         /// <summary> この Screen の結果を待つ。結果が出ないまま破棄されると、キャンセルになる </summary>
         public async UniTask<TResult> WaitForResultAsync(
             CancellationToken cancellationToken = default
         )
         {
-            var startSerial = Core.LastContext?.RunningOperationSerial ?? 0;
+            var startSerial = Core.Session?.Context.RunningOperationSerial ?? 0;
 
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken,
@@ -31,14 +31,14 @@ namespace Lilja.ScreenManagement
                 // 別のスレッドでキャンセルされても、続きはメインスレッドで走らせる
                 // 経緯: session-screen-layer / テスト: Waiter_resumes_on_main_thread_when_canceled_from_another_thread
                 await UniTask.SwitchToMainThread(CancellationToken.None);
-                await WaitForOperationEndAsync(Core.LastContext, startSerial);
+                await WaitForOperationEndAsync(Core.Session?.Context, startSerial);
             }
         }
 
-        /// <summary> プレハブのキー。最初に出すときに1回だけ呼ばれる。null ならプレハブを持たない </summary>
+        /// <summary> プレハブのキー。出すときに1回だけ呼ばれる。null ならプレハブを持たない </summary>
         protected virtual string GetPrefabKey(TArgs args) => null;
 
-        /// <summary> 初期化。最初に出すときに1回だけ呼ばれる。インスタンスはまだ無い </summary>
+        /// <summary> 初期化。出すときに1回だけ呼ばれる。インスタンスはまだ無い </summary>
         /// <param name="args">出すときに渡された引数</param>
         /// <param name="cancellationToken">Session が閉じ始めるとキャンセルされる</param>
         protected virtual UniTask InitializeAsync(
@@ -59,25 +59,11 @@ namespace Lilja.ScreenManagement
         /// <summary> キャンセルで終わらせる。待っている側に、キャンセルの例外が届く </summary>
         protected void Cancel() => _completion.TrySetCanceled();
 
-        internal ScreenAssignment AssignTo(SessionLayer layer, TArgs args, bool disposePrevious) =>
-            new(
-                layer,
-                Core,
-                () => GetPrefabKey(args),
-                token => InitializeAsync(args, token),
-                disposePrevious
-            );
+        internal ScreenAssignment AssignTo(SessionLayer layer, TArgs args) =>
+            new(layer, Core, () => GetPrefabKey(args), token => InitializeAsync(args, token));
 
         internal SessionCall<TResult> Bind(TArgs args) =>
             new SingleScreenSession<TArgs, TResult>(this).Bind(args);
-
-        internal override void ResetResult()
-        {
-            if (_completion.Task.Status != UniTaskStatus.Pending)
-            {
-                _completion = new UniTaskCompletionSource<TResult>();
-            }
-        }
 
         internal override void CancelPendingResult() => _completion.TrySetCanceled();
 

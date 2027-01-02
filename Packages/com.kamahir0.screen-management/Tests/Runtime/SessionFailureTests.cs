@@ -206,85 +206,46 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Kept_screen_survives_failed_batch() =>
+        public IEnumerator Shown_screen_survives_failed_batch() =>
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                var kept = new ProbeScreen("Kept", log);
-                var broken = new ProbeScreen(
-                    "Broken",
+                var frame = new ProbeScreen("Frame", log);
+                var unloadable = new ProbeScreen(
+                    "Unloadable",
                     log,
-                    TestPrefabs.Failing(new InvalidOperationException("preload failed"))
+                    TestPrefabs.Failing(new InvalidOperationException("load failed"))
                 );
-
-                var task = Run(context, async (session, _) =>
-                {
-                    var back = session.NewLayer();
-                    var front = session.NewLayer();
-                    await back.ShowAsync(kept, "k");
-                    // 閉じるだけで残す
-                    await back.CloseAsync(dispose: false);
-
-                    // 残してあった Screen を、失敗する Screen とまとめて出す
-                    try
-                    {
-                        await session.ShowAll(back.With(kept), front.With(broken, "b"));
-                    }
-                    catch (InvalidOperationException) { }
-
-                    Assert.IsFalse(
-                        kept.IsDisposedProbe,
-                        "残してあった Screen は、ほかの Screen の失敗で破棄されない"
-                    );
-                    Assert.IsTrue(
-                        broken.IsDisposedProbe,
-                        "この操作で初めて出そうとした Screen は、破棄される"
-                    );
-
-                    // 残してあった Screen は、もう一度出せる
-                    await back.ShowAsync(kept);
-                    Assert.AreSame(kept, back.Current);
-                });
-                await TestAsync.Result(task, "結果");
-            });
-
-        [UnityTest]
-        public IEnumerator Kept_screen_survives_view_load_failure_in_batch() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var log = new EventLog();
-                var context = TestContext.Create();
-                var kept = new ProbeScreen("Kept", log);
                 var broken = new ProbeScreen("Broken", log);
-                broken.InstantiatedException = new InvalidOperationException("load failed");
+                broken.InstantiatedException = new InvalidOperationException("hook failed");
 
                 var task = Run(context, async (session, _) =>
                 {
-                    var back = session.NewLayer();
-                    var front = session.NewLayer();
-                    await back.ShowAsync(kept, "k");
-                    // 閉じるだけで残す
-                    await back.CloseAsync(dispose: false);
+                    var contentLayer = session.NewLayer();
+                    var frameLayer = session.NewLayer();
+                    await frameLayer.ShowAsync(frame, "f");
+                    var root = frame.Root;
 
-                    // 残してあった Screen のプレハブを読み込んだ後で、もう1つの Screen のプレハブの読み込みが失敗する
-                    try
+                    // もう出ている枠を、読み込みに失敗する Screen、生成した後に失敗する Screen と、まとめて渡す
+                    foreach (var failing in new[] { unloadable, broken })
                     {
-                        await session.ShowAll(back.With(kept), front.With(broken, "b"));
+                        var exception = await TestAsync.Settle(
+                            session.ShowAll(
+                                contentLayer.With(failing, "x"),
+                                frameLayer.With(frame)
+                            ),
+                            "出す"
+                        );
+                        Assert.IsInstanceOf<InvalidOperationException>(exception);
+                        Assert.IsTrue(failing.IsDisposedProbe);
+                        Assert.IsNull(contentLayer.Current);
+
+                        Assert.AreSame(frame, frameLayer.Current, "もう出ていた Screen は、残る");
+                        Assert.AreSame(root, frame.Root, "インスタンスも、そのまま残る");
+                        Assert.IsFalse(frame.IsDisposedProbe);
+                        Assert.IsFalse(log.Contains("Frame:Exit(Closed)"));
                     }
-                    catch (InvalidOperationException) { }
-
-                    Assert.IsFalse(
-                        kept.IsDisposedProbe,
-                        "残してあった Screen は、読み込みの後の失敗でも破棄されない"
-                    );
-                    Assert.IsNull(back.Current, "残してあった Screen は、閉じた状態に戻る");
-                    Assert.IsFalse(kept.HasPrefabInstance, "インスタンスはアンロードされる");
-                    Assert.IsTrue(broken.IsDisposedProbe);
-
-                    // 残してあった Screen は、もう一度出せる
-                    await back.ShowAsync(kept);
-                    Assert.AreSame(kept, back.Current);
                 });
                 await TestAsync.Result(task, "結果");
             });

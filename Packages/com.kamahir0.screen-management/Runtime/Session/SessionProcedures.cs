@@ -66,12 +66,12 @@ namespace Lilja.ScreenManagement
 
             // 操作を始める前に取る。Layer を使い切っていたら、背後の Session に何も届かないうちに断る
             // 経緯: unify-session-layer / テスト: Session_cannot_be_called_when_no_layer_number_is_left
-            var sceneLayer = context.CreateFrontLayer(session.Owner);
+            var sceneLayerNumber = context.GetNextLayerNumber();
             var below = context.Top;
 
             using (context.BeginOperation("Session を呼ぶ"))
             {
-                session.Attach(context, below, sceneLayer, cancellationToken);
+                session.Attach(context, below, sceneLayerNumber, cancellationToken);
                 session.State = SessionState.Opening;
                 try
                 {
@@ -215,16 +215,9 @@ namespace Lilja.ScreenManagement
                 );
                 for (var i = session.Layers.Count - 1; i >= 0; i--)
                 {
-                    ScreenProcedures.RemoveScreen(session.Layers[i], true);
+                    ScreenProcedures.RemoveScreen(session.Layers[i]);
                 }
 
-                // 閉じて残してあった Screen も、ここで破棄する
-                foreach (var screen in new List<ScreenCore>(session.OwnedScreens))
-                {
-                    screen.Dispose();
-                }
-
-                session.OwnedScreens.Clear();
                 await SceneProcedures.CloseSceneAsync(session);
                 // 経緯: session-scene / テスト: Preloaded_prefab_is_released_when_session_closes
                 session.ReleasePreloads();

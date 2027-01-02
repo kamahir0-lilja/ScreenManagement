@@ -48,17 +48,14 @@ namespace Lilja.ScreenManagement
 
         public CancellationToken LifetimeToken => _lifetime?.Token ?? CancellationToken.None;
 
-        /// <summary> シーンが載る Layer。Screen は出せないので、<see cref="Layers"/> には入れない </summary>
-        public SessionLayer SceneLayer { get; private set; }
+        /// <summary> シーンが載る Layer の番号。Screen は出せないので、<see cref="SessionLayer"/> は作らない </summary>
+        public int SceneLayerNumber { get; private set; }
 
         /// <summary> 足した Layer。奥から手前の順 </summary>
         public ReadOnlyCollection<SessionLayer> Layers { get; }
 
-        /// <summary> この Session の、一番手前の Layer </summary>
-        public SessionLayer FrontLayer => Layers.Count > 0 ? Layers[^1] : SceneLayer;
-
-        /// <summary> 出したことがあり、まだ破棄していない Screen </summary>
-        public HashSet<ScreenCore> OwnedScreens { get; } = new();
+        /// <summary> この Session の、一番手前の Layer の番号 </summary>
+        public int FrontLayerNumber => Layers.Count > 0 ? Layers[^1].Number : SceneLayerNumber;
 
         public string SceneName { get; set; }
 
@@ -126,12 +123,12 @@ namespace Lilja.ScreenManagement
         public void Attach(
             SessionContext context,
             SessionCore below,
-            SessionLayer sceneLayer,
+            int sceneLayerNumber,
             CancellationToken callerToken
         )
         {
             Context = context;
-            SceneLayer = sceneLayer;
+            SceneLayerNumber = sceneLayerNumber;
             _callerToken = callerToken;
             _belowToken = below?.LifetimeToken ?? CancellationToken.None;
             _lifetime = new CancellationTokenSource();
@@ -225,20 +222,22 @@ namespace Lilja.ScreenManagement
         public SessionLayer AddLayer()
         {
             RequireOperable("Layer を足す");
-            var layer = Context.CreateFrontLayer(Owner);
+            var layer = new SessionLayer(Context.GetNextLayerNumber());
             _layers.Add(layer);
             return layer;
         }
 
         /// <summary> 自分が足した Layer かを確かめる </summary>
-        // 外すと、背後の Session が、呼んだ Session の Layer を渡して、その Screen を閉じられる
-        // 経緯: session-operations / テスト: Covered_session_cannot_close_layer_of_upper_session
+        // 外すと、最前面の Session が、背後の Session の Layer を渡して、その Screen を閉じられる
+        // 経緯: define-screen-lifetime / テスト: Layer_of_other_session_is_rejected
         public void RequireOwnLayer(SessionLayer layer)
         {
             ArgumentNullException.ThrowIfNull(layer);
-            if (layer.Session != Owner)
+            if (!_layers.Contains(layer))
             {
-                throw new ScreenOperationException("別の Session の Layer は、動かせません。");
+                throw new ScreenOperationException(
+                    "この Session が足した Layer ではありません。出す、閉じる、ができるのは、自分が足した Layer だけです。"
+                );
             }
         }
 
