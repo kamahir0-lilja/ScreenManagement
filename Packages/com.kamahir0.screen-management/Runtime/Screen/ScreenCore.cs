@@ -24,7 +24,7 @@ namespace Lilja.ScreenManagement
         public SessionCore? Session { get; set; }
 
         /// <summary> 出ている先の Layer。出ていなければ null </summary>
-        public SessionLayer? Layer { get; private set; }
+        public Layer? Layer { get; set; }
 
         public CancellationToken LifetimeToken => _lifetime.Token;
 
@@ -54,18 +54,6 @@ namespace Lilja.ScreenManagement
         public ScreenCore(ScreenBase owner)
         {
             Owner = owner;
-        }
-
-        public void AttachTo(SessionLayer layer)
-        {
-            Layer = layer;
-            layer.Screen = this;
-        }
-
-        public void Detach(SessionLayer layer)
-        {
-            layer.Screen = null;
-            Layer = null;
         }
 
         public void ReleasePrefabHandle()

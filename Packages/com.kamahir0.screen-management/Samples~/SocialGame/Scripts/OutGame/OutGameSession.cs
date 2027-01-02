@@ -17,10 +17,9 @@ namespace SocialGameSample
     // ここに書くのは、どの画面を出すかだけ。画面の中で起きることは、それぞれの画面に書く
     public sealed class OutGameSession(PlayerData player) : Session<ValueTuple>
     {
-        // この4つは、RunAsync の最初で用意する
-        private SessionLayer _contentLayer = null!;
-        private SessionLayer _frameLayer = null!;
-        private SessionLayer _popupLayer = null!;
+        // この3つは、RunAsync の最初で用意する
+        private Layer _contentLayer;
+        private Layer _frameLayer;
         private FrameScreen _frame = null!;
         private OutGameTab _tab;
         private CancellationTokenSource? _tabChange;
@@ -32,10 +31,9 @@ namespace SocialGameSample
             CancellationToken cancellationToken
         )
         {
-            // 足した順に、奥から手前へ重なる
-            _contentLayer = AddLayer();
-            _frameLayer = AddLayer();
-            _popupLayer = AddLayer();
+            // 重なりの位置を決める。枠は、中身の1つ手前
+            _contentLayer = NextLayer;
+            _frameLayer = _contentLayer.Next;
             _frame = new FrameScreen(player);
             _frame.TabSelected += ChangeTab;
 
@@ -105,25 +103,20 @@ namespace SocialGameSample
             return await screen.WaitForResultAsync(cancellationToken);
         }
 
-        // 確認を出して、答えを待つ。ポップアップの Layer は Session が持つので、中身の画面に、このメソッドを渡す
+        // 確認を出して、答えを待つ。ポップアップを重ねるのは Session なので、中身の画面に、このメソッドを渡す
         private async UniTask<bool> ConfirmAsync(
             string message,
             CancellationToken cancellationToken
         )
         {
-            // 画面が切り替わる途中か、もう確認が出ているときは、出さずに「No」と答える
-            if (Context is not { IsOperating: false } || _popupLayer.Current != null)
+            // 画面が切り替わる途中か、一番手前にもう確認が出ているときは、出さずに「No」と答える
+            if (Context is not { IsOperating: false } || Screens is [.., ConfirmScreen])
             {
                 return false;
             }
 
             var args = new ConfirmArgs(message);
-            return await ShowAndWaitAsync(
-                _popupLayer,
-                new ConfirmScreen(),
-                args,
-                cancellationToken
-            );
+            return await ShowAndWaitAsync(NextLayer, new ConfirmScreen(), args, cancellationToken);
         }
 
         // 今のタブを、どこで待っていてもやめさせる

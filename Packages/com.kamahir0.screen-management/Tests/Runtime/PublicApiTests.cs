@@ -39,7 +39,7 @@ namespace Lilja.ScreenManagement.Tests
                     // 呼ぶ、並べる
                     "SessionRoot",
                     "SessionOptions",
-                    "SessionLayer",
+                    "Layer",
                     "ScreenAssignment",
                     "BelowMode",
                     // 読む
@@ -103,7 +103,7 @@ namespace Lilja.ScreenManagement.Tests
 
                 foreach (var method in type.GetMethods(Declared))
                 {
-                    if (method.Name != "AddLayer" && !IsAsync(method))
+                    if (!IsAsync(method))
                     {
                         continue;
                     }

@@ -55,7 +55,7 @@ namespace Lilja.ScreenManagement
         public static async UniTask InstantiatePrefabAsync(
             SessionContext context,
             SessionCore session,
-            SessionLayer layer,
+            Layer layer,
             ScreenCore screen
         )
         {
@@ -77,11 +77,7 @@ namespace Lilja.ScreenManagement
                 );
                 // 元の順に戻っているので、生成し直すたびに付ける
                 // 経緯: unify-session-layer / テスト: Canvas_order_follows_layer_number_before_and_after_reload
-                CanvasOrder.Apply(
-                    $"{screen.Label} のプレハブ",
-                    new[] { screen.Instance },
-                    layer.Number
-                );
+                CanvasOrder.Apply($"{screen.Label} のプレハブ", new[] { screen.Instance }, layer);
                 await screen.NotifyInstantiatedAsync(session.LifetimeToken);
             }
             catch

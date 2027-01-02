@@ -14,7 +14,7 @@ namespace Lilja.ScreenManagement
     /// <summary> Session の内部の状態。利用者が継承する <see cref="SessionBase"/> から分けて持つ </summary>
     internal sealed class SessionCore
     {
-        private readonly List<SessionLayer> _layers = new();
+        private readonly List<ScreenBase> _screens = new();
         private readonly List<Preload> _preloads = new();
         private readonly List<GameObject> _rootBuffer = new();
 
@@ -52,14 +52,23 @@ namespace Lilja.ScreenManagement
 
         public CancellationToken LifetimeToken => _lifetime?.Token ?? CancellationToken.None;
 
-        /// <summary> シーンが載る Layer の番号。Screen は出せないので、<see cref="SessionLayer"/> は作らない </summary>
-        public int SceneLayerNumber { get; private set; }
+        /// <summary> シーンが載る Layer。Screen は、これより手前に出す </summary>
+        public Layer SceneLayer { get; private set; }
 
-        /// <summary> 足した Layer。奥から手前の順 </summary>
-        public ReadOnlyCollection<SessionLayer> Layers { get; }
+        /// <summary> 出ている Screen。奥から手前の順 </summary>
+        public ReadOnlyCollection<ScreenBase> Screens { get; }
 
-        /// <summary> この Session の、一番手前の Layer の番号 </summary>
-        public int FrontLayerNumber => Layers.Count > 0 ? Layers[^1].Number : SceneLayerNumber;
+        /// <summary> この Session の、一番手前の Layer。Screen が出ていなければ、シーンの Layer </summary>
+        public Layer FrontLayer => _screens is [.., { Layer: { } front }] ? front : SceneLayer;
+
+        public Layer NextLayer
+        {
+            get
+            {
+                RequireRunning("NextLayer を読む");
+                return FrontLayer.Next;
+            }
+        }
 
         /// <summary> シーンのアセットの名前。空のシーンなら null </summary>
         public string? SceneName { get; set; }
@@ -105,9 +114,9 @@ namespace Lilja.ScreenManagement
                     return true;
                 }
 
-                foreach (var layer in Layers)
+                foreach (var screen in _screens)
                 {
-                    if (layer.Screen != null && layer.Screen.Instance != null)
+                    if (screen.HasPrefabInstance)
                     {
                         return true;
                     }
@@ -121,19 +130,19 @@ namespace Lilja.ScreenManagement
         {
             Owner = owner;
             // 書き込める型に戻せないように、包んで見せる
-            Layers = new ReadOnlyCollection<SessionLayer>(_layers);
+            Screens = new ReadOnlyCollection<ScreenBase>(_screens);
         }
 
         /// <summary> 呼ばれた Session を、コンテキストと、背後の Session の寿命につなぐ </summary>
         public void Attach(
             SessionContext context,
             SessionCore? below,
-            int sceneLayerNumber,
+            Layer sceneLayer,
             CancellationToken callerToken
         )
         {
             Context = context;
-            SceneLayerNumber = sceneLayerNumber;
+            SceneLayer = sceneLayer;
             _callerToken = callerToken;
             _belowToken = below?.LifetimeToken ?? CancellationToken.None;
             _lifetime = new CancellationTokenSource();
@@ -226,26 +235,50 @@ namespace Lilja.ScreenManagement
             }
         }
 
-        public SessionLayer AddLayer()
+        /// <summary> 自分のシーンより手前の段かを確かめる </summary>
+        // 外すと、背後の Session に出ている段や、値を入れ忘れた Layer に出せて、背後の画面やシーンの後ろに隠れる
+        // 経緯: layer-as-position / テスト: Layer_of_other_session_is_rejected, Unset_layer_is_rejected
+        public void RequireInFrontOfScene(Layer layer)
         {
-            RequireOperable("Layer を足す");
-            var layer = new SessionLayer(Context.GetNextLayerNumber());
-            _layers.Add(layer);
-            return layer;
-        }
-
-        /// <summary> 自分が足した Layer かを確かめる </summary>
-        // 外すと、最前面の Session が、背後の Session の Layer を渡して、その Screen を閉じられる
-        // 経緯: define-screen-lifetime / テスト: Layer_of_other_session_is_rejected
-        public void RequireOwnLayer(SessionLayer layer)
-        {
-            ArgumentNullException.ThrowIfNull(layer);
-            if (!_layers.Contains(layer))
+            if (layer.Number <= SceneLayer.Number)
             {
                 throw new ScreenOperationException(
-                    "この Session が足した Layer ではありません。出す、閉じる、ができるのは、自分が足した Layer だけです。"
+                    "この Session のシーンより手前の Layer ではありません。別の Session の Layer か、値を入れていない Layer です。この Session の NextLayer か、そこから Next でたどった Layer を渡してください。"
                 );
             }
+        }
+
+        /// <returns> その Layer に出ている Screen。無ければ null </returns>
+        public ScreenCore? FindScreen(Layer layer)
+        {
+            foreach (var screen in _screens)
+            {
+                if (screen.Layer == layer)
+                {
+                    return screen.Core;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary> Screen を、出ている物の一覧に入れる。奥から手前の順を保つ </summary>
+        public void AddScreen(ScreenCore screen, Layer layer)
+        {
+            var index = _screens.Count;
+            while (index > 0 && _screens[index - 1].Layer?.Number > layer.Number)
+            {
+                index--;
+            }
+
+            _screens.Insert(index, screen.Owner);
+            screen.Layer = layer;
+        }
+
+        public void RemoveScreen(ScreenCore screen)
+        {
+            _screens.Remove(screen.Owner);
+            screen.Layer = null;
         }
 
         public T Require<T>()
@@ -319,9 +352,9 @@ namespace Lilja.ScreenManagement
 
         private bool IsScreenInstance(GameObject root)
         {
-            foreach (var layer in Layers)
+            foreach (var screen in _screens)
             {
-                if (layer.Screen != null && layer.Screen.Instance == root)
+                if (screen.Core.Instance == root)
                 {
                     return true;
                 }

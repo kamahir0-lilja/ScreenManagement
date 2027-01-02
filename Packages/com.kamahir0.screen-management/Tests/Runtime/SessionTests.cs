@@ -24,7 +24,7 @@ namespace Lilja.ScreenManagement.Tests
         private static ScriptSession OpenLower(
             ProbeScreen screen,
             UniTaskCompletionSource<string> release,
-            Action<SessionLayer>? onLayer = null
+            Action<TestLayer>? onLayer = null
         )
         {
             return new ScriptSession(
@@ -455,7 +455,7 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
                 var release = new UniTaskCompletionSource<string>();
-                SessionLayer? layer = null;
+                TestLayer? layer = null;
                 var lower = OpenLower(a, release, l => layer = l);
                 var lowerTask = lower.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
@@ -464,7 +464,7 @@ namespace Lilja.ScreenManagement.Tests
                 var upperTask = upper.CallAsync(lower, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
 
-                Assert.Throws<ScreenOperationException>(() => lower.NewLayer(), "Layer を足せない");
+                Assert.DoesNotThrow(() => lower.ReadNextLayer(), "次の段を読むだけなら、できる");
                 Assert.IsInstanceOf<ScreenOperationException>(
                     await TestAsync.Settle(
                         layer!.ShowAsync(new ProbeScreen("X", log), "x"),
@@ -1367,8 +1367,8 @@ namespace Lilja.ScreenManagement.Tests
                 var gate = new UniTaskCompletionSource();
                 var slow = new ProbeScreen("S", log) { EnterGate = gate };
                 var release = new UniTaskCompletionSource<string>();
-                SessionLayer? first = null;
-                SessionLayer? second = null;
+                TestLayer? first = null;
+                TestLayer? second = null;
                 var session = new ScriptSession(
                     async (s, _, cancellationToken) =>
                     {
@@ -1413,7 +1413,7 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                SessionLayer? other = null;
+                TestLayer? other = null;
                 var screen = new ProbeScreen("H", log);
                 // 入場のフックの中から、別の Screen を出そうとする
                 screen.OnEnter = () => other!.ShowAsync(new ProbeScreen("I", log), "i");

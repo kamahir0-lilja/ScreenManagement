@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
@@ -33,54 +34,168 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         [UnityTest]
-        public IEnumerator Layer_tells_its_current_screen() =>
+        public IEnumerator Screens_are_listed_from_back_to_front() =>
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                var screen = new ProbeScreen("S", log);
+                var back = new ProbeScreen("Back", log);
+                var middle = new ProbeScreen("Middle", log);
+                var front = new ProbeScreen("Front", log);
 
                 var task = Run(context, async (session, _) =>
                 {
-                    Assert.AreEqual(
-                        0,
-                        session.Layers.Count,
-                        "シーンの載る Layer は、一覧に入らない"
+                    Assert.AreEqual(0, session.Screens.Count);
+                    var backLayer = session.NewLayer();
+                    var middleLayer = session.NewLayer();
+                    var frontLayer = session.NewLayer();
+                    Assert.AreEqual(0, session.Screens.Count, "段を取っただけでは、増えない");
+                    Assert.IsNull(back.Layer, "出す前は、Layer は無い");
+
+                    // 出した順に関係なく、奥から並ぶ
+                    await frontLayer.ShowAsync(front, "f");
+                    await backLayer.ShowAsync(back, "b");
+                    await middleLayer.ShowAsync(middle, "m");
+                    CollectionAssert.AreEqual(new[] { back, middle, front }, session.Screens);
+                    Assert.IsFalse(
+                        session.Screens is IList<ScreenBase> { IsReadOnly: false },
+                        "一覧は、書き込めない"
                     );
-                    var back = session.NewLayer();
-                    var front = session.NewLayer();
-                    CollectionAssert.AreEqual(new[] { back, front }, session.Layers, "奥から手前");
+                    Assert.AreEqual((Layer)middleLayer, middle.Layer);
 
-                    Assert.IsNull(back.Current);
-                    Assert.IsNull(screen.Layer, "出す前は、Layer は無い");
-                    await back.ShowAsync(screen, "a");
-                    Assert.AreSame(screen, back.Current);
-                    Assert.AreSame(back, screen.Layer);
-                    Assert.IsNull(front.Current);
-
-                    await back.CloseAsync();
-                    Assert.IsNull(back.Current);
-                    Assert.IsNull(screen.Layer, "閉じた Screen に、Layer は無い");
+                    await middleLayer.CloseAsync();
+                    CollectionAssert.AreEqual(new[] { back, front }, session.Screens);
+                    Assert.IsNull(middle.Layer, "閉じた Screen に、Layer は無い");
                 });
                 await TestAsync.Result(task, "結果");
             });
 
         [UnityTest]
-        public IEnumerator Layer_is_empty_after_session_closes() =>
+        public IEnumerator Screens_are_empty_after_session_closes() =>
             UniTask.ToCoroutine(async () =>
             {
                 var context = TestContext.Create();
                 var screen = new ProbeScreen("S", new EventLog());
-                SessionLayer? held = null;
+                ScriptSession? held = null;
 
                 var task = Run(context, async (session, _) =>
                 {
-                    held = session.NewLayer();
-                    await held.ShowAsync(screen, "a");
+                    held = session;
+                    await session.NewLayer().ShowAsync(screen, "a");
+                    Assert.AreEqual(1, session.Screens.Count);
                 });
                 await TestAsync.Result(task, "結果");
 
-                Assert.IsNull(held!.Current, "Session が閉じたら、載っていた Screen も閉じる");
+                Assert.AreEqual(0, held!.Screens.Count, "Session が閉じたら、Screen も閉じる");
+            });
+
+        [UnityTest]
+        public IEnumerator Reading_next_layer_changes_nothing() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var context = TestContext.Create();
+                var content = new ProbeScreen("Content", new EventLog());
+                var popup = new ProbeScreen("Popup", new EventLog());
+
+                var task = Run(context, async (session, _) =>
+                {
+                    var first = session.ReadNextLayer();
+                    Assert.AreEqual(first, session.ReadNextLayer(), "続けて読んでも、同じ段");
+                    Assert.IsTrue(first == session.ReadNextLayer());
+                    Assert.AreNotEqual(first, first.Next);
+                    Assert.AreEqual("Layer", first.ToString(), "番号は見せない");
+
+                    await session.Show(first, content, "c");
+                    var second = session.ReadNextLayer();
+                    Assert.AreEqual(first.Next, second, "出すと、次の段に進む");
+
+                    // 間を空けて出しても、一番手前の次になる
+                    await session.Show(second.Next, popup, "p");
+                    Assert.AreEqual(second.Next.Next, session.ReadNextLayer());
+
+                    await session.Close(second.Next);
+                    Assert.AreEqual(second, session.ReadNextLayer(), "閉じると、戻る");
+                });
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Next_layer_can_be_read_only_while_session_runs() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var session = new NextLayerReader();
+                Assert.IsInstanceOf<ScreenOperationException>(session.Read(), "呼ばれる前");
+
+                await TestAsync.Result(session.CallAsync(TestContext.Create(), "a"), "結果");
+
+                Assert.IsInstanceOf<ScreenOperationException>(session.OnLoaded, "シーンのフック");
+                Assert.IsNull(session.OnRun, "中身の中では、読める");
+                Assert.IsInstanceOf<ScreenOperationException>(session.Read(), "閉じた後");
+            });
+
+        /// <summary> 次の段を、いろいろな時期に読む Session </summary>
+        private sealed class NextLayerReader : Session<string, string>
+        {
+            public Exception? OnLoaded { get; private set; }
+
+            public Exception? OnRun { get; private set; }
+
+            /// <returns> 読んだときの例外。読めたら null </returns>
+            public Exception? Read()
+            {
+                try
+                {
+                    _ = NextLayer;
+                    return null;
+                }
+                catch (Exception exception)
+                {
+                    return exception;
+                }
+            }
+
+            protected override void OnSceneLoaded() => OnLoaded = Read();
+
+            protected override UniTask<string> RunAsync(string args, CancellationToken token)
+            {
+                OnRun = Read();
+                return UniTask.FromResult("end");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Popups_shown_on_next_layer_stack_up() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                var content = new ProbeScreen("Content", log, TestPrefabs.Canvases(1));
+                var first = new ProbeScreen("First", log, TestPrefabs.Canvases(1));
+                var second = new ProbeScreen("Second", log, TestPrefabs.Canvases(1));
+
+                var task = Run(context, async (session, token) =>
+                {
+                    await session.Show(session.ReadNextLayer(), content, "c");
+                    var onFirst = session.ShowAndWait(session.ReadNextLayer(), first, "1", token);
+                    await TestAsync.Until(() => !context.IsOperating, "1枚目");
+                    var onSecond = session.ShowAndWait(session.ReadNextLayer(), second, "2", token);
+                    await TestAsync.Until(() => !context.IsOperating, "2枚目");
+
+                    CollectionAssert.AreEqual(new[] { content, first, second }, session.Screens);
+                    Assert.Less(
+                        first.Canvases[0].sortingOrder,
+                        second.Canvases[0].sortingOrder,
+                        "後から出した方が、手前になる"
+                    );
+
+                    second.Finish("2");
+                    Assert.AreEqual("2", await TestAsync.Result(onSecond, "2枚目の結果"));
+                    CollectionAssert.AreEqual(new[] { content, first }, session.Screens);
+                    first.Finish("1");
+                    Assert.AreEqual("1", await TestAsync.Result(onFirst, "1枚目の結果"));
+                    CollectionAssert.AreEqual(new[] { content }, session.Screens);
+                });
+                await TestAsync.Result(task, "結果");
             });
 
         [UnityTest]
@@ -107,7 +222,7 @@ namespace Lilja.ScreenManagement.Tests
                     void AssertShown(string when)
                     {
                         Assert.AreSame(session, screen.Session, when);
-                        Assert.AreSame(layer, screen.Layer, when);
+                        Assert.AreEqual((Layer)layer, screen.Layer, when);
                         Assert.AreSame(screen, layer.Current, when);
                         Assert.AreSame(context, screen.Context, when);
                     }
@@ -159,12 +274,15 @@ namespace Lilja.ScreenManagement.Tests
                     await TestAsync.Until(() => log.Contains("Upper:Enter(Opened)"), "上の表示");
 
                     // 背後の Session が、上の Session の Layer を閉じようとする
-                    onClose = await TestAsync.Settle(lower.Close(upper.Layers[0]), "閉じる");
+                    onClose = await TestAsync.Settle(
+                        lower.Close(upperScreen.Layer!.Value),
+                        "閉じる"
+                    );
 
-                    Assert.AreSame(
-                        upperScreen,
-                        upper.Layers[0].Current,
-                        "上の Session の Screen は、載ったまま"
+                    CollectionAssert.AreEqual(
+                        new[] { upperScreen },
+                        upper.Screens,
+                        "上の Session の Screen は、出たまま"
                     );
                     Assert.IsFalse(upperScreen.IsDisposedProbe);
                     upperScreen.Finish("x");
@@ -179,33 +297,97 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Null_layer_is_rejected() =>
+        public IEnumerator Unset_layer_is_rejected() =>
             UniTask.ToCoroutine(async () =>
             {
                 var screen = new ProbeScreen("S", new EventLog());
-                Exception? onShow = null;
-                Exception? onWait = null;
-                Exception? onClose = null;
+                // フィールドに置いて、値を入れ忘れたときの値
+                var unset = default(Layer);
 
                 var task = Run(TestContext.Create(), async (session, _) =>
                 {
-                    // 出ていない Screen の Layer は null なので、渡してしまうことがある
-                    onShow = await TestAsync.Settle(
-                        UniTask.Defer(() => session.Show(screen.Layer!, screen, "a")),
-                        "出す"
-                    );
-                    onWait = await TestAsync.Settle(
-                        session.ShowAndWait(screen.Layer!, screen, "a"),
-                        "出して待つ"
-                    );
-                    onClose = await TestAsync.Settle(session.Close(screen.Layer!), "閉じる");
+                    foreach (
+                        var operation in new[]
+                        {
+                            TestAsync.Settle(session.Show(unset, screen, "a"), "出す"),
+                            TestAsync.Settle(session.ShowAndWait(unset, screen, "a"), "出して待つ"),
+                            TestAsync.Settle(session.Close(unset), "閉じる"),
+                        }
+                    )
+                    {
+                        var exception = await operation;
+                        Assert.IsInstanceOf<ScreenOperationException>(exception);
+                        StringAssert.Contains("NextLayer", exception?.Message);
+                    }
+
+                    Assert.AreEqual(0, session.Screens.Count);
                 });
                 await TestAsync.Result(task, "結果");
+            });
 
-                foreach (var exception in new[] { onShow, onWait, onClose })
+        [UnityTest]
+        public IEnumerator Two_screens_on_the_same_layer_in_one_operation_are_rejected() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var content = new ProbeScreen("Content", log);
+                var header = new ProbeScreen("Header", log);
+
+                var task = Run(TestContext.Create(), async (session, _) =>
                 {
-                    Assert.AreEqual("layer", (exception as ArgumentNullException)?.ParamName);
-                }
+                    // Next をたどらずに、続けて読むと、同じ段になる
+                    var contentLayer = session.ReadNextLayer();
+                    var headerLayer = session.ReadNextLayer();
+                    var exception = await TestAsync.Settle(
+                        session.ShowAll(
+                            contentLayer.With(content, "c"),
+                            headerLayer.With(header, "h")
+                        ),
+                        "出す"
+                    );
+                    Assert.IsInstanceOf<ScreenOperationException>(exception);
+                    StringAssert.Contains("Next で", exception?.Message, "直し方が分かる");
+                    Assert.AreEqual(0, session.Screens.Count);
+                    Assert.AreEqual(0, log.Entries.Count, "どちらも、始めていない");
+
+                    // 断られた Screen は、段を直せば出せる
+                    await session.ShowAll(
+                        contentLayer.With(content, "c"),
+                        contentLayer.Next.With(header, "h")
+                    );
+                    CollectionAssert.AreEqual(new[] { content, header }, session.Screens);
+                });
+                await TestAsync.Result(task, "結果");
+            });
+
+        [UnityTest]
+        public IEnumerator Shown_screen_cannot_be_shown_in_another_root() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var screen = new ProbeScreen("S", new EventLog());
+
+                var task = Run(TestContext.Create(), async (session, _) =>
+                {
+                    await session.NewLayer().ShowAsync(screen, "a");
+
+                    // もう1つのルートの、同じ段に出そうとする
+                    var other = Run(TestContext.Create(), async (otherSession, _) =>
+                    {
+                        var layer = otherSession.NewLayer();
+                        Assert.AreEqual(screen.Layer, (Layer)layer, "段は、同じ");
+                        var exception = await TestAsync.Settle(
+                            layer.ShowAsync(screen, "b"),
+                            "出す"
+                        );
+                        Assert.IsInstanceOf<ScreenOperationException>(exception);
+                        Assert.AreEqual(0, otherSession.Screens.Count);
+                    });
+                    await TestAsync.Result(other, "もう1つのルート");
+
+                    Assert.AreSame(session, screen.Session, "元の Session に、出たまま");
+                    Assert.IsFalse(screen.IsDisposedProbe);
+                });
+                await TestAsync.Result(task, "結果");
             });
 
         [UnityTest]
@@ -359,7 +541,7 @@ namespace Lilja.ScreenManagement.Tests
 
                 var task = Run(context, async (session, cancellationToken) =>
                 {
-                    // Layer の番号：この Session のシーンが 0、足した Layer が 1 と 2
+                    // Layer の番号：この Session のシーンが 0、Screen の段が 1 と 2
                     var backLayer = session.NewLayer();
                     var frontLayer = session.NewLayer();
                     await backLayer.ShowAsync(back, "b");
@@ -383,7 +565,7 @@ namespace Lilja.ScreenManagement.Tests
                     upper.Finish("x");
                     await upperTask;
 
-                    // 上が閉じたら、その番号は空く。次に足した Layer は、番号 3
+                    // 上が閉じたら、その番号は空く。次の段は、番号 3
                     var third = new ProbeScreen("Third", log, TestPrefabs.Canvases(1));
                     await session.NewLayer().ShowAsync(third, "t");
                     Assert.AreEqual(300, third.Canvases[0].sortingOrder);
@@ -393,40 +575,36 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Session_can_add_layers_up_to_the_total_limit() =>
+        public IEnumerator Screen_can_be_shown_up_to_the_last_layer() =>
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var last = new ProbeScreen("Last", log, TestPrefabs.Canvases(1));
-                Exception? tooMany = null;
+                var beyond = new ProbeScreen("Beyond", log);
 
                 var task = Run(context, async (session, _) =>
                 {
-                    // シーンの Layer が番号 0 を使うので、足せる Layer は 326 枚（番号 1 から 326）
-                    var layer = session.NewLayer();
+                    // シーンの段が番号 0 を使うので、Screen を出せるのは 326 段（番号 1 から 326）
+                    var layer = session.ReadNextLayer();
                     for (var i = 1; i < 326; i++)
                     {
-                        layer = session.NewLayer();
+                        layer = layer.Next;
                     }
-                    await layer.ShowAsync(last, "l");
+                    await session.Show(layer, last, "l");
                     Assert.AreEqual(32600, last.Canvases[0].sortingOrder);
 
-                    try
-                    {
-                        session.NewLayer();
-                    }
-                    catch (Exception exception)
-                    {
-                        tooMany = exception;
-                    }
+                    Assert.IsInstanceOf<ScreenOperationException>(
+                        await TestAsync.Settle(
+                            session.Show(session.ReadNextLayer(), beyond, "b"),
+                            "出す"
+                        ),
+                        "Canvas の順の数値に収まらない段には、出せない"
+                    );
+                    CollectionAssert.AreEqual(new[] { last }, session.Screens);
+                    Assert.IsFalse(log.Contains("Beyond:Initialize(b)"));
                 });
-
                 await TestAsync.Result(task, "結果");
-                Assert.IsInstanceOf<ScreenOperationException>(
-                    tooMany,
-                    "Canvas の順の数値に収まらない Layer は、足せない"
-                );
             });
 
         [UnityTest]
@@ -437,17 +615,20 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 Exception? caught = null;
                 var stacked = -1;
+                var last = new ProbeScreen("Last", log);
 
                 var outer = new ScriptSession(
                     async (session, _, cancellationToken) =>
                     {
-                        for (var i = 0; i < 326; i++)
+                        var layer = session.ReadNextLayer();
+                        for (var i = 1; i < 326; i++)
                         {
-                            session.NewLayer();
+                            layer = layer.Next;
                         }
+                        await session.Show(layer, last, "l");
 
-                        // Layer を使い切っている。上に呼ぶ Session のシーンの分が無い。
-                        // 上の Session は、Layer を足さない（足す所の検査ではなく、呼ぶ所の検査で止まることを見る）
+                        // 一番手前の段まで使っている。上に呼ぶ Session のシーンの分が無い。
+                        // 上の Session は、Screen を出さない（出す所の検査ではなく、呼ぶ所の検査で止まることを見る）
                         var upper = new ScriptSession((_, _, _) => UniTask.FromResult("end"));
                         caught = await TestAsync.Settle(
                             upper.CallAsync(session, "u", cancellationToken),
@@ -456,6 +637,7 @@ namespace Lilja.ScreenManagement.Tests
                         stacked = context.Sessions.Count;
                         // 断るのは、背後を非アクティブにしたり、画面を隠したりする前。背後の Session には、何も届いていない
                         Assert.IsFalse(log.Contains("Outer:Paused"));
+                        Assert.IsFalse(log.Contains("Last:Exit(Paused)"));
                         return "end";
                     },
                     log: log,
@@ -468,7 +650,7 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Layers_are_drawn_in_added_order() =>
+        public IEnumerator Layers_are_drawn_from_back_to_front() =>
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
@@ -493,7 +675,7 @@ namespace Lilja.ScreenManagement.Tests
                     Assert.Less(
                         back.Canvases[1].sortingOrder,
                         front.Canvases[0].sortingOrder,
-                        "後から足した Layer が手前になる"
+                        "手前の Layer の Screen が、手前に描かれる"
                     );
 
                     var upperTask = upper.CallAsync(session, "u", cancellationToken);
@@ -595,7 +777,7 @@ namespace Lilja.ScreenManagement.Tests
                     var onMove = await TestAsync.Settle(front.ShowAsync(shown, "b"), "別の Layer");
                     Assert.IsInstanceOf<ScreenOperationException>(onMove);
                     Assert.AreSame(shown, back.Current, "元の Layer に、出たまま");
-                    Assert.AreSame(back, shown.Layer);
+                    Assert.AreEqual((Layer)back, shown.Layer);
                     Assert.IsNull(front.Current);
 
                     var onBoth = await TestAsync.Settle(
@@ -708,7 +890,7 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var screen = new ProbeScreen("S", log);
                 string? received = null;
-                SessionLayer? layer = null;
+                TestLayer? layer = null;
 
                 var task = Run(context, async (session, cancellationToken) =>
                 {
@@ -883,7 +1065,7 @@ namespace Lilja.ScreenManagement.Tests
                 var next = new ProbeScreen("Next", log);
                 var release = new UniTaskCompletionSource();
                 ScriptSession? lower = null;
-                SessionLayer? nextLayer = null;
+                TestLayer? nextLayer = null;
                 Exception? watchFailure = null;
 
                 // 入場のフックの中から、待たずに、別の Screen の結果を見張り始める

@@ -44,7 +44,7 @@ namespace Lilja.ScreenManagement
 
             // もう出ている Screen は、ここで外す。引数を使わず、失敗しても片付けず、そのまま残すため
             // 経緯: define-screen-lifetime / テスト: Shown_screen_stays_when_passed_again, Shown_screen_survives_failed_batch
-            var ordered = Array.FindAll(assignments, x => x.Layer.Screen != x.Screen);
+            var ordered = Array.FindAll(assignments, x => x.Screen.Layer == null);
             // 渡された順に関係なく、奥の Layer から扱う。手前の Screen が、奥の Screen に頼れるようにするため
             // 経緯: session-screen-layer / テスト: Batch_is_loaded_from_back_layer_regardless_of_argument_order
             Array.Sort(ordered, (x, y) => x.Layer.Number.CompareTo(y.Layer.Number));
@@ -57,7 +57,7 @@ namespace Lilja.ScreenManagement
                 try
                 {
                     await PrepareScreensAsync(context, session, ordered);
-                    await ExitPreviousScreensAsync(ordered);
+                    await ExitPreviousScreensAsync(session, ordered);
                     try
                     {
                         await TransitionProcedures.TransitionOutAsync(context, transition);
@@ -66,7 +66,7 @@ namespace Lilja.ScreenManagement
                     {
                         // 演出が失敗しても閉じる。退場だけ届いた Screen を、Layer に残さない
                         // 経緯: session-scene / テスト: Failed_cover_closes_the_screen_being_replaced
-                        RemovePreviousScreens(ordered);
+                        RemovePreviousScreens(session, ordered);
                     }
 
                     // 画面を隠している間なら、生成する前に、背後を非アクティブにする。カメラや音が、両方動かないようにするため
@@ -82,7 +82,7 @@ namespace Lilja.ScreenManagement
                 }
                 catch
                 {
-                    await DiscardScreensAsync(ordered);
+                    await DiscardScreensAsync(session, ordered);
                     // 経緯: session-screen-layer / テスト: Failed_first_show_under_cover_does_not_leave_lower_stopped
                     if (deactivating != null && !session.HasVisibleContent)
                     {
@@ -116,14 +116,15 @@ namespace Lilja.ScreenManagement
             {
                 var layer = assignments[i].Layer;
                 var screen = assignments[i].Screen;
-                if (layer == null)
+                if (screen == null)
                 {
                     throw new ArgumentException(
-                        "[Lilja.ScreenManagement] 割り当てが空です。SessionLayer.With で作ってください。"
+                        "[Lilja.ScreenManagement] 割り当てが空です。Layer.With で作ってください。"
                     );
                 }
 
-                session.RequireOwnLayer(layer);
+                session.RequireInFrontOfScene(layer);
+                CanvasOrder.RequireWithinLimit(layer);
                 if (screen.IsDisposed)
                 {
                     throw new ScreenOperationException(
@@ -131,10 +132,12 @@ namespace Lilja.ScreenManagement
                     );
                 }
 
-                if (screen.Layer != null && screen.Layer != layer)
+                // 2つのルートを動かすと、別の Session に、同じ段がある
+                // 経緯: layer-as-position / テスト: Shown_screen_cannot_be_shown_in_another_root
+                if (screen.Layer != null && (screen.Layer != layer || screen.Session != session))
                 {
                     throw new ScreenOperationException(
-                        $"{screen.Label} は、すでに別の Layer に出ています。先に閉じてください。"
+                        $"{screen.Label} は、すでに別の所に出ています。出ている Screen は、ほかの Layer や Session へ移せません。"
                     );
                 }
 
@@ -143,7 +146,7 @@ namespace Lilja.ScreenManagement
                     if (assignments[j].Layer == layer)
                     {
                         throw new ScreenOperationException(
-                            "1回の操作で、同じ Layer に2つの Screen は出せません。"
+                            "1回の操作で、同じ Layer に2つの Screen は出せません。NextLayer は、Screen を出すまで同じ段を返します。手前の段は、Next でたどってください。"
                         );
                     }
 
@@ -210,7 +213,7 @@ namespace Lilja.ScreenManagement
             foreach (var assignment in ordered)
             {
                 var screen = assignment.Screen;
-                screen.AttachTo(assignment.Layer);
+                session.AddScreen(screen, assignment.Layer);
                 await assignment.InitializeAsync(session.LifetimeToken);
                 await ScreenInstances.InstantiatePrefabAsync(
                     context,
@@ -234,14 +237,17 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary> 出すのに失敗した Screen を片付ける </summary>
-        private static async UniTask DiscardScreensAsync(ScreenAssignment[] ordered)
+        private static async UniTask DiscardScreensAsync(
+            SessionCore session,
+            ScreenAssignment[] ordered
+        )
         {
             for (var i = ordered.Length - 1; i >= 0; i--)
             {
                 var screen = ordered[i].Screen;
                 if (screen.Layer != null)
                 {
-                    await CloseScreenAsync(screen.Layer);
+                    await CloseScreenAsync(session, screen);
                 }
                 else
                 {
@@ -251,19 +257,25 @@ namespace Lilja.ScreenManagement
             }
         }
 
-        private static async UniTask ExitPreviousScreensAsync(ScreenAssignment[] ordered)
+        private static async UniTask ExitPreviousScreensAsync(
+            SessionCore session,
+            ScreenAssignment[] ordered
+        )
         {
             for (var i = ordered.Length - 1; i >= 0; i--)
             {
-                await ExitScreenAsync(ordered[i].Layer.Screen, ScreenExitReason.Closed);
+                await ExitScreenAsync(
+                    session.FindScreen(ordered[i].Layer),
+                    ScreenExitReason.Closed
+                );
             }
         }
 
-        private static void RemovePreviousScreens(ScreenAssignment[] ordered)
+        private static void RemovePreviousScreens(SessionCore session, ScreenAssignment[] ordered)
         {
             for (var i = ordered.Length - 1; i >= 0; i--)
             {
-                RemoveScreen(ordered[i].Layer);
+                RemoveScreen(session, session.FindScreen(ordered[i].Layer));
             }
         }
 
@@ -280,29 +292,26 @@ namespace Lilja.ScreenManagement
             return false;
         }
 
-        public static async UniTask CloseLayerAsync(SessionCore session, SessionLayer layer)
+        public static async UniTask CloseLayerAsync(SessionCore session, Layer layer)
         {
-            session.RequireOwnLayer(layer);
             session.RequireOperable("Screen を閉じる");
-            if (layer.Screen == null)
+            session.RequireInFrontOfScene(layer);
+            var screen = session.FindScreen(layer);
+            if (screen == null)
             {
                 return;
             }
 
             using (session.Context.BeginOperation("Screen を閉じる"))
             {
-                await CloseScreenAsync(layer);
+                await CloseScreenAsync(session, screen);
             }
         }
 
         /// <summary> 結果を受け取った Screen が、まだ出ていれば閉じる。操作できる時まで待つ </summary>
-        public static async UniTask CloseScreenIfShownAsync(
-            SessionCore session,
-            SessionLayer layer,
-            ScreenCore screen
-        )
+        public static async UniTask CloseScreenIfShownAsync(SessionCore session, ScreenCore screen)
         {
-            while (layer.Screen == screen && session.State == SessionState.Running)
+            while (screen.Layer is { } layer && session.State == SessionState.Running)
             {
                 if (session.IsTop && !session.Context.IsOperating)
                 {
@@ -314,10 +323,10 @@ namespace Lilja.ScreenManagement
             }
         }
 
-        private static async UniTask CloseScreenAsync(SessionLayer layer)
+        private static async UniTask CloseScreenAsync(SessionCore session, ScreenCore screen)
         {
-            await ExitScreenAsync(layer.Screen, ScreenExitReason.Closed);
-            RemoveScreen(layer);
+            await ExitScreenAsync(screen, ScreenExitReason.Closed);
+            RemoveScreen(session, screen);
         }
 
         /// <summary> 退場を届ける。入場が届いていない Screen には届けない </summary>
@@ -335,17 +344,16 @@ namespace Lilja.ScreenManagement
             );
         }
 
-        /// <summary> 載っている Screen を、Layer から外して破棄する。インスタンスも破棄する </summary>
-        public static void RemoveScreen(SessionLayer layer)
+        /// <summary> 出ている Screen を、一覧から外して破棄する。インスタンスも破棄する </summary>
+        public static void RemoveScreen(SessionCore session, ScreenCore? screen)
         {
-            var screen = layer.Screen;
             if (screen == null)
             {
                 return;
             }
 
             ScreenInstances.DestroyInstance(screen);
-            screen.Detach(layer);
+            session.RemoveScreen(screen);
             screen.Dispose();
         }
     }

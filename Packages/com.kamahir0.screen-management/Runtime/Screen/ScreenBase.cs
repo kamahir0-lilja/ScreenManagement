@@ -18,7 +18,7 @@ namespace Lilja.ScreenManagement
         public SessionBase? Session => Layer == null ? null : Core.Session?.Owner;
 
         /// <summary> 出ている先の Layer。出ていなければ null </summary>
-        public SessionLayer? Layer => Core.Layer;
+        public Layer? Layer => Core.Layer;
 
         /// <summary> プレハブのインスタンスがあるか。背後でアンロードされている間は false </summary>
         [MemberNotNullWhen(true, nameof(PrefabInstance))]

@@ -21,24 +21,22 @@ namespace SocialGameSample
             // 決着したときに待たせないように、戦っている間に読み込んでおく
             PreloadPrefabs(BattleResultScreen.PrefabKey);
 
-            var hudLayer = AddLayer();
-            var popupLayer = AddLayer();
             var hud = new BattleHudScreen();
-            hud.PauseRequested += () => PauseAsync(popupLayer).Forget();
-            await ShowAsync(hudLayer, hud, stageId);
+            hud.PauseRequested += () => PauseAsync().Forget();
+            await ShowAsync(NextLayer, hud, stageId);
 
             var isWin = await Require<BattleField>().PlayAsync(cancellationToken);
             // ShowAndWaitAsync と違い、答えが出ても閉じない。結果を出したまま、画面を隠す演出に入る
             var result = new BattleResultScreen();
-            await ShowAsync(popupLayer, result, isWin);
+            await ShowAsync(NextLayer, result, isWin);
             await result.WaitForResultAsync(cancellationToken);
             return isWin;
         }
 
-        private async UniTaskVoid PauseAsync(SessionLayer popupLayer)
+        private async UniTaskVoid PauseAsync()
         {
-            // 画面が切り替わる途中か、もうポップアップ（一時停止か結果）が出ているときは、何もしない
-            if (Context is not { IsOperating: false } || popupLayer.Current != null)
+            // 画面が切り替わる途中か、HUD の手前に、もう何か（一時停止か結果）が出ているときは、何もしない
+            if (Context is not { IsOperating: false } || Screens is not [BattleHudScreen])
             {
                 return;
             }
@@ -46,7 +44,7 @@ namespace SocialGameSample
             var field = Require<BattleField>();
             field.IsPaused = true;
             var menu = new ConfirmArgs("Paused", "Give Up", "Resume");
-            if (await ShowAndWaitAsync(popupLayer, new ConfirmScreen(), menu, LifetimeToken))
+            if (await ShowAndWaitAsync(NextLayer, new ConfirmScreen(), menu, LifetimeToken))
             {
                 field.GiveUp();
             }

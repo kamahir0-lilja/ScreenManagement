@@ -102,10 +102,10 @@ namespace Lilja.ScreenManagement
             {
                 // インスタンスは手前の Layer から破棄し、シーンは最後にアンロードする。手前が、奥の物に頼れるようにするため
                 // 経緯: session-screen-layer / テスト: Unload_and_restore_follow_layer_order
-                for (var i = session.Layers.Count - 1; i >= 0; i--)
+                for (var i = session.Screens.Count - 1; i >= 0; i--)
                 {
-                    var screen = session.Layers[i].Screen;
-                    if (screen != null && screen.PrefabKey != null)
+                    var screen = session.Screens[i].Core;
+                    if (screen.PrefabKey != null)
                     {
                         ScreenInstances.DestroyInstance(screen);
                         screen.IsInstanceUnloaded = true;
@@ -161,12 +161,10 @@ namespace Lilja.ScreenManagement
             await SceneProcedures.OpenSceneAsync(context, session);
             session.SceneState = SessionSceneState.Active;
             session.IsSceneReloaded = true;
-            // 待っている間に Layer が足されても続けられるように、番号で回す
-            for (var i = 0; i < session.Layers.Count; i++)
+            foreach (var owner in session.Screens)
             {
-                var layer = session.Layers[i];
-                var screen = layer.Screen;
-                if (screen == null || !screen.IsInstanceUnloaded)
+                var screen = owner.Core;
+                if (screen.Layer is not { } layer || !screen.IsInstanceUnloaded)
                 {
                     continue;
                 }

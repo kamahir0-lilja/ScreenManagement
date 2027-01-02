@@ -69,14 +69,16 @@ namespace Lilja.ScreenManagement
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            // 操作を始める前に取る。Layer を使い切っていたら、背後の Session に何も届かないうちに断る
-            // 経緯: unify-session-layer / テスト: Session_cannot_be_called_when_no_layer_number_is_left
-            var sceneLayerNumber = context.GetNextLayerNumber();
             var below = context.Top;
+            // 経緯: unify-session-layer / テスト: Canvas_order_follows_layer_number_across_sessions
+            var sceneLayer = below?.FrontLayer.Next ?? default;
+            // 操作を始める前に見る。重ねられる段が残っていなければ、背後の Session に何も届かないうちに断る
+            // 経緯: unify-session-layer / テスト: Session_cannot_be_called_when_no_layer_number_is_left
+            CanvasOrder.RequireWithinLimit(sceneLayer);
 
             using (context.BeginOperation("Session を呼ぶ"))
             {
-                session.Attach(context, below, sceneLayerNumber, cancellationToken);
+                session.Attach(context, below, sceneLayer, cancellationToken);
                 session.State = SessionState.Opening;
                 try
                 {
@@ -197,10 +199,10 @@ namespace Lilja.ScreenManagement
 
                 // 退場は、画面を隠す前に届ける。隠した後では、退場の演出が見えない
                 // 経緯: session-screen-layer / テスト: Cover_is_lifted_after_show_batch
-                for (var i = session.Layers.Count - 1; i >= 0; i--)
+                for (var i = session.Screens.Count - 1; i >= 0; i--)
                 {
                     await ScreenProcedures.ExitScreenAsync(
-                        session.Layers[i].Screen,
+                        session.Screens[i].Core,
                         ScreenExitReason.Closed
                     );
                 }
@@ -213,9 +215,9 @@ namespace Lilja.ScreenManagement
                         ),
                     "画面を隠す演出"
                 );
-                for (var i = session.Layers.Count - 1; i >= 0; i--)
+                for (var i = session.Screens.Count - 1; i >= 0; i--)
                 {
-                    ScreenProcedures.RemoveScreen(session.Layers[i]);
+                    ScreenProcedures.RemoveScreen(session, session.Screens[i].Core);
                 }
 
                 await SceneProcedures.CloseSceneAsync(session);
@@ -255,10 +257,10 @@ namespace Lilja.ScreenManagement
         // 経緯: session-scene / テスト: Session_is_notified_when_covered_and_uncovered
         private static async UniTask PauseAsync(SessionCore session)
         {
-            for (var i = session.Layers.Count - 1; i >= 0; i--)
+            for (var i = session.Screens.Count - 1; i >= 0; i--)
             {
                 await ScreenProcedures.ExitScreenAsync(
-                    session.Layers[i].Screen,
+                    session.Screens[i].Core,
                     ScreenExitReason.Paused
                 );
             }
@@ -286,11 +288,10 @@ namespace Lilja.ScreenManagement
                 );
             }
 
-            // 待っている間に Layer が足されても続けられるように、番号で回す
-            for (var i = 0; i < session.Layers.Count; i++)
+            foreach (var owner in session.Screens)
             {
-                var screen = session.Layers[i].Screen;
-                if (screen == null || screen.IsEntered)
+                var screen = owner.Core;
+                if (screen.IsEntered)
                 {
                     continue;
                 }

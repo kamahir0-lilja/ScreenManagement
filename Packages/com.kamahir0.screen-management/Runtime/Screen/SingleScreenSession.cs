@@ -25,7 +25,7 @@ namespace Lilja.ScreenManagement
             CancellationToken cancellationToken
         )
         {
-            await ShowAsync(AddLayer(), _screen, args);
+            await ShowAsync(NextLayer, _screen, args);
             return await _screen.WaitForResultAsync(cancellationToken);
         }
     }

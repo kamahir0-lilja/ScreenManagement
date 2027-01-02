@@ -667,7 +667,7 @@ namespace Lilja.ScreenManagement.Tests
                         canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
                         canvas.GetComponent<Canvas>().sortingOrder = 500;
                     });
-                // Layer の番号：一番下の Session のシーンが 0。上の Session は、シーンが 1、足した Layer が 2
+                // Layer の番号：一番下の Session のシーンが 0。上の Session は、シーンが 1、Screen の段が 2
                 var rootRelease = new UniTaskCompletionSource<string>();
                 var root = Waiting(rootRelease);
                 var rootTask = root.CallAsync(context, "r");
@@ -935,7 +935,7 @@ namespace Lilja.ScreenManagement.Tests
             SessionContext context,
             EventLog log,
             ProbeScreen a,
-            Func<ScriptSession, SessionLayer, UniTask> then
+            Func<ScriptSession, TestLayer, UniTask> then
         )
         {
             context
@@ -1593,7 +1593,7 @@ namespace Lilja.ScreenManagement.Tests
 
             protected override async UniTask<string> RunAsync(int stage, CancellationToken token)
             {
-                await ShowAsync(AddLayer(), Screen, stage);
+                await ShowAsync(NextLayer, Screen, stage);
                 return await Release.Task.AttachExternalCancellation(token);
             }
         }

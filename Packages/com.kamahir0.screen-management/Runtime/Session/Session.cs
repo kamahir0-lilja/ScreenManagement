@@ -5,7 +5,7 @@ using Cysharp.Threading.Tasks;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary> 呼んで結果を待つ単位。シーンを1つ持ち、Layer に Screen を並べる </summary>
+    /// <summary> 呼んで結果を待つ単位。シーンを1つ持ち、その手前に Screen を重ねる </summary>
     /// <remarks> 使い捨て。同じ実体を2回呼ぶことはできない </remarks>
     /// <typeparam name="TArgs">引数の型。要らなければ <see cref="ValueTuple"/></typeparam>
     /// <typeparam name="TResult">結果の型。要らなければ <see cref="Session{TArgs}"/></typeparam>

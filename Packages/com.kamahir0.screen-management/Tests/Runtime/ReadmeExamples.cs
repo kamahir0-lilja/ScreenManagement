@@ -110,7 +110,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
             CancellationToken cancellationToken
         )
         {
-            await ShowAsync(AddLayer(), new BattleHudScreen(), stageId);
+            await ShowAsync(NextLayer, new BattleHudScreen(), stageId);
             // Session の Require は、シーンの中から探す
             return await Require<BattleDirector>().PlayAsync(cancellationToken);
         }
@@ -146,21 +146,18 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     #endregion
 
-    #region Layer を重ねる画面
+    #region Screen を重ねる画面
 
     public sealed class MenuSession : Session<ValueTuple>
     {
-        private SessionLayer _popup = null!;
-
         protected override async UniTask RunAsync(
             ValueTuple args,
             CancellationToken cancellationToken
         )
         {
-            // 足した順に、奥から手前へ重なる
-            var content = AddLayer();
-            var header = AddLayer();
-            _popup = AddLayer();
+            // 重なりの位置を決める。ヘッダーは、中身の1つ手前
+            var content = NextLayer;
+            var header = content.Next;
 
             // 2つの Layer に、まとめて出す
             var top = new MenuTopScreen(ConfirmAsync);
@@ -178,20 +175,25 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
             }
         }
 
-        // ポップアップの Layer は Session が持つので、画面に、このメソッドを渡す
+        // ポップアップを重ねるのは Session なので、画面に、このメソッドを渡す
         private async UniTask<bool> ConfirmAsync(
             string question,
             CancellationToken cancellationToken
         )
         {
-            // 画面が切り替わる途中に押されたら、出さずに「いいえ」と答える
-            if (Context is not { IsOperating: false })
+            // 画面が切り替わる途中か、もう確認が出ているときは、出さずに「いいえ」と答える
+            if (Context is not { IsOperating: false } || Screens is [.., ConfirmScreen])
             {
                 return false;
             }
 
-            // 一番手前に出して答えを待つ。答えが出ると閉じる
-            return await ShowAndWaitAsync(_popup, new ConfirmScreen(), question, cancellationToken);
+            // 今の一番手前に重ねて、答えを待つ。答えが出ると閉じる
+            return await ShowAndWaitAsync(
+                NextLayer,
+                new ConfirmScreen(),
+                question,
+                cancellationToken
+            );
         }
     }
 

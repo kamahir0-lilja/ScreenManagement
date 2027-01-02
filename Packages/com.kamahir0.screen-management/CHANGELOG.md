@@ -12,7 +12,7 @@
 - **呼んで待つ画面、グループ、フローを、Session にまとめました。**
   - `Session<TArgs, TResult>` は、呼んで結果を待つ単位です。中身を `RunAsync` に書き、その戻り値が結果になります。
   - `Screen<TArgs, TResult>` は、Session の Layer に出す画面です。単独で呼ぶこともできます。
-  - `SessionLayer` は、重なりの1段です。Session が `AddLayer` で自由に足して、Screen を1つずつ載せます。共通の背景やヘッダーは、別の Layer に出します。
+  - `Layer` は、重なりの位置です。奥から何段目か、だけを表す値で、`NextLayer`（今の一番手前の次の段）と `Next`（1つ手前の段）で決めて、Screen を1つずつ出します。共通の背景やヘッダーは、別の Layer に出します。今出ている Screen は、`Screens` で調べます。
   - Session は、呼ばれてから結果を返すまで、Screen は、Layer に出てから閉じるまで生きます。どちらも使い捨てで、閉じた Screen を、もう一度出すことはできません。
   - Screen を出す、閉じる、出して待つ、の操作は、Session のメソッド（`ShowAsync`、`CloseScreenAsync`、`ShowAndWaitAsync`）です。Session の中からだけ呼べます。
   - 結果の要らない Session と Screen は、`Session<TArgs>`、`Screen<TArgs>` と書けます。
@@ -37,7 +37,7 @@
 - **`IPrefabProvider` を `IPrefabLoader` に、`AddressablePrefabProvider` を `AddressablePrefabLoader` に改名しました。** 設定は `new SessionOptions { PrefabLoader = new AddressablePrefabLoader() }` と書きます。
 - **`IPrefabLoader` の形を変えました。** `LoadAsync` は、読み込んだプレハブを持つ `PrefabHandle` を返します。破棄すると、その読み込みの分が解放されます。`Unload(key)` は無くなりました。Screen と先読みが、読み込むたびに1つずつ持って、破棄します。独自のローダーが守ることは、README にあります。
 - **`AddressablePrefabLoader` は、キャッシュと参照カウンタを持たなくなりました。** 読み込み1回につき、Addressables のハンドルを1つ持ちます。使われている数は、Addressables が数えます。
-- **描画の順は、Layer の番号で決まります。** Session を呼ぶと、そのシーンの載る Layer が1つでき、`AddLayer` で足した Layer がその手前に重なります。番号は、スタックの下から順に付き、Canvas の `sortingOrder` は「Layer の番号 × 100 + その中での順」になります。1つの Session の Layer の数（19）と、重ねる Session の数（32）の上限は無くなり、Layer が全体で327までになりました。
+- **描画の順は、Layer の番号で決まります。** Session を呼ぶと、そのシーンが、背後の Session の一番手前の次の段に入り、Screen は、さらにその手前の段に出ます。番号は、スタックの一番奥から数え、Canvas の `sortingOrder` は「Layer の番号 × 100 + その中での順」になります。1つの Session の Layer の数（19）と、重ねる Session の数（32）の上限は無くなり、Layer が全体で327段までになりました。
 - **Canvas の順を付け直しても、プレハブやシーンの中での、Canvas どうしの重なり方は変わりません。** 付け直すのは、親に Canvas が無い Canvas と、`overrideSorting` を付けた入れ子の Canvas だけです。同じ値だった Canvas は、付け直した後も同じ値になります。
 - **アクティブなシーンを、基盤が決めます。** 一番上の、アセットのシーンを持つ Session のシーンをアクティブにします。そういう Session が無くなると、呼ぶ前にアクティブだったシーンに戻します。基盤が作った空のシーンは、アクティブにしません。
 - **隠した画面を見せる時期を変えました。** シーンのアセットを持つ Session は、Screen を出さなくても、`RunAsync` が最初の待ちに入ったときに画面を見せます。

@@ -51,7 +51,7 @@ Unity 7（7000.0）以降と、[UniTask](https://github.com/Cysharp/UniTask) 2.5
 | --- | --- |
 | Session | 呼んで結果を待つ単位。シーンを1つ持つ。呼ぶと、スタックの一番上に入る |
 | Screen | Session の中に出す画面。プレハブを1つ持つ |
-| Layer | 重なりの1段。Session のシーンか、Screen 1つが載る。Session を呼ぶと、シーンの載る Layer が一番手前に重なり、`AddLayer` で足した Layer が、さらにその手前に重なる |
+| Layer | 重なりの位置。スタック全体で、奥から何段目か、だけを表す値。この README では「段」とも書く。1つの段に、Session のシーンか、Screen が1つ入る。Unity の GameObject のレイヤーとは別の物 |
 | 単独で呼ぶ | Screen を `CallAsync` に渡すこと。その Screen だけを出す Session が作られ、スタックに入る |
 | スタック | Session が積み重なったもの |
 | ルート | スタックの一番下の Session |
@@ -70,9 +70,9 @@ Session と Screen は、MonoBehaviour ではなく、普通の C# のクラス�
 
 画面（Session と Screen）は、次のように生きます。
 
-- **Session は、呼ばれてから、結果を返すまで生きます。** 自分の Layer と Screen を持ちます。
+- **Session は、呼ばれてから、結果を返すまで生きます。** 出ている Screen の一覧を持ちます（`Screens`。奥から手前の順）。
 - **Screen は、Layer に出てから、閉じるまで生きます。** 属する Session と、出ている Layer は、その間ずっと同じです。閉じるのは、Session が Screen を閉じるか入れ替えたときと、Session が終わったときです。
-- **Layer は、重なりの位置です。** 足した Session が終わるまで残り、Screen が閉じると空になります。
+- **Layer は、画面ではなく、ただの位置です。** 作る、閉じる、はありません。
 - **シーンとインスタンスは、画面の見た目です。** 背後にいる間に、メモリを空けるためにアンロードされることがあります。その間も画面は出たままで、最前面に戻ると、見た目だけが再生成されます。
 - **結果は、画面の仕事が終わったときに、1回だけ返します。** Session が Layer に出した Screen は、結果を返しただけでは閉じず、出たままです。単独で呼んだ Screen は、結果を返すと閉じます。
 - **Session と Screen は、使い捨てです。** 閉じた物と、出すのに失敗した物は、もう一度使えません。そのたびに、新しく `new` します。
@@ -197,7 +197,7 @@ public sealed class BattleSession : Session<int, bool>
 
     protected override async UniTask<bool> RunAsync(int stageId, CancellationToken cancellationToken)
     {
-        await ShowAsync(AddLayer(), new BattleHudScreen(), stageId);
+        await ShowAsync(NextLayer, new BattleHudScreen(), stageId);
         // Session の Require は、シーンの中から探す
         return await Require<BattleDirector>().PlayAsync(cancellationToken);
     }
@@ -228,21 +228,18 @@ var won = await CallAsync(new BattleSession(), stageId, cancellationToken);
 - `GetSceneName` を上書きしない Session には、空のシーンが作られます。
 - Session のシーンにカメラを置くなら、最初のシーンのカメラより手前に描かれる設定にします。
 
-### Layer を重ねる画面
+### Screen を重ねる画面
 
-ヘッダーを出したまま中身だけを入れ替えるときや、ポップアップを重ねるときは、1つの Session に Layer を足します。
+ヘッダーを出したまま中身だけを入れ替えるときや、ポップアップを重ねるときは、1つの Session の中で、Screen ごとに重なりの位置（Layer）を決めて出します。
 
 ```csharp
 public sealed class MenuSession : Session<ValueTuple>
 {
-    private SessionLayer _popup = null!;
-
     protected override async UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
     {
-        // 足した順に、奥から手前へ重なる
-        var content = AddLayer();
-        var header = AddLayer();
-        _popup = AddLayer();
+        // 重なりの位置を決める。ヘッダーは、中身の1つ手前
+        var content = NextLayer;
+        var header = content.Next;
 
         // 2つの Layer に、まとめて出す
         var top = new MenuTopScreen(ConfirmAsync);
@@ -260,17 +257,17 @@ public sealed class MenuSession : Session<ValueTuple>
         }
     }
 
-    // ポップアップの Layer は Session が持つので、画面に、このメソッドを渡す
+    // ポップアップを重ねるのは Session なので、画面に、このメソッドを渡す
     private async UniTask<bool> ConfirmAsync(string question, CancellationToken cancellationToken)
     {
-        // 画面が切り替わる途中に押されたら、出さずに「いいえ」と答える
-        if (Context is not { IsOperating: false })
+        // 画面が切り替わる途中か、もう確認が出ているときは、出さずに「いいえ」と答える
+        if (Context is not { IsOperating: false } || Screens is [.., ConfirmScreen])
         {
             return false;
         }
 
-        // 一番手前に出して答えを待つ。答えが出ると閉じる
-        return await ShowAndWaitAsync(_popup, new ConfirmScreen(), question, cancellationToken);
+        // 今の一番手前に重ねて、答えを待つ。答えが出ると閉じる
+        return await ShowAndWaitAsync(NextLayer, new ConfirmScreen(), question, cancellationToken);
     }
 }
 
@@ -311,15 +308,27 @@ public sealed class MenuTopScreen : Screen<ValueTuple, MenuChoice>
 
 | 書き方 | すること |
 | --- | --- |
+| `NextLayer` | 出ている中で一番手前の Screen の、次の段。Screen が無ければ、シーンの次の段 |
+| `layer.Next` | その1つ手前の段 |
 | `ShowAsync(layer, screen, args)` | Layer に Screen を出す。前からあった Screen は、閉じて破棄する |
 | `ShowAsync(a.With(...), b.With(...))` | 複数の Layer に、まとめて出す |
 | `screen.WaitForResultAsync(token)` | 出した Screen の結果を待つ。Screen は出たまま。もう一度待つと、同じ結果がすぐ届く |
 | `ShowAndWaitAsync(layer, screen, args, token)` | 出して、結果を待って、閉じる |
 | `CloseScreenAsync(layer)` | Layer に出ている Screen を、閉じて破棄する |
+| `Screens` | 出ている Screen の一覧。奥から手前の順 |
+
+**`NextLayer` は、読むだけでは進みません。** Screen を出すまで、何度読んでも同じ段です。いくつかの段を先に決めるときは、上の例のように `Next` でたどります。
+
+- `NextLayer` を2回読んで、別々に出すと、どちらも同じ段なので、後の Screen が前の Screen を閉じます。前の Screen の結果を待っていた所には `OperationCanceledException` が届くので、何も出ないまま Session が終わったように見えます。1回の `ShowAsync` にまとめて渡したときは、例外で分かります。
+- 中身だけを出した時点の `NextLayer` は、ヘッダー用に決めた段と同じです。先にそこへポップアップを出すと、ヘッダーを出したときに閉じます。中身とヘッダーは、上の例のように、先にまとめて出します。
+- Layer は、取った Session の中だけで使います。別の Session に渡しても、間違いだと分からないことがあります。
+- 出した Screen を後で閉じるときは、`screen.Layer` を使います。閉じた後は null になるので、後から同じ段に出た別の Screen を、間違って閉じません。
+
+同じポップアップを二重に出したくないときは、上の例のように `Screens` で確かめます。`Screens is [.., ConfirmScreen]` は、一番手前が `ConfirmScreen` なら true です。
 
 もう出ている Screen を、同じ Layer にもう一度渡すと、そのまま残ります（引数は使いません）。中身の Screen と、出したままの枠を、毎回まとめて渡せます。
 
-共通の背景は、一番奥の Layer に出すほかに、Session のシーンに Canvas を置くだけでも出せます。シーンの Canvas は、その Session のどの Screen よりも奥に描かれます。
+共通の背景は、一番奥の段に出すほかに、Session のシーンに Canvas を置くだけでも出せます。シーンの Canvas は、その Session のどの Screen よりも奥に描かれます。
 
 **同じ Session の中で重ねた Screen は、奥の Layer への入力を止めません。** ポップアップのプレハブには、全画面の Image（`raycastTarget` を有効にする。透明でもよい）を敷いて、奥への入力を遮ってください。キーやパッドで操作する UI なら、奥の Screen の CanvasGroup の `interactable` も切ります。
 
@@ -490,7 +499,7 @@ public sealed class BattleHudScreen : Screen<int>
 }
 
 // BattleSession の中。再生成のたびに呼ばれるので、そのときのシーンのスコープを渡せる
-await ShowAsync(AddLayer(), new BattleHudScreen(() => Require<BattleScope>()), stageId);
+await ShowAsync(NextLayer, new BattleHudScreen(() => Require<BattleScope>()), stageId);
 ```
 
 - 注入は、プレハブのコンポーネントの `Awake` より後です。注入された物は、`Start` 以降で使います。
@@ -521,13 +530,14 @@ await ShowAsync(AddLayer(), new BattleHudScreen(() => Require<BattleScope>()), s
   - 値の大小は保たれ、同じ値だった Canvas は、付け直した後も同じ値になります。前後をはっきり決めたい Canvas には、違う値を付けてください。
   - Layer の順に重なるのは、Render Mode と、描くカメラと、Sorting Layer が同じ Canvas どうしです。
   - カメラに描く Canvas（Screen Space - Camera）では、付け直すと、Sprite やパーティクル、World Space の Canvas との前後が変わることがあります。前後を決めたい物は、Sorting Layer を分けてください。Sorting Layer には触りません。
-  - Layer は、スタック全体で 327 までです。シーンの載る Layer も、Session ごとに1つ数えます。付け直す Canvas は、1つのプレハブやシーンに 100 までです。
+  - Layer は、スタック全体で 327 段までです。シーンも、Session ごとに1段使います。付け直す Canvas は、1つのプレハブやシーンに 100 までです。
 - **アクティブなシーンは、一番上にある、シーンのアセットを持つ Session のシーンになります。** 照明の設定は、これに従います。
 - **どの画面でも出し続ける物（通信中の表示など）は、Session の外に置きます。** 最初のシーンか、`DontDestroyOnLoad` に置いた Canvas を使います。
 - **null になりうる物には、型に `?` が付いています。** 自分のファイルの先頭に `#nullable enable` と書くと、null かを確かめずに使った所に、警告が出ます。書かなければ、何も変わりません。
   - 「戻る」のように、答えが無いこともある画面は、結果の型に `?` を付けます。ステージを選ぶ画面なら、`Screen<ValueTuple, Stage?>` です（`Stage` は、ステージを表す自分のクラス）。呼んだ側は、null かを確かめてから使うことになります。
   - 引数の型が参照型（`string` など）のときに、引数を省くと、null が渡ります。有効にしていれば、警告（CS8620）が出るので、引数を渡してください。もう出ている Screen をもう一度渡すときは、引数は使われないので、何を渡しても同じです。
-  - この README の例は、有効にしても警告が出ません。`= null!` は、Inspector や `RunAsync` の最初で、使う前に必ず値を入れるフィールドに付けています。
+  - この README の例は、有効にしても警告が出ません。`= null!` は、Inspector で、使う前に必ず値を入れるフィールドに付けています。
+- **`Layer` という名前の型が自分のプロジェクトにもあるときは、** 別の名前を付けて使います。ファイルの先頭に `using ScreenLayer = Lilja.ScreenManagement.Layer;` と書き、フィールドの型を `ScreenLayer` にします。`var content = NextLayer;` のように、型の名前を書かない所では、何もしなくてよいです。
 
 再生成すると壊れる作りは、普段の `Deactivate` では見つかりません。自分のプロジェクトの Session のベースクラスで `BelowMode` を切り替えられるようにしておくと、確かめるときだけ、背後をいつもアンロードできます。
 

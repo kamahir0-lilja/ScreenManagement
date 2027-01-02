@@ -15,8 +15,8 @@ namespace Lilja.ScreenManagement
         /// <summary> 属しているコンテキスト。呼ばれる前は null </summary>
         public SessionContext? Context => Core.Context;
 
-        /// <summary> 足した Layer。奥から手前の順。シーンの Layer は入らない </summary>
-        public IReadOnlyList<SessionLayer> Layers => Core.Layers;
+        /// <summary> 出ている Screen。奥から手前の順 </summary>
+        public IReadOnlyList<ScreenBase> Screens => Core.Screens;
 
         /// <summary> 最前面の Session か </summary>
         public bool IsTop => Core.IsTop;
@@ -29,6 +29,10 @@ namespace Lilja.ScreenManagement
 
         /// <summary> 今のシーンがアンロードされるとキャンセルされるトークン。無い間はキャンセル済み </summary>
         public CancellationToken SceneToken => Core.SceneToken;
+
+        /// <summary> 出ている中で一番手前の Screen の、次の段。Screen が無ければ、シーンの次の段 </summary>
+        /// <remarks> Screen を出すまでは、何度読んでも同じ段。同じ段に別の Screen を出すと、前の Screen は閉じる。続けて段を決めるときは、<see cref="Layer.Next"/> でたどる </remarks>
+        protected Layer NextLayer => Core.NextLayer;
 
         #endregion
 
@@ -90,22 +94,15 @@ namespace Lilja.ScreenManagement
         protected IDisposable PreloadPrefabs(params string[] prefabKeys) =>
             Core.PreloadPrefabs(prefabKeys);
 
-        /// <summary> 一番手前に足した、新しい Layer </summary>
-        protected SessionLayer AddLayer() => Core.AddLayer();
-
         /// <summary> Layer に Screen を出す。前からあった Screen は、閉じて破棄する </summary>
         protected UniTask ShowAsync<TArgs, TResult>(
-            SessionLayer layer,
+            Layer layer,
             Screen<TArgs, TResult> screen,
             TArgs args = default!
-        )
-        {
-            ArgumentNullException.ThrowIfNull(layer);
-            return ShowAsync(layer.With(screen, args));
-        }
+        ) => ShowAsync(layer.With(screen, args));
 
         /// <summary> 複数の Layer に、まとめて Screen を出す。全部がそろってから入場が届く </summary>
-        /// <param name="assignments"><see cref="SessionLayer.With{TArgs, TResult}"/> で作る</param>
+        /// <param name="assignments"><see cref="Layer.With{TArgs, TResult}"/> で作る</param>
         protected UniTask ShowAsync(params ScreenAssignment[] assignments) =>
             ScreenProcedures.ShowAsync(Core, assignments, null);
 
@@ -117,7 +114,7 @@ namespace Lilja.ScreenManagement
 
         /// <summary> Layer に Screen を出し、結果を待って閉じる </summary>
         protected async UniTask<TResult> ShowAndWaitAsync<TArgs, TResult>(
-            SessionLayer layer,
+            Layer layer,
             Screen<TArgs, TResult> screen,
             TArgs args = default!,
             CancellationToken cancellationToken = default
@@ -130,12 +127,12 @@ namespace Lilja.ScreenManagement
             }
             finally
             {
-                await ScreenProcedures.CloseScreenIfShownAsync(Core, layer, screen.Core);
+                await ScreenProcedures.CloseScreenIfShownAsync(Core, screen.Core);
             }
         }
 
         /// <summary> Layer に出ている Screen を閉じて破棄する。出ていなければ何もしない </summary>
-        protected UniTask CloseScreenAsync(SessionLayer layer) =>
+        protected UniTask CloseScreenAsync(Layer layer) =>
             ScreenProcedures.CloseLayerAsync(Core, layer);
 
         /// <summary> 別の Session を呼び、結果を待つ </summary>

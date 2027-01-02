@@ -60,7 +60,7 @@ namespace Lilja.ScreenManagement
         /// <summary> キャンセルで終わらせる。待っている側に、キャンセルの例外が届く </summary>
         protected void Cancel() => _completion.TrySetCanceled();
 
-        internal ScreenAssignment AssignTo(SessionLayer layer, TArgs args) =>
+        internal ScreenAssignment AssignTo(Layer layer, TArgs args) =>
             new(layer, Core, () => GetPrefabKey(args), token => InitializeAsync(args, token));
 
         internal SessionCall<TResult> Bind(TArgs args) =>
