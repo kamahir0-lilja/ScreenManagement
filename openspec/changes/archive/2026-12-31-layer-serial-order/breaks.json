@@ -1,0 +1,37 @@
+[
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.Scene.cs",
+    "from": "var baseOrder = serial * OrdersPerLayer;",
+    "to": "var baseOrder = serial * 40;",
+    "test": "Canvas_order_follows_layer_serial_across_sessions",
+    "confirmed": "226969036ced"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "var layerBase = below == null ? 0 : below.LayerBase + 1 + below.LayerList.Count;",
+    "to": "var layerBase = below == null ? 0 : below.LayerBase + 1;",
+    "test": "Canvas_order_follows_layer_serial_across_sessions",
+    "confirmed": "9c1181b1a0dd"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionBase.cs",
+    "from": "if (LayerBase + 1 + _layers.Count > SessionProcedures.MaxLayerSerial)",
+    "to": "if (false)",
+    "test": "Session_can_add_layers_up_to_the_total_limit",
+    "confirmed": "babe01ef1f30"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "if (layerBase > MaxLayerSerial)",
+    "to": "if (false)",
+    "test": "Session_cannot_be_called_when_no_layer_serial_is_left",
+    "confirmed": "ca0204d293fa"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/ScreenBase.cs",
+    "from": "if (!IsLoadedNotified)",
+    "to": "if (false)",
+    "test": "Too_many_canvases_fails_show_without_view_hooks",
+    "confirmed": "f72ea0f7045b"
+  }
+]

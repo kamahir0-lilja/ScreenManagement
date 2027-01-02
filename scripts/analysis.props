@@ -1,0 +1,28 @@
+<!--
+  scripts/analyze.sh が、解析のビルドのときだけ差し込む設定。Unity のコンパイルには効かない。
+  差し込みは、プロジェクトをまたいで伝わる（参照している UniTask などのプロジェクトにも読まれる）ので、
+  このパッケージのプロジェクトかどうかで分ける。
+-->
+<Project>
+  <PropertyGroup>
+    <_LiljaIsOwnProject>$(MSBuildProjectFullPath.Replace('\', '/').Contains('/Packages/com.kamahir0.screen-management/'))</_LiljaIsOwnProject>
+  </PropertyGroup>
+  <!-- このパッケージ: IDE の種類の指摘（IDExxxx）もビルドで出し、警告を1件でも残さない。 -->
+  <PropertyGroup Condition="'$(_LiljaIsOwnProject)' == 'true'">
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- 使っていない using（IDE0005）は、文書コメントの出力を有効にしたビルドでしか出ない。 -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Unity の解析が出す「static を持つ型に、片付け方の属性が無い」は、警告のまま残す（落とさない）。
+         直すには static の扱いの設計が要る。.editorconfig で消すと、Unity のコンパイルの警告からも消えてしまう。 -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);UAL0010;UAL0013</WarningsNotAsErrors>
+  </PropertyGroup>
+  <!-- 調べる間だけ、全部のファイルに using したことにする名前空間（analyze.sh が渡す。ビルドのときは空）。 -->
+  <ItemGroup Condition="'$(_LiljaIsOwnProject)' == 'true' And '$(LiljaAssumedUsings)' != ''">
+    <Using Include="$(LiljaAssumedUsings)" />
+  </ItemGroup>
+  <!-- 参照しているほかのパッケージ: 解析しない。指摘が出ても直せず、時間だけかかる。 -->
+  <PropertyGroup Condition="'$(_LiljaIsOwnProject)' != 'true'">
+    <RunAnalyzers>false</RunAnalyzers>
+  </PropertyGroup>
+</Project>

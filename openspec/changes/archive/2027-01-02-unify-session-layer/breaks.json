@@ -1,0 +1,72 @@
+[
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Layer/CanvasOrder.cs",
+    "from": "layerNumber * OrdersPerLayer",
+    "to": "layerNumber * 40",
+    "test": "Canvas_order_follows_layer_number_across_sessions",
+    "confirmed": "2f9d425b1f8d"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionContext.cs",
+    "from": "Top.FrontLayer.Number + 1",
+    "to": "Top.SceneLayer.Number + 1",
+    "test": "Canvas_order_follows_layer_number_across_sessions",
+    "confirmed": "6a02a4c96595"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionContext.cs",
+    "from": "if (number > CanvasOrder.MaxLayerNumber)",
+    "to": "if (false)",
+    "test": "Session_can_add_layers_up_to_the_total_limit",
+    "confirmed": "0e4744860a92"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionContext.cs",
+    "from": "if (number > CanvasOrder.MaxLayerNumber)",
+    "to": "if (false)",
+    "test": "Session_cannot_be_called_when_no_layer_number_is_left",
+    "confirmed": "dedc15a32b8d"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "var sceneLayer = context.CreateFrontLayer(session.Owner); var below = context.Top; using (context.BeginOperation(\"Session を呼ぶ\")) { session.Attach(context, below, sceneLayer, cancellationToken); session.State = SessionState.Opening; try { if (below != null) { await PauseAsync(below); }",
+    "to": "var below = context.Top; using (context.BeginOperation(\"Session を呼ぶ\")) { if (below != null) { await PauseAsync(below); } session.Attach(context, below, context.CreateFrontLayer(session.Owner), cancellationToken); session.State = SessionState.Opening; try {",
+    "test": "Session_cannot_be_called_when_no_layer_number_is_left",
+    "confirmed": "89242b1556a5"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionCore.cs",
+    "from": "if (layer.Session != Owner)",
+    "to": "if (false)",
+    "test": "Covered_session_cannot_close_layer_of_upper_session",
+    "confirmed": "0d9ff0183d4e"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Layer/SessionLayer.cs",
+    "from": "Session.Core.State != SessionState.Closed",
+    "to": "true",
+    "test": "Layer_becomes_invalid_when_session_closes",
+    "confirmed": "dff74eedf744"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Screen/ScreenProcedures.cs",
+    "from": "Array.Sort(ordered, (x, y) => x.Layer.Number.CompareTo(y.Layer.Number));",
+    "to": "",
+    "test": "Batch_is_loaded_from_back_layer_regardless_of_argument_order",
+    "confirmed": "c584723acac0"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SceneProcedures.cs",
+    "from": "session.SceneLayer.Number",
+    "to": "0",
+    "test": "Canvas_order_follows_layer_number_before_and_after_reload",
+    "confirmed": "6d259a82751c"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Screen/ScreenInstances.cs",
+    "from": "CanvasOrder.Apply( $\"{screen.Label} のプレハブ\",",
+    "to": "if (!screen.IsInstanceUnloaded) CanvasOrder.Apply( $\"{screen.Label} のプレハブ\",",
+    "test": "Canvas_order_follows_layer_number_before_and_after_reload",
+    "confirmed": "9f68cc5003e1"
+  }
+]

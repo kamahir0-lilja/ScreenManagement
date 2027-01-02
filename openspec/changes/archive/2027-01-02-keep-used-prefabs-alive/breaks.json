@@ -1,0 +1,51 @@
+[
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "_runningRoots.Add(context);",
+    "to": "",
+    "test": "Used_prefabs_are_reachable_from_running_roots",
+    "confirmed": "56359416441e"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "finally { _runningRoots.Remove(context); }",
+    "to": "finally { }",
+    "test": "Running_roots_are_held_until_they_end",
+    "confirmed": "ea8a488ee4b6"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionCore.cs",
+    "from": "public ScreenAssignment[]? OpeningScreens { get; set; }",
+    "to": "public ScreenAssignment[]? OpeningScreens { get => null; set { } }",
+    "test": "Used_prefabs_are_reachable_from_running_roots",
+    "confirmed": "af3dab048db9"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Screen/ScreenProcedures.cs",
+    "from": "finally { session.OpeningScreens = null; }",
+    "to": "finally { }",
+    "test": "Opening_screens_are_let_go_however_the_show_ends",
+    "confirmed": "829b9b0d095c"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Screen/ScreenProcedures.cs",
+    "from": "RemovePreviousScreens(session, ordered);",
+    "to": "RemovePreviousScreens(session, ordered); session.OpeningScreens = null;",
+    "test": "Used_prefabs_are_reachable_from_running_roots",
+    "confirmed": "1240bb80ce76"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Screen/ScreenProcedures.cs",
+    "from": "using (context.BeginOperation(\"Screen を出す\"))",
+    "to": "session.OpeningScreens = null; using (context.BeginOperation(\"Screen を出す\"))",
+    "test": "Used_prefabs_are_reachable_from_running_roots",
+    "confirmed": "0693ed00f3cd"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "[AutoStaticsCleanup]",
+    "to": "",
+    "test": "Running_roots_are_cleared_between_plays",
+    "confirmed": "8e81ec481da0"
+  }
+]

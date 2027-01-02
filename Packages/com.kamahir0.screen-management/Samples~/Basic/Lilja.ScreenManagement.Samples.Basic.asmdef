@@ -1,0 +1,32 @@
+{
+  "name": "Lilja.ScreenManagement.Samples.Basic",
+  "rootNamespace": "BasicSample",
+  "references": [
+    "Lilja.ScreenManagement",
+    "UniTask",
+    "Unity.InputSystem",
+    "UnityEngine.UI"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [
+    "LILJA_DEPENDENCY_UNITASK_PRESENT"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.cysharp.unitask",
+      "expression": "",
+      "define": "LILJA_DEPENDENCY_UNITASK_PRESENT"
+    },
+    {
+      "name": "com.unity.inputsystem",
+      "expression": "",
+      "define": "BASIC_SAMPLE_INPUT_SYSTEM"
+    }
+  ],
+  "noEngineReferences": false
+}

@@ -1,0 +1,9 @@
+[
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Loaders/PrefabHandle.cs",
+    "from": "Prefab = null;",
+    "to": "",
+    "test": "Loader_reusing_a_disposed_handle_fails_the_show",
+    "confirmed": "ec096589a361"
+  }
+]

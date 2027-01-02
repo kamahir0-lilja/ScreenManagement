@@ -1,0 +1,51 @@
+[
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "await ReturnToTopAsync(context); throw;",
+    "to": "if (below != null && !below.IsEnding) { await ResumeAsync(below); } await TransitionProcedures.TransitionInAsync(context); throw;",
+    "test": "Cover_stays_when_scene_load_fails_over_session_showing_nothing",
+    "confirmed": "b18d15a9958b"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "await ReturnToTopAsync(context); throw;",
+    "to": "if (below != null && !below.IsEnding) { await ResumeAsync(below); } await TransitionProcedures.TransitionInAsync(context); throw;",
+    "test": "Cover_stays_until_lower_closes_when_both_are_canceled_during_scene_load",
+    "confirmed": "cfd25d8e6539"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "await ReturnToTopAsync(context); throw;",
+    "to": "if (below != null && !below.IsEnding) { await ResumeAsync(below); } await TransitionProcedures.TransitionInAsync(context); throw;",
+    "test": "Cover_is_lifted_when_session_ends_after_failed_scene_load",
+    "confirmed": "53dbf3a10ade"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "await ResumeAsync(top); // 見せる物が無ければ、次を呼ぶまで隠したままにする // 経緯: session-screen-layer / テスト: Cover_stays_while_top_session_shows_nothing await TransitionProcedures.TransitionInIfVisibleAsync(context);",
+    "to": "await TransitionProcedures.TransitionInIfVisibleAsync(context); await ResumeAsync(top);",
+    "test": "Cover_is_lifted_when_scene_load_fails_over_session_showing_a_screen",
+    "confirmed": "1286fb7d3c99"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "else if (!top.IsEnding)",
+    "to": "else",
+    "test": "Canceling_lower_session_closes_upper_sessions_first",
+    "confirmed": "b4d77969ccea"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "else if (!top.IsEnding)",
+    "to": "else",
+    "test": "Lower_canceled_during_upper_scene_load_is_not_resumed",
+    "confirmed": "4a064d87df59"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "await TransitionProcedures.TransitionInIfVisibleAsync(context); } } /// <summary> 背後に回ることを",
+    "to": "await TransitionProcedures.TransitionInAsync(context); } } /// <summary> 背後に回ることを",
+    "test": "Cover_stays_while_top_session_shows_nothing",
+    "confirmed": "c9c8db0ff735"
+  }
+]

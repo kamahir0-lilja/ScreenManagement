@@ -1,0 +1,58 @@
+[
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Screen/ScreenProcedures.cs",
+    "from": "var ordered = Array.FindAll(assignments, x => x.Layer.Screen != x.Screen);",
+    "to": "var ordered = (ScreenAssignment[])assignments.Clone();",
+    "test": "Shown_screen_stays_when_passed_again",
+    "confirmed": "a58b5bb9cec7"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Screen/ScreenProcedures.cs",
+    "from": "await DiscardScreensAsync(ordered);",
+    "to": "await DiscardScreensAsync(assignments);",
+    "test": "Shown_screen_survives_failed_batch",
+    "confirmed": "9f222a5a9f33"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionCore.cs",
+    "from": "if (!_layers.Contains(layer))",
+    "to": "if (false)",
+    "test": "Layer_of_other_session_is_rejected",
+    "confirmed": "494ecd794184"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Screen/ScreenCore.cs",
+    "from": "Layer.Screen = null; Layer = null;",
+    "to": "Layer.Screen = null; Layer = null; Session = null;",
+    "test": "Wait_started_before_show_resumes_after_operation_when_disposed",
+    "confirmed": "322f6202ab05"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Screen/ScreenProcedures.cs",
+    "from": "screen.ReleasePrefabHandle(); screen.Dispose();",
+    "to": "screen.ReleasePrefabHandle(); screen.Session = null; screen.Dispose();",
+    "test": "Wait_started_before_show_resumes_after_operation_when_show_fails",
+    "confirmed": "5f583b7b56a3"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionContext.cs",
+    "from": "Top.FrontLayerNumber + 1",
+    "to": "Top.SceneLayerNumber + 1",
+    "test": "Canvas_order_follows_layer_number_across_sessions",
+    "confirmed": "e9daaa2b3560"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "var sceneLayerNumber = context.GetNextLayerNumber(); var below = context.Top; using (context.BeginOperation(\"Session を呼ぶ\")) { session.Attach(context, below, sceneLayerNumber, cancellationToken); session.State = SessionState.Opening; try { if (below != null) { await PauseAsync(below); }",
+    "to": "var below = context.Top; using (context.BeginOperation(\"Session を呼ぶ\")) { if (below != null) { await PauseAsync(below); } session.Attach(context, below, context.GetNextLayerNumber(), cancellationToken); session.State = SessionState.Opening; try {",
+    "test": "Session_cannot_be_called_when_no_layer_number_is_left",
+    "confirmed": "238b9fad5412"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SceneProcedures.cs",
+    "from": "session.SceneLayerNumber",
+    "to": "0",
+    "test": "Canvas_order_follows_layer_number_before_and_after_reload",
+    "confirmed": "913ed9a74451"
+  }
+]

@@ -1,0 +1,79 @@
+[
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Loaders/PrefabProcedures.cs",
+    "from": "await UniTask.SwitchToMainThread(CancellationToken.None);",
+    "to": "",
+    "test": "Show_canceled_from_another_thread_cleans_up_on_main_thread",
+    "confirmed": "c6bce07cc194"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Loaders/PrefabProcedures.cs",
+    "from": "if (handle?.Prefab != null && !cancellationToken.IsCancellationRequested)",
+    "to": "if (handle?.Prefab != null)",
+    "test": "Prefab_released_while_loading_is_unloaded_after_load",
+    "confirmed": "66fe7b17b5e4"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Loaders/ResourcesPrefabLoader.cs",
+    "from": "private readonly Dictionary<string, WeakReference<GameObject>> _loaded = new();",
+    "to": "private readonly Dictionary<string, WeakReference<GameObject>> _loaded = new();\n        // 弱い参照の代わりに、ふつうの参照で持つ\n        private sealed class WeakReference<T>\n        {\n            private readonly T _target;\n            public WeakReference(T target) { _target = target; }\n            public bool TryGetTarget(out T target) { target = _target; return true; }\n        }",
+    "test": "Unused_resource_can_be_unloaded",
+    "confirmed": "7aad1b229d2b"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Loaders/ResourcesPrefabLoader.cs",
+    "from": "_loaded.TryGetValue(key, out var reference)",
+    "to": "false && _loaded.TryGetValue(key, out var reference)",
+    "test": "Preloaded_resource_is_shown_without_waiting",
+    "confirmed": "00b3bd297657"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Loaders/ResourcesPrefabLoader.cs",
+    "from": "&& loaded != null",
+    "to": "",
+    "test": "Destroyed_resource_is_loaded_again",
+    "confirmed": "1da423d18537"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Loaders/PrefabHandle.cs",
+    "from": "Prefab = null;",
+    "to": "",
+    "test": "Loader_reusing_a_disposed_handle_fails_the_show",
+    "confirmed": "1038a86c0fc5"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Screen/ScreenInstances.cs",
+    "from": "screen.Instance = null; // 生成する前に失敗した Screen も、先に読み込んだ PrefabHandle を持っている // 経緯: session-screen-layer / テスト: Initialize_failure_releases_preloaded_assets screen.ReleasePrefabHandle();",
+    "to": "if (screen.Instance != null) { screen.ReleasePrefabHandle(); } screen.Instance = null;",
+    "test": "Initialize_failure_releases_preloaded_assets",
+    "confirmed": "7c3becf00a3c"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/SessionProcedures.cs",
+    "from": "session.ReleasePreloads();",
+    "to": "",
+    "test": "Preloaded_prefab_is_released_when_session_closes",
+    "confirmed": "542484cdf42e"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Loaders/AddressablePrefabLoader.cs",
+    "from": "cancellationToken, cancelImmediately: true",
+    "to": "cancellationToken",
+    "test": "Load_after_canceled_load_returns_its_own_prefab",
+    "confirmed": "a76973f4abff"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Loaders/AddressablePrefabLoader.cs",
+    "from": "await UniTask.SwitchToMainThread(CancellationToken.None);",
+    "to": "",
+    "test": "Load_canceled_from_another_thread_ends_on_main_thread",
+    "confirmed": "97d7b455f081"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Screen/ScreenProcedures.cs",
+    "from": "foreach (var exception in await UniTask.WhenAll(loading)) {",
+    "to": "foreach (var task in loading) { var exception = await task;",
+    "test": "Failed_batch_releases_the_asset_loaded_later",
+    "confirmed": "a133c6cb9584"
+  }
+]

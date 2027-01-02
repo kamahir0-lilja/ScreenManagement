@@ -2,8 +2,8 @@
   "name": "com.kamahir0.screen-management",
   "displayName": "Lilja Screen Management",
   "version": "0.1.0",
-  "unity": "6000.0",
-  "description": "State-driven, declarative screen and dialog management system for Unity.",
+  "unity": "7000.0",
+  "description": "Call a screen, await its result. Screen management for Unity with stacked sessions, layered screens, and unloadable scenes and prefabs.",
   "keywords": [
     "lilja"
   ],
@@ -13,9 +13,22 @@
   },
   "documentationUrl": "https://github.com/kamahir0-lilja/ScreenManagement/blob/main/README.md",
   "licensesUrl": "https://github.com/kamahir0-lilja/ScreenManagement/blob/main/Packages/com.kamahir0.screen-management/LICENSE",
+  "changelogUrl": "https://github.com/kamahir0-lilja/ScreenManagement/blob/main/Packages/com.kamahir0.screen-management/CHANGELOG.md",
   "dependencies": {
     "com.unity.ugui": "2.0.0"
   },
+  "samples": [
+    {
+      "displayName": "Basic",
+      "description": "Title, menu with layers, and a confirmation popup.",
+      "path": "Samples~/Basic"
+    },
+    {
+      "displayName": "Social Game",
+      "description": "Tabs inside a persistent frame, battles that unload the menus, and a way home from anywhere.",
+      "path": "Samples~/SocialGame"
+    }
+  ],
   "repository": {
     "type": "git",
     "url": "https://github.com/kamahir0-lilja/ScreenManagement.git",
