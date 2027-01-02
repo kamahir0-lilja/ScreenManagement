@@ -1,12 +1,15 @@
 #nullable enable
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -43,6 +46,80 @@ namespace Lilja.ScreenManagement.Tests
                 Entered = true;
                 return UniTask.CompletedTask;
             }
+        }
+
+        /// <summary>
+        /// 動いているルートの static な一覧から、読み込んだプレハブへ、たどれるか。
+        /// 基盤の型のフィールドだけをたどる。async の処理の中だけが持つ物は、アンロードで消えることがあるので、数えない。
+        /// </summary>
+        private static bool IsHeldByRunningRoots(string prefabKey)
+        {
+            var prefab = TestPrefabs.Get(prefabKey);
+            var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            var waiting = new Stack<object?>();
+            waiting.Push(SessionProcedures.RunningRoots);
+            while (waiting.TryPop(out var current))
+            {
+                if (current == null || !seen.Add(current))
+                {
+                    continue;
+                }
+
+                if (ReferenceEquals(current, prefab))
+                {
+                    return true;
+                }
+
+                var items = current is IDictionary map ? map.Values : current as ICollection;
+                if (items != null)
+                {
+                    foreach (var item in items)
+                    {
+                        waiting.Push(item);
+                    }
+                }
+
+                for (var type = current.GetType(); type != null; type = type.BaseType)
+                {
+                    if (type.Assembly != typeof(SessionRoot).Assembly)
+                    {
+                        continue;
+                    }
+
+                    const BindingFlags Declared =
+                        BindingFlags.Instance
+                        | BindingFlags.Public
+                        | BindingFlags.NonPublic
+                        | BindingFlags.DeclaredOnly;
+                    foreach (var field in type.GetFields(Declared))
+                    {
+                        waiting.Push(field.GetValue(current));
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 画面を隠している間に、渡された処理を呼ぶ演出。
+        /// </summary>
+        private sealed class CheckingTransition : ITransition
+        {
+            private readonly Action _check;
+
+            public CheckingTransition(Action check)
+            {
+                _check = check;
+            }
+
+            public UniTask OutAsync(CancellationToken cancellationToken)
+            {
+                _check();
+                return UniTask.CompletedTask;
+            }
+
+            public UniTask InAsync(CancellationToken cancellationToken) => UniTask.CompletedTask;
         }
 
         /// <summary>
@@ -693,6 +770,200 @@ namespace Lilja.ScreenManagement.Tests
             handle.Dispose();
 
             Assert.AreEqual(1, releaseCount);
+        }
+
+        [UnityTest]
+        public IEnumerator Used_prefabs_are_reachable_from_running_roots() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var gate = new UniTaskCompletionSource();
+                var key = TestPrefabs.Custom("Used");
+                var slowKey = TestPrefabs.Gated(gate);
+                var context = TestContext.Create();
+                var heldWhileHiding = false;
+                var heldWhileOpeningOther = false;
+
+                await Run(context, async session =>
+                {
+                    var preload = session.PreloadKey(key);
+                    await UniTask.DelayFrame(2);
+                    Assert.IsTrue(IsHeldByRunningRoots(key), "先読みした後");
+                    preload.Dispose();
+                    Assert.IsFalse(IsHeldByRunningRoots(key), "先読みを破棄した後");
+
+                    // 奥は読み込めて、手前の読み込みを待っている
+                    var screen = new ProbeScreen("S", log, key)
+                    {
+                        OnInstantiated = () =>
+                            heldWhileOpeningOther = IsHeldByRunningRoots(slowKey),
+                    };
+                    var layer = session.NewLayer();
+                    var show = session.ShowWith(
+                        new CheckingTransition(() => heldWhileHiding = IsHeldByRunningRoots(key)),
+                        layer.With(screen, "a"),
+                        session.NewLayer().With(new ProbeScreen("Slow", log, slowKey), "b")
+                    );
+                    await UniTask.DelayFrame(2);
+                    Assert.IsTrue(IsHeldByRunningRoots(key), "ほかの Screen の読み込みを待つ間");
+                    Assert.AreEqual(0, session.Screens.Count, "Screens には、まだ入らない");
+                    Assert.IsNull(screen.Layer);
+
+                    // 途中で断られた操作は、先の操作の分を消さない
+                    Assert.IsInstanceOf<ScreenOperationException>(
+                        await TestAsync.Settle(
+                            session.NewLayer().ShowAsync(new ProbeScreen("Late", log), "c"),
+                            "出す"
+                        )
+                    );
+                    Assert.IsTrue(IsHeldByRunningRoots(key), "別の操作が断られた後");
+
+                    gate.TrySetResult();
+                    await show;
+                    Assert.IsTrue(heldWhileHiding, "画面を隠す演出の間");
+                    Assert.IsTrue(
+                        heldWhileOpeningOther,
+                        "奥の Screen を生成している間の、手前の分"
+                    );
+                    Assert.IsTrue(IsHeldByRunningRoots(key), "出ている間");
+
+                    // 背後にいる間
+                    var upper = new ProbeScreen("Upper", log);
+                    var call = upper.CallAsync(session, "u", session.LifetimeToken);
+                    await TestAsync.Until(() => log.Contains("Upper:Enter(Opened)"), "上の表示");
+                    Assert.IsTrue(IsHeldByRunningRoots(key), "背後にいる間");
+                    upper.Finish("x");
+                    await call;
+
+                    await layer.CloseAsync();
+                    Assert.IsFalse(IsHeldByRunningRoots(key), "閉じた後");
+                });
+            });
+
+        [UnityTest]
+        public IEnumerator Opening_screens_are_let_go_however_the_show_ends() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                await Run(TestContext.Create(), async session =>
+                {
+                    Assert.IsNull(session.Core.OpeningScreens);
+                    await session.NewLayer().ShowAsync(new ProbeScreen("Good", log), "a");
+                    Assert.IsNull(session.Core.OpeningScreens, "出し終えた後");
+
+                    var bad = new ProbeScreen("Bad", log)
+                    {
+                        InitializeException = new InvalidOperationException("bad"),
+                    };
+                    var exception = await TestAsync.Settle(
+                        session.NewLayer().ShowAsync(bad, "a"),
+                        "出す"
+                    );
+                    Assert.AreEqual("bad", exception?.Message);
+                    Assert.IsNull(session.Core.OpeningScreens, "失敗した後");
+                });
+
+                // 読み込みの途中に、Session ごとキャンセルする
+                var gate = new UniTaskCompletionSource();
+                var slow = new ProbeScreen("Slow", log, TestPrefabs.Gated(gate));
+                using var source = new CancellationTokenSource();
+                ScriptSession? held = null;
+                var canceled = new ScriptSession(
+                    async (session, _, _) =>
+                    {
+                        held = session;
+                        await session.NewLayer().ShowAsync(slow, "a");
+                        return "end";
+                    }
+                ).CallAsync(TestContext.Create(), "args", source.Token);
+                await UniTask.DelayFrame(2);
+                Assert.IsNotNull(held!.Core.OpeningScreens, "出す途中");
+                source.Cancel();
+                gate.TrySetResult();
+                Assert.IsInstanceOf<OperationCanceledException>(
+                    await TestAsync.Settle(canceled, "キャンセル")
+                );
+                Assert.IsNull(held.Core.OpeningScreens, "キャンセルした後");
+            });
+
+        [UnityTest]
+        public IEnumerator Running_roots_are_held_until_they_end() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                // 2つを同時に動かす。片方が終わっても、もう片方は残る
+                var first = TestContext.Create();
+                var second = TestContext.Create();
+                var release = new UniTaskCompletionSource<string>();
+                var secondTask = new ScriptSession((_, _, _) => release.Task).CallAsync(
+                    second,
+                    "a"
+                );
+                await Run(first, _ =>
+                {
+                    CollectionAssert.Contains(SessionProcedures.RunningRoots, first);
+                    CollectionAssert.Contains(SessionProcedures.RunningRoots, second);
+                    return UniTask.CompletedTask;
+                });
+                CollectionAssert.DoesNotContain(
+                    SessionProcedures.RunningRoots,
+                    first,
+                    "結果を返した後"
+                );
+                CollectionAssert.Contains(SessionProcedures.RunningRoots, second);
+
+                release.TrySetException(new InvalidOperationException("bad"));
+                var exception = await TestAsync.Settle(secondTask, "失敗");
+                Assert.AreEqual("bad", exception?.Message);
+                CollectionAssert.DoesNotContain(
+                    SessionProcedures.RunningRoots,
+                    second,
+                    "失敗した後"
+                );
+
+                var third = TestContext.Create();
+                using var source = new CancellationTokenSource();
+                var thirdTask = new ScriptSession(
+                    (_, _, _) => new UniTaskCompletionSource<string>().Task
+                ).CallAsync(third, "a", source.Token);
+                await UniTask.DelayFrame(2);
+                CollectionAssert.Contains(SessionProcedures.RunningRoots, third);
+                source.Cancel();
+                Assert.IsInstanceOf<OperationCanceledException>(
+                    await TestAsync.Settle(thirdTask, "キャンセル")
+                );
+                CollectionAssert.DoesNotContain(
+                    SessionProcedures.RunningRoots,
+                    third,
+                    "キャンセルした後"
+                );
+
+                // 始める前に断られた場合
+                var fourth = TestContext.Create();
+                exception = await TestAsync.Settle(
+                    new ScriptSession((_, _, _) => UniTask.FromResult("x")).CallAsync(
+                        fourth,
+                        "a",
+                        source.Token
+                    ),
+                    "キャンセル済み"
+                );
+                Assert.IsInstanceOf<OperationCanceledException>(exception);
+                CollectionAssert.DoesNotContain(
+                    SessionProcedures.RunningRoots,
+                    fourth,
+                    "始める前に断られた後"
+                );
+            });
+
+        [Test]
+        public void Running_roots_are_cleared_between_plays()
+        {
+            // 実際に空へ戻すのは Unity なので、ここでは、頼む印が付いていることだけを見る
+            var field = typeof(SessionProcedures).GetField(
+                "_runningRoots",
+                BindingFlags.Static | BindingFlags.NonPublic
+            );
+            Assert.IsNotNull(field?.GetCustomAttribute<AutoStaticsCleanupAttribute>());
         }
     }
 }

@@ -54,6 +54,7 @@ namespace Lilja.ScreenManagement
             {
                 List<SessionCore>? deactivating = null;
                 var wasHidden = context.HidingTransition != null;
+                session.OpeningScreens = ordered;
                 try
                 {
                     await PrepareScreensAsync(context, session, ordered);
@@ -99,6 +100,10 @@ namespace Lilja.ScreenManagement
                     }
 
                     throw;
+                }
+                finally
+                {
+                    session.OpeningScreens = null;
                 }
 
                 if (session.HasVisibleContent)

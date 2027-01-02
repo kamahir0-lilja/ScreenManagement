@@ -4,12 +4,26 @@ using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using Unity.Scripting.LifecycleManagement;
 
 namespace Lilja.ScreenManagement
 {
     /// <summary> Session を呼ぶ・閉じる手続き。背後に回ることと、最前面に戻ることも届ける </summary>
-    internal static class SessionProcedures
+    internal static partial class SessionProcedures
     {
+        /// <summary> 動いているルート </summary>
+        // Resources.UnloadUnusedAssets を、async の中で直接 await すると、その流れだけが持つ物は、使われていないと見なされて
+        // 消える。ルートごと、static からたどれるようにして、使っているプレハブを残す
+        // 経緯: keep-used-prefabs-alive / テスト: Running_roots_are_held_until_they_end, Used_prefabs_are_reachable_from_running_roots
+        // Unity 7 の既定では、再生に入るときにコードを読み直さない。前の再生のルートが残らないように、Unity に空へ戻させる。
+        // 型を partial にするのは、この属性のため
+        // 経緯: keep-used-prefabs-alive / テスト: Running_roots_are_cleared_between_plays
+        [AutoStaticsCleanup]
+        private static readonly List<SessionContext> _runningRoots = new();
+
+        // テストが、中を読むために使う
+        internal static IReadOnlyList<SessionContext> RunningRoots => _runningRoots;
+
         public static async UniTask<TResult> CallAsync<TResult>(
             SessionCore? caller,
             SessionCall<TResult>? call,
@@ -28,7 +42,15 @@ namespace Lilja.ScreenManagement
         )
         {
             ArgumentNullException.ThrowIfNull(call, "session");
-            return await OpenAndRunAsync(context, call, cancellationToken);
+            _runningRoots.Add(context);
+            try
+            {
+                return await OpenAndRunAsync(context, call, cancellationToken);
+            }
+            finally
+            {
+                _runningRoots.Remove(context);
+            }
         }
 
         /// <summary> Session を呼べるかを確かめる </summary>

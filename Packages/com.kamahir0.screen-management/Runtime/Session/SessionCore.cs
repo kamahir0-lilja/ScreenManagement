@@ -58,6 +58,11 @@ namespace Lilja.ScreenManagement
         /// <summary> 出ている Screen。奥から手前の順 </summary>
         public ReadOnlyCollection<ScreenBase> Screens { get; }
 
+        /// <summary> 出す操作の途中の Screen。途中でなければ null </summary>
+        // Screens に入るのは、読み込みの後。それまでの間も、読み込んだプレハブをたどれるように、ここに持つ
+        // 経緯: keep-used-prefabs-alive / テスト: Used_prefabs_are_reachable_from_running_roots
+        public ScreenAssignment[]? OpeningScreens { get; set; }
+
         /// <summary> この Session の、一番手前の Layer。Screen が出ていなければ、シーンの Layer </summary>
         public Layer FrontLayer => _screens is [.., { Layer: { } front }] ? front : SceneLayer;
 

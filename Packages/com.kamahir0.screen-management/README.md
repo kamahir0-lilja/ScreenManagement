@@ -119,7 +119,7 @@ public sealed class AppSession : Session<ValueTuple>
 
 - 最初のシーンは、アンロードされずに残ります。EventSystem のように、どの画面でも使う物は、このシーンに置きます。AudioListener も、このシーンだけに置きます。
 - `CallAsync` を呼べるのは、Session と Screen の中からだけです。呼ぶ Session と Screen は、そのたびに `new` します。
-- 同時に動かすルートは、1つにしてください。
+- 同時に動かすルートは、1つにしてください。作り直すときは、上の例のようにトークンを渡して、前のルートを終わらせます。終わらせずに捨てたルートの物は、メモリに残ります。
 
 ### プレハブだけの画面
 
@@ -444,7 +444,7 @@ protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
 var preload = PreloadPrefabs("Screens/MenuTop", "Screens/MenuHeader");
 ```
 
-`RunAsync` の中から呼びます。読み込んだアセットは、呼んだ Session が閉じるか、戻り値を `Dispose` するまで残ります。ただし、既定のローダー（Resources）で読み込んだ物は、`Resources.UnloadUnusedAssets()` を呼ぶと消えることがあります。そのときは、出すときに読み込み直します。Screen を出す操作の途中で呼ぶと、出すのに失敗することがあります。シーンの先読みはありません。
+`RunAsync` の中から呼びます。読み込んだアセットは、呼んだ Session が閉じるか、戻り値を `Dispose` するまで残ります。その間は、`Resources.UnloadUnusedAssets()` を呼んでも消えません。先読みしていない Screen のプレハブも、出す操作の途中と、出ている間は消えません（背後でアンロードしている間は、消えます）。シーンの先読みはありません。
 
 ## 画面を隠す演出
 
