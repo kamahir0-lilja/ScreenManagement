@@ -173,13 +173,11 @@ namespace Lilja.ScreenManagement.Tests
                 var first = new ProbeScreen("First", log, TestPrefabs.Canvases(1));
                 var second = new ProbeScreen("Second", log, TestPrefabs.Canvases(1));
 
-                var task = Run(context, async (session, token) =>
+                var task = Run(context, async (session, _) =>
                 {
                     await session.Show(session.ReadNextLayer(), content, "c");
-                    var onFirst = session.ShowAndWait(session.ReadNextLayer(), first, "1", token);
-                    await TestAsync.Until(() => !context.IsOperating, "1枚目");
-                    var onSecond = session.ShowAndWait(session.ReadNextLayer(), second, "2", token);
-                    await TestAsync.Until(() => !context.IsOperating, "2枚目");
+                    await session.Show(session.ReadNextLayer(), first, "1");
+                    await session.Show(session.ReadNextLayer(), second, "2");
 
                     CollectionAssert.AreEqual(new[] { content, first, second }, session.Screens);
                     Assert.Less(
@@ -188,11 +186,9 @@ namespace Lilja.ScreenManagement.Tests
                         "後から出した方が、手前になる"
                     );
 
-                    second.Finish("2");
-                    Assert.AreEqual("2", await TestAsync.Result(onSecond, "2枚目の結果"));
+                    await session.Close(second.Layer!.Value);
                     CollectionAssert.AreEqual(new[] { content, first }, session.Screens);
-                    first.Finish("1");
-                    Assert.AreEqual("1", await TestAsync.Result(onFirst, "1枚目の結果"));
+                    await session.Close(first.Layer!.Value);
                     CollectionAssert.AreEqual(new[] { content }, session.Screens);
                 });
                 await TestAsync.Result(task, "結果");
@@ -230,7 +226,7 @@ namespace Lilja.ScreenManagement.Tests
                     AssertShown("出ている間");
 
                     // 背後をアンロードする Session を呼ぶ
-                    var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                    var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                     var upperTask = upper.CallAsync(session, "u", cancellationToken);
                     await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
                     Assert.IsFalse(
@@ -267,7 +263,10 @@ namespace Lilja.ScreenManagement.Tests
                         async (session, _, upperToken) =>
                         {
                             var layer = session.NewLayer();
-                            return await layer.CallAsync(upperScreen, "u", upperToken);
+                            await layer.ShowAsync(upperScreen, "u");
+                            return await upperScreen.Finished.AttachExternalCancellation(
+                                upperToken
+                            );
                         }
                     );
                     var upperTask = upper.CallAsync(lower, "args", cancellationToken);
@@ -310,7 +309,6 @@ namespace Lilja.ScreenManagement.Tests
                         var operation in new[]
                         {
                             TestAsync.Settle(session.Show(unset, screen, "a"), "出す"),
-                            TestAsync.Settle(session.ShowAndWait(unset, screen, "a"), "出して待つ"),
                             TestAsync.Settle(session.Close(unset), "閉じる"),
                         }
                     )
@@ -400,7 +398,6 @@ namespace Lilja.ScreenManagement.Tests
                 var intruder = new ProbeScreen("Intruder", log);
                 Exception? onClose = null;
                 Exception? onShow = null;
-                Exception? onWait = null;
 
                 var task = Run(context, async (lower, cancellationToken) =>
                 {
@@ -415,10 +412,6 @@ namespace Lilja.ScreenManagement.Tests
                                 session.ShowAll(lowerLayer.With(intruder, "b")),
                                 "出す"
                             );
-                            onWait = await TestAsync.Settle(
-                                session.ShowAndWait(lowerLayer, intruder, "b"),
-                                "出して待つ"
-                            );
                             return "end";
                         }
                     );
@@ -431,53 +424,9 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.IsInstanceOf<ScreenOperationException>(onClose);
                 Assert.IsInstanceOf<ScreenOperationException>(onShow);
-                Assert.IsInstanceOf<ScreenOperationException>(onWait);
                 Assert.IsFalse(
                     log.Contains("Intruder:Initialize(b)"),
                     "別の Session の Layer には、何も出ない"
-                );
-            });
-
-        /// <summary>
-        /// 結果を持たない Screen。
-        /// </summary>
-        private sealed class NoResultScreen : Screen<string>
-        {
-            public string? Args { get; private set; }
-
-            public void Finish()
-            {
-                Complete();
-            }
-
-            protected override UniTask InitializeAsync(
-                string args,
-                CancellationToken cancellationToken
-            )
-            {
-                Args = args;
-                return UniTask.CompletedTask;
-            }
-        }
-
-        [UnityTest]
-        public IEnumerator Screen_without_result_can_be_completed() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var context = TestContext.Create();
-                var screen = new NoResultScreen();
-
-                var task = screen.CallAsync(context, "a");
-                await TestAsync.Until(() => screen.Layer != null && !context.IsOperating, "出る");
-                Assert.AreEqual("a", screen.Args);
-
-                screen.Finish();
-                await TestAsync.Result(task, "終わり");
-
-                Assert.AreEqual(
-                    0,
-                    context.Sessions.Count,
-                    "終わりを知らせると、待っている側が再開して、閉じる"
                 );
             });
 
@@ -883,397 +832,6 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Layer_call_returns_screen_result_and_disposes_screen() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var log = new EventLog();
-                var context = TestContext.Create();
-                var screen = new ProbeScreen("S", log);
-                string? received = null;
-                TestLayer? layer = null;
-
-                var task = Run(context, async (session, cancellationToken) =>
-                {
-                    layer = session.NewLayer();
-                    received = await layer.CallAsync(screen, "a", cancellationToken);
-                    Assert.IsNull(layer.Current, "結果を受け取ったら、Layer は空く");
-                    Assert.IsTrue(screen.IsDisposedProbe);
-                });
-                await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
-                screen.Finish("picked");
-                await TestAsync.Result(task, "結果");
-
-                Assert.AreEqual("picked", received, "Screen の結果を、Session が受け取る");
-            });
-
-        [UnityTest]
-        public IEnumerator Only_the_first_result_is_returned() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var context = TestContext.Create();
-                var screen = new ProbeScreen("S", new EventLog());
-
-                var task = Run(context, async (session, cancellationToken) =>
-                {
-                    await session.NewLayer().ShowAsync(screen, "a");
-                    screen.Finish("first");
-                    screen.Finish("second");
-
-                    Assert.AreEqual("first", await screen.WaitForResultAsync(cancellationToken));
-                    Assert.AreEqual(
-                        "first",
-                        await screen.WaitForResultAsync(cancellationToken),
-                        "もう一度待っても、同じ結果が届く"
-                    );
-                });
-                await TestAsync.Result(task, "結果");
-            });
-
-        [UnityTest]
-        public IEnumerator Result_set_inside_hook_resumes_waiter_after_operation() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var log = new EventLog();
-                var context = TestContext.Create();
-                var a = new ProbeScreen("A", log);
-                var b = new ProbeScreen("B", log);
-                var release = new UniTaskCompletionSource();
-                ScriptSession? lower = null;
-
-                lower = new ScriptSession(
-                    async (session, _, cancellationToken) =>
-                    {
-                        var layer = session.NewLayer();
-                        await layer.ShowAsync(a, "a");
-                        var result = await a.WaitForResultAsync(cancellationToken);
-                        // 結果を受け取ったら、すぐ次の Screen を出す
-                        await layer.ShowAsync(b, "b");
-                        await release.Task.AttachExternalCancellation(cancellationToken);
-                        return result;
-                    }
-                );
-                var lowerTask = lower.CallAsync(context, "l");
-                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "A の表示");
-
-                // 次に入場が届いたとき（上の Session が閉じて戻ったとき）に、フックの中で結果を返す
-                a.OnEnter = () =>
-                {
-                    a.Finish("from hook");
-                    return UniTask.CompletedTask;
-                };
-                var upper = new ProbeScreen("U", log);
-                var upperTask = upper.CallAsync(lower, "u");
-                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
-                upper.Finish("x");
-                await TestAsync.Result(upperTask, "上の結果");
-
-                await TestAsync.Until(
-                    () => log.Contains("B:Enter(Opened)"),
-                    "待っていた側の続きが、次の Screen を出す"
-                );
-
-                release.TrySetResult();
-                Assert.AreEqual("from hook", await TestAsync.Result(lowerTask, "背後の結果"));
-            });
-
-        [UnityTest]
-        public IEnumerator Waiter_can_show_next_screen_after_screen_fails_inside_hook() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var log = new EventLog();
-                var context = TestContext.Create();
-                var a = new ProbeScreen("A", log);
-                var b = new ProbeScreen("B", log);
-                var release = new UniTaskCompletionSource();
-                ScriptSession? lower = null;
-
-                lower = new ScriptSession(
-                    async (session, _, cancellationToken) =>
-                    {
-                        var layer = session.NewLayer();
-                        await layer.ShowAsync(a, "a");
-                        try
-                        {
-                            await a.WaitForResultAsync(cancellationToken);
-                        }
-                        catch (InvalidOperationException)
-                        {
-                            // 失敗を受け取ったら、すぐ次の Screen を出す
-                            await layer.ShowAsync(b, "b");
-                        }
-                        await release.Task.AttachExternalCancellation(cancellationToken);
-                        return "end";
-                    }
-                );
-                var lowerTask = lower.CallAsync(context, "l");
-                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "A の表示");
-
-                // 次に入場が届いたときに、フックの中で失敗として終わる
-                a.OnEnter = () =>
-                {
-                    a.FailWith(new InvalidOperationException("failed in hook"));
-                    return UniTask.CompletedTask;
-                };
-                var upper = new ProbeScreen("U", log);
-                var upperTask = upper.CallAsync(lower, "u");
-                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
-                upper.Finish("x");
-                await TestAsync.Result(upperTask, "上の結果");
-
-                await TestAsync.Until(
-                    () => log.Contains("B:Enter(Opened)"),
-                    "待っていた側の続きが、次の Screen を出す"
-                );
-
-                release.TrySetResult();
-                Assert.AreEqual("end", await TestAsync.Result(lowerTask, "背後の結果"));
-            });
-
-        [UnityTest]
-        public IEnumerator Waiting_for_result_inside_hook_does_not_hang() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var log = new EventLog();
-                var context = TestContext.Create();
-                var done = new ProbeScreen("Done", log);
-                var waiter = new ProbeScreen("Waiter", log);
-                string? received = null;
-                // 入場のフックの中で、ほかの Screen の結果を待つ
-                waiter.OnEnter = async () => received = await done.WaitForResultAsync();
-
-                var task = Run(context, async (session, _) =>
-                {
-                    var back = session.NewLayer();
-                    var front = session.NewLayer();
-                    await back.ShowAsync(done, "d");
-                    done.Finish("ready");
-                    await front.ShowAsync(waiter, "w");
-                });
-
-                await TestAsync.Result(task, "結果");
-                Assert.AreEqual("ready", received, "止まらずに、結果を受け取れる");
-            });
-
-        [UnityTest]
-        public IEnumerator Wait_started_in_hook_resumes_after_later_operation() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var log = new EventLog();
-                var context = TestContext.Create();
-                var a = new ProbeScreen("A", log);
-                var starter = new ProbeScreen("Starter", log);
-                var next = new ProbeScreen("Next", log);
-                var release = new UniTaskCompletionSource();
-                ScriptSession? lower = null;
-                TestLayer? nextLayer = null;
-                Exception? watchFailure = null;
-
-                // 入場のフックの中から、待たずに、別の Screen の結果を見張り始める
-                starter.OnEnter = () =>
-                {
-                    UniTask.Void(async () =>
-                    {
-                        try
-                        {
-                            await a.WaitForResultAsync();
-                            await nextLayer!.ShowAsync(next, "n");
-                        }
-                        catch (Exception exception)
-                        {
-                            watchFailure = exception;
-                        }
-                    });
-                    return UniTask.CompletedTask;
-                };
-
-                lower = new ScriptSession(
-                    async (session, _, cancellationToken) =>
-                    {
-                        var layerA = session.NewLayer();
-                        var layerStarter = session.NewLayer();
-                        nextLayer = session.NewLayer();
-                        await layerA.ShowAsync(a, "a");
-                        await layerStarter.ShowAsync(starter, "s");
-                        await release.Task.AttachExternalCancellation(cancellationToken);
-                        return "end";
-                    }
-                );
-                var lowerTask = lower.CallAsync(context, "l");
-                await TestAsync.Until(() => log.Contains("Starter:Enter(Opened)"), "見張りの開始");
-                starter.OnEnter = null;
-
-                // 後の、別の操作の途中（上が閉じて戻ったときの入場のフック）で、結果が出る
-                a.OnEnter = () =>
-                {
-                    a.Finish("late");
-                    return UniTask.CompletedTask;
-                };
-                var upper = new ProbeScreen("U", log);
-                var upperTask = upper.CallAsync(lower, "u");
-                await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
-                upper.Finish("x");
-                await TestAsync.Result(upperTask, "上の結果");
-
-                await TestAsync.Until(
-                    () => log.Contains("Next:Enter(Opened)") || watchFailure != null,
-                    "見張っていた側の続き"
-                );
-                Assert.IsNull(watchFailure, "見張っていた側の続きは、操作が終わってから走る");
-
-                release.TrySetResult();
-                await TestAsync.Result(lowerTask, "背後の結果");
-            });
-
-        [UnityTest]
-        public IEnumerator Wait_started_before_show_resumes_after_operation_when_disposed() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var log = new EventLog();
-                var context = TestContext.Create();
-                var b = new ProbeScreen("B", log);
-                var replacement = new ProbeScreen("D", log);
-                var next = new ProbeScreen("C", log);
-                Exception? watchFailure = null;
-                var watched = false;
-
-                var task = Run(context, async (session, _) =>
-                {
-                    var layer = session.NewLayer();
-                    var other = session.NewLayer();
-
-                    // 出す前から、結果を待ち始める
-                    UniTask.Void(async () =>
-                    {
-                        try
-                        {
-                            await b.WaitForResultAsync();
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            try
-                            {
-                                // 破棄されたと分かったら、すぐ別の Screen を出す
-                                await other.ShowAsync(next, "c");
-                            }
-                            catch (Exception exception)
-                            {
-                                watchFailure = exception;
-                            }
-                        }
-                        watched = true;
-                    });
-
-                    await layer.ShowAsync(b, "b");
-                    // 入れ替えで、待たれている Screen が破棄される
-                    await layer.ShowAsync(replacement, "d");
-                    await TestAsync.Until(() => watched, "待っていた側の続き");
-                });
-                await TestAsync.Result(task, "結果");
-
-                Assert.IsNull(
-                    watchFailure,
-                    "待っていた側の続きは、入れ替えの操作が終わってから走る"
-                );
-                Assert.IsTrue(log.Contains("C:Enter(Opened)"));
-            });
-
-        [UnityTest]
-        public IEnumerator Wait_started_before_show_resumes_after_operation_when_show_fails() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var log = new EventLog();
-                var context = TestContext.Create();
-                var broken = new ProbeScreen(
-                    "Broken",
-                    log,
-                    TestPrefabs.Failing(new InvalidOperationException("preload failed"))
-                );
-                var next = new ProbeScreen("C", log);
-                Exception? watchFailure = null;
-                var watched = false;
-
-                var task = Run(context, async (session, _) =>
-                {
-                    var layer = session.NewLayer();
-                    var other = session.NewLayer();
-
-                    // 出す前から、結果を待ち始める
-                    UniTask.Void(async () =>
-                    {
-                        try
-                        {
-                            await broken.WaitForResultAsync();
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            try
-                            {
-                                // 破棄されたと分かったら、すぐ別の Screen を出す
-                                await other.ShowAsync(next, "c");
-                            }
-                            catch (Exception exception)
-                            {
-                                watchFailure = exception;
-                            }
-                        }
-                        watched = true;
-                    });
-
-                    // 先読みで失敗する。Screen は、一度も Layer に載らずに破棄される
-                    try
-                    {
-                        await layer.ShowAsync(broken, "b");
-                    }
-                    catch (InvalidOperationException) { }
-                    await TestAsync.Until(() => watched, "待っていた側の続き");
-                });
-                await TestAsync.Result(task, "結果");
-
-                Assert.IsNull(watchFailure, "待っていた側の続きは、出す操作が終わってから走る");
-                Assert.IsTrue(log.Contains("C:Enter(Opened)"));
-            });
-
-        [UnityTest]
-        public IEnumerator Waiter_resumes_on_main_thread_when_canceled_from_another_thread() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var log = new EventLog();
-                var context = TestContext.Create();
-                var mainThread = Environment.CurrentManagedThreadId;
-                var a = new ProbeScreen("A", log);
-                using var stopWaiting = new CancellationTokenSource();
-                var resumedThread = -1;
-                var release = new UniTaskCompletionSource();
-
-                var task = Run(context, async (session, cancellationToken) =>
-                {
-                    await session.NewLayer().ShowAsync(a, "a");
-                    try
-                    {
-                        await a.WaitForResultAsync(stopWaiting.Token);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        resumedThread = Environment.CurrentManagedThreadId;
-                    }
-                    await release.Task.AttachExternalCancellation(cancellationToken);
-                });
-                await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "表示");
-
-                // メインスレッドではないスレッドで、待つのをやめさせる
-                await UniTask.RunOnThreadPool(() => stopWaiting.Cancel());
-                await TestAsync.Until(() => resumedThread >= 0, "待っていた側の続き");
-
-                Assert.AreEqual(
-                    mainThread,
-                    resumedThread,
-                    "待っていた側の続きは、メインスレッドで走る"
-                );
-                release.TrySetResult();
-                await TestAsync.Result(task, "結果");
-            });
-
-        [UnityTest]
         public IEnumerator Batch_is_loaded_from_back_layer_regardless_of_argument_order() =>
             UniTask.ToCoroutine(async () =>
             {
@@ -1341,7 +899,7 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
-                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                 var release = new UniTaskCompletionSource();
 
                 var task = Run(context, async (session, cancellationToken) =>
@@ -1440,7 +998,7 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
-                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                 var release = new UniTaskCompletionSource();
                 var task = Run(context, async (session, cancellationToken) =>
                 {

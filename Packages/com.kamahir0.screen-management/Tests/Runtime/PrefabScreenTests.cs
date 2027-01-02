@@ -23,7 +23,7 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary>
         /// プレハブのキーを、定数で宣言した Screen。
         /// </summary>
-        private sealed class KeyedScreen : Screen<string, string>
+        private sealed class KeyedScreen : Screen<string>
         {
             public const string Key = "Tests/KeyedScreen";
 
@@ -32,11 +32,6 @@ namespace Lilja.ScreenManagement.Tests
             public bool Entered { get; private set; }
 
             public TestView? View => PrefabInstance != null ? Require<TestView>() : null;
-
-            public void Finish(string result)
-            {
-                Complete(result);
-            }
 
             protected override UniTask EnterAsync(
                 ScreenEnterContext context,
@@ -133,18 +128,18 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var screen = new KeyedScreen();
 
-                var task = screen.CallAsync(context, "x");
-                await TestAsync.Until(() => screen.Entered, "入場");
-                Assert.IsTrue(screen.View != null, "返したキーのプレハブから、生成されている");
-                Assert.AreEqual(1, context.Prefabs().LoadCountOf(KeyedScreen.Key));
-                Assert.AreEqual(
-                    0,
-                    context.Prefabs().UnloadCountOf(KeyedScreen.Key),
-                    "出ている間は、解放しない"
-                );
-
-                screen.Finish("result");
-                await TestAsync.Result(task, "結果");
+                await Run(context, async session =>
+                {
+                    await session.NewLayer().ShowAsync(screen, "x");
+                    Assert.IsTrue(screen.Entered);
+                    Assert.IsTrue(screen.View != null, "返したキーのプレハブから、生成されている");
+                    Assert.AreEqual(1, context.Prefabs().LoadCountOf(KeyedScreen.Key));
+                    Assert.AreEqual(
+                        0,
+                        context.Prefabs().UnloadCountOf(KeyedScreen.Key),
+                        "出ている間は、解放しない"
+                    );
+                });
 
                 Assert.AreEqual(
                     1,

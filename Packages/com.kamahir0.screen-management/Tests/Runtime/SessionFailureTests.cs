@@ -116,6 +116,11 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual("preload failed", caught?.Message, "原因が、そのまま届く");
                 Assert.IsTrue(good.IsDisposedProbe, "出そうとした Screen は、破棄される");
                 Assert.IsTrue(broken.IsDisposedProbe, "出そうとした Screen は、破棄される");
+                Assert.IsTrue(
+                    good.LifetimeToken.IsCancellationRequested
+                        && broken.LifetimeToken.IsCancellationRequested,
+                    "一度も出なかった Screen でも、知らせを待つ側が、破棄されたと分かる"
+                );
                 Assert.AreEqual(
                     1,
                     context.Prefabs().LoadCountOf(goodKey),
@@ -439,7 +444,7 @@ namespace Lilja.ScreenManagement.Tests
                 var a = new ProbeScreen("A", log);
                 var upper = new ProbeScreen("U", log)
                 {
-                    AloneMode = BelowMode.Unload,
+                    BelowMode = BelowMode.Unload,
                     ExitException = new InvalidOperationException("exit failed"),
                 };
                 var release = new UniTaskCompletionSource();
@@ -475,7 +480,7 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
-                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                 var release = new UniTaskCompletionSource();
                 var task = Run(context, async (session, cancellationToken) =>
                 {
@@ -505,14 +510,14 @@ namespace Lilja.ScreenManagement.Tests
             });
 
         [UnityTest]
-        public IEnumerator Load_failure_of_screen_called_alone_restores_lower_views() =>
+        public IEnumerator Load_failure_of_first_screen_ends_session_and_restores_lower_views() =>
             UniTask.ToCoroutine(async () =>
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
-                // 背後をアンロードする Screen が、自分のプレハブを読み込めない
-                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                // 背後をアンロードする Session が、最初の Screen を出せない
+                var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                 upper.InstantiatedException = new InvalidOperationException("load failed");
                 var release = new UniTaskCompletionSource();
                 var task = Run(context, async (session, cancellationToken) =>
@@ -549,7 +554,7 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
-                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                 using var cancellation = new CancellationTokenSource();
                 var session = new ScriptSession(
                     async (s, _, cancellationToken) =>
@@ -588,25 +593,6 @@ namespace Lilja.ScreenManagement.Tests
                     context.Scenes().LoadCountOf("Lower"),
                     "すぐ閉じる Session のシーンは、読み込み直さない"
                 );
-            });
-
-        [UnityTest]
-        public IEnumerator Screen_failure_reaches_the_waiter() =>
-            UniTask.ToCoroutine(async () =>
-            {
-                var log = new EventLog();
-                var context = TestContext.Create();
-                var screen = new ProbeScreen("S", log);
-
-                var task = screen.CallAsync(context, "a");
-                await TestAsync.Until(() => log.Contains("S:Enter(Opened)"), "入場");
-                screen.FailWith(new InvalidOperationException("screen failed"));
-
-                var exception = await TestAsync.Settle(task, "結果");
-                Assert.IsInstanceOf<InvalidOperationException>(exception);
-                Assert.AreEqual("screen failed", exception?.Message);
-                Assert.IsTrue(screen.IsDisposedProbe);
-                Assert.AreEqual(0, context.Sessions.Count);
             });
 
         [UnityTest]

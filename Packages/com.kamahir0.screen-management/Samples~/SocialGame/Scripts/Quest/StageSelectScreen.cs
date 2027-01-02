@@ -7,14 +7,16 @@ using Lilja.ScreenManagement;
 
 namespace SocialGameSample
 {
-    // 選ばれたステージを返す。戻るなら null
-    public sealed class StageSelectScreen : Screen<ValueTuple, Stage?>
+    public sealed class StageSelectScreen : Screen<ValueTuple>
     {
+        public event Action<Stage>? StageSelected;
+        public event Action? BackPressed;
+
         private IReadOnlyList<Stage> _stages = [];
 
         protected override string GetPrefabKey(ValueTuple args) => "SocialGameSample/StageSelect";
 
-        // 単独で呼ばれるので、読み込みが終わるまで、画面は隠れたまま待つ
+        // Session が最初に出す画面なので、読み込みが終わるまで、画面は隠れたまま待つ
         protected override async UniTask InitializeAsync(
             ValueTuple args,
             CancellationToken cancellationToken
@@ -28,10 +30,12 @@ namespace SocialGameSample
             var list = Require<ButtonListView>();
             foreach (var stage in _stages)
             {
-                list.Add($"{stage.Name}  Reward {stage.Reward}", () => Complete(stage));
+                list.Add($"{stage.Name}  Reward {stage.Reward}", () =>
+                    StageSelected?.Invoke(stage)
+                );
             }
 
-            list.Add("Back", () => Complete(null));
+            list.Add("Back", () => BackPressed?.Invoke());
         }
     }
 }

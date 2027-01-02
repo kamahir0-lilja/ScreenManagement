@@ -1,13 +1,16 @@
 #nullable enable
+using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
 
 namespace BasicSample
 {
-    // プレハブだけの画面。引数は、ボタンに出す文字
+    // 押されたことを知らせるだけで、次にどうなるかは知らない
     public sealed class TitleScreen : Screen<string>
     {
+        public event Action? StartPressed;
+
         private string _label = "";
 
         protected override string GetPrefabKey(string label) => "BasicSample/Title";
@@ -25,8 +28,7 @@ namespace BasicSample
         {
             var view = Require<TitleView>();
             view.StartLabel.text = _label;
-            // Complete を呼ぶと、呼んだ側の await が再開する
-            view.StartButton.onClick.AddListener(Complete);
+            view.StartButton.onClick.AddListener(() => StartPressed?.Invoke());
         }
     }
 }

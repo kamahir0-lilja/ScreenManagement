@@ -18,9 +18,7 @@ namespace Lilja.ScreenManagement
 
         public string Label => Owner.GetType().Name;
 
-        /// <summary> 属する Session。出す操作の始めに決まり、変わらない。その前は null </summary>
-        // 閉じた後も残す。結果を待っていた側が、閉じる操作の終わりまで待てるようにするため
-        // 経緯: define-screen-lifetime / テスト: Wait_started_before_show_resumes_after_operation_when_disposed
+        /// <summary> 属する Session。Layer に出ていなければ null </summary>
         public SessionCore? Session { get; set; }
 
         /// <summary> 出ている先の Layer。出ていなければ null </summary>
@@ -116,7 +114,6 @@ namespace Lilja.ScreenManagement
             }
 
             IsDisposed = true;
-            Owner.CancelPendingResult();
             try
             {
                 Owner.InvokeDisposeCore();

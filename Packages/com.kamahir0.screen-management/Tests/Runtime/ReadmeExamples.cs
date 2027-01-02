@@ -34,18 +34,39 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
             CancellationToken cancellationToken
         )
         {
-            // TitleScreen は、次の節で書く
-            var stageId = await CallAsync(new TitleScreen(), "はじめる", cancellationToken);
+            // TitleSession は、次の節で書く
+            var stageId = await CallAsync(new TitleSession(), "はじめる", cancellationToken);
             Debug.Log($"ステージ {stageId} を始める");
         }
     }
 
     #endregion
 
-    #region プレハブだけの画面
+    #region 画面を1つ出す
 
-    public sealed class TitleScreen : Screen<string, int>
+    // Session。画面を1つ出して、ボタンが押されたら、結果を返して閉じる
+    public sealed class TitleSession : Session<string, int>
     {
+        protected override async UniTask<int> RunAsync(
+            string label,
+            CancellationToken cancellationToken
+        )
+        {
+            var selected = new UniTaskCompletionSource<int>();
+            var title = new TitleScreen();
+            title.StartPressed += stageId => selected.TrySetResult(stageId);
+
+            await ShowAsync(NextLayer, title, label);
+            // 返すと、タイトルも一緒に閉じて、呼んだ側の await が再開する
+            return await selected.Task.AttachExternalCancellation(cancellationToken);
+        }
+    }
+
+    // Session の中に出す画面。押されたことを知らせるだけで、次にどうなるかは知らない
+    public sealed class TitleScreen : Screen<string>
+    {
+        public event Action<int>? StartPressed;
+
         private string _label = "";
 
         protected override string GetPrefabKey(string label) => "Screens/Title";
@@ -64,8 +85,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
         {
             var view = Require<TitleView>();
             view.Label.text = _label;
-            // 結果を返す。この画面が閉じて、呼んだ側の await が再開する
-            view.StartButton.onClick.AddListener(() => Complete(3));
+            view.StartButton.onClick.AddListener(() => StartPressed?.Invoke(3));
         }
     }
 
@@ -98,7 +118,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     #endregion
 
-    #region シーンを持つ画面
+    #region シーンを持つ Session
 
     public sealed class BattleSession : Session<int, bool>
     {
@@ -138,7 +158,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
             CancellationToken cancellationToken
         )
         {
-            var stageId = await CallAsync(new TitleScreen(), "はじめる", cancellationToken);
+            var stageId = await CallAsync(new TitleSession(), "はじめる", cancellationToken);
             var won = await CallAsync(new BattleSession(), stageId, cancellationToken);
             Debug.Log(won);
         }
@@ -150,85 +170,125 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class MenuSession : Session<ValueTuple>
     {
+        private readonly UniTaskCompletionSource _quit = new();
+
+        // RunAsync の最初で決める
+        private Layer _contentLayer;
+
+        // 画面が切り替わる途中か、確認が出ているときは、ボタンが押されても何もしない
+        private bool IsBusy =>
+            Context is not { IsOperating: false } || Screens is [.., ConfirmScreen];
+
         protected override async UniTask RunAsync(
             ValueTuple args,
             CancellationToken cancellationToken
         )
         {
             // 重なりの位置を決める。ヘッダーは、中身の1つ手前
-            var content = NextLayer;
-            var header = content.Next;
+            _contentLayer = NextLayer;
+            var headerLayer = _contentLayer.Next;
 
             // 2つの Layer に、まとめて出す
-            var top = new MenuTopScreen(ConfirmAsync);
-            await ShowAsync(content.With(top), header.With(new MenuHeaderScreen(), "メニュー"));
-
-            while (await top.WaitForResultAsync(cancellationToken) == MenuChoice.Character)
-            {
-                // content だけを入れ替える。ヘッダーは出たまま
-                var character = new CharacterScreen();
-                await ShowAsync(content, character);
-                await character.WaitForResultAsync(cancellationToken);
-
-                top = new MenuTopScreen(ConfirmAsync);
-                await ShowAsync(content, top);
-            }
-        }
-
-        // ポップアップを重ねるのは Session なので、画面に、このメソッドを渡す
-        private async UniTask<bool> ConfirmAsync(
-            string question,
-            CancellationToken cancellationToken
-        )
-        {
-            // 画面が切り替わる途中か、もう確認が出ているときは、出さずに「いいえ」と答える
-            if (Context is not { IsOperating: false } || Screens is [.., ConfirmScreen])
-            {
-                return false;
-            }
-
-            // 今の一番手前に重ねて、答えを待つ。答えが出ると閉じる
-            return await ShowAndWaitAsync(
-                NextLayer,
-                new ConfirmScreen(),
-                question,
-                cancellationToken
+            await ShowAsync(
+                _contentLayer.With(CreateTop()),
+                headerLayer.With(new MenuHeaderScreen(), "メニュー")
             );
+            await _quit.Task.AttachExternalCancellation(cancellationToken);
         }
-    }
 
-    public enum MenuChoice
-    {
-        Character,
-        Quit,
-    }
-
-    public sealed class MenuTopScreen : Screen<ValueTuple, MenuChoice>
-    {
-        private readonly Func<string, CancellationToken, UniTask<bool>> _confirm;
-
-        public MenuTopScreen(Func<string, CancellationToken, UniTask<bool>> confirm)
+        private MenuTopScreen CreateTop()
         {
-            _confirm = confirm;
+            var top = new MenuTopScreen();
+            top.CharacterPressed += ShowCharacter;
+            top.QuitPressed += () => QuitAsync().Forget();
+            return top;
         }
+
+        // 中身だけを入れ替える。ヘッダーは出たまま
+        private void ShowCharacter()
+        {
+            var character = new CharacterScreen();
+            character.BackPressed += () => ShowContent(CreateTop());
+            ShowContent(character);
+        }
+
+        private void ShowContent(Screen<ValueTuple> screen)
+        {
+            if (!IsBusy)
+            {
+                ShowAsync(_contentLayer, screen).Forget();
+            }
+        }
+
+        // 今の一番手前に確認を出して、答えが出たら閉じる
+        private async UniTaskVoid QuitAsync()
+        {
+            if (IsBusy)
+            {
+                return;
+            }
+
+            var layer = NextLayer;
+            var confirm = new ConfirmScreen();
+            await ShowAsync(layer, confirm, "やめますか？");
+            var isYes = await confirm.WaitForAnswerAsync(LifetimeToken);
+            // 別の操作の途中に答えが来たら、終わるのを待ってから閉じる
+            await UniTask.WaitUntil(
+                () => IsTop && Context is { IsOperating: false },
+                cancellationToken: LifetimeToken
+            );
+            await CloseScreenAsync(layer);
+            if (isYes)
+            {
+                _quit.TrySetResult();
+            }
+        }
+    }
+
+    public sealed class MenuTopScreen : Screen<ValueTuple>
+    {
+        public event Action? CharacterPressed;
+        public event Action? QuitPressed;
 
         protected override string GetPrefabKey(ValueTuple args) => "Screens/MenuTop";
 
         protected override void OnPrefabInstantiated()
         {
             var view = Require<MenuTopView>();
-            view.CharacterButton.onClick.AddListener(() => Complete(MenuChoice.Character));
-            view.QuitButton.onClick.AddListener(() => QuitAsync().Forget());
+            view.CharacterButton.onClick.AddListener(() => CharacterPressed?.Invoke());
+            view.QuitButton.onClick.AddListener(() => QuitPressed?.Invoke());
+        }
+    }
+
+    public sealed class ConfirmScreen : Screen<string>
+    {
+        private readonly UniTaskCompletionSource<bool> _answer = new();
+        private string _question = "";
+
+        public UniTask<bool> WaitForAnswerAsync(CancellationToken cancellationToken) =>
+            _answer.Task.AttachExternalCancellation(cancellationToken);
+
+        protected override string GetPrefabKey(string question) => "Screens/Confirm";
+
+        protected override UniTask InitializeAsync(
+            string question,
+            CancellationToken cancellationToken
+        )
+        {
+            _question = question;
+            return UniTask.CompletedTask;
         }
 
-        // 「いいえ」なら、この画面の仕事はまだ終わっていないので、結果は返さない
-        private async UniTaskVoid QuitAsync()
+        protected override void OnPrefabInstantiated()
         {
-            if (await _confirm("やめますか？", LifetimeToken))
-            {
-                Complete(MenuChoice.Quit);
-            }
+            var view = Require<ConfirmView>();
+            view.Question.text = _question;
+            view.YesButton.onClick.AddListener(() => _answer.TrySetResult(true));
+            view.NoButton.onClick.AddListener(() => _answer.TrySetResult(false));
         }
+
+        // 答えが出ないまま閉じても、待っている側を止めたままにしない
+        protected override void DisposeCore() => _answer.TrySetCanceled();
     }
 
     #endregion
@@ -288,11 +348,6 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
         }
     }
 
-    public sealed class HeavyMovieScreen : Screen<ValueTuple>
-    {
-        protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
-    }
-
     public sealed class FadeBootstrap : MonoBehaviour
     {
         public async UniTask RunAsync(ITransition fade)
@@ -309,6 +364,23 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
     #endregion
 
     #region 知っておくこと
+
+    public sealed class FieldSessionWithNotice : Session<ValueTuple>
+    {
+        protected override UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken) =>
+            ShowNoticeAsync("メンテナンスのお知らせ");
+
+        // サーバーからの知らせなど、いつ来るか分からない物を出す
+        private async UniTask ShowNoticeAsync(string message)
+        {
+            await UniTask.WaitUntil(
+                () => IsTop && Context is { IsOperating: false },
+                cancellationToken: LifetimeToken
+            );
+            // 待っている間に、ほかの画面が出ているかもしれないので、NextLayer は、待った後に読む
+            await ShowAsync(NextLayer, new NoticeScreen(), message);
+        }
+    }
 
     public sealed class AppSessionWithToTitle : Session<ValueTuple>
     {
@@ -366,12 +438,26 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class CharacterScreen : Screen<ValueTuple>
     {
+        public event Action? BackPressed;
+
         protected override string GetPrefabKey(ValueTuple args) => "Screens/Character";
+
+        protected override void OnPrefabInstantiated()
+        {
+            Require<Button>().onClick.AddListener(() => BackPressed?.Invoke());
+        }
     }
 
-    public sealed class ConfirmScreen : Screen<string, bool>
+    public sealed class ConfirmView : MonoBehaviour
     {
-        protected override string GetPrefabKey(string question) => "Screens/Confirm";
+        public Text Question = null!;
+        public Button YesButton = null!;
+        public Button NoButton = null!;
+    }
+
+    public sealed class NoticeScreen : Screen<string>
+    {
+        protected override string GetPrefabKey(string message) => "Screens/Notice";
     }
 
     public sealed class HomeView : MonoBehaviour

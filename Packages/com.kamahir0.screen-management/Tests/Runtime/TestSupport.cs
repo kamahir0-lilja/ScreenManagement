@@ -73,6 +73,11 @@ namespace Lilja.ScreenManagement.Tests
             _entries.Add(entry);
         }
 
+        public void Clear()
+        {
+            _entries.Clear();
+        }
+
         public bool Contains(string entry)
         {
             return _entries.Contains(entry);
@@ -134,8 +139,8 @@ namespace Lilja.ScreenManagement.Tests
         /// </summary>
         public static string Raycast(string name, bool raycastTarget = true, Camera? camera = null)
         {
-            _serial++;
-            var key = $"Raycast:{name}:{_serial}";
+            _lastNumber++;
+            var key = $"Raycast:{name}:{_lastNumber}";
             var root = NewTemplate(key, name + "Canvas");
             root.AddComponent<TestView>();
             var canvas = root.AddComponent<Canvas>();
@@ -164,8 +169,8 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary> 中身を自分で組み立てる雛形。キーは、呼ぶたびに別の物になる </summary>
         public static string Custom(string name, Action<GameObject>? build = null)
         {
-            _serial++;
-            var key = $"{name}:{_serial}";
+            _lastNumber++;
+            var key = $"{name}:{_lastNumber}";
             var root = NewTemplate(key, name);
             root.AddComponent<TestView>();
             build?.Invoke(root);
@@ -183,8 +188,8 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary> 読み込みに失敗するキー </summary>
         public static string Failing(Exception exception)
         {
-            _serial++;
-            var key = $"Failing:{_serial}";
+            _lastNumber++;
+            var key = $"Failing:{_lastNumber}";
             _failures[key] = exception;
             return key;
         }
@@ -192,8 +197,8 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary> 読み込みが、渡した合図まで終わらないキー。中身は <see cref="Probe"/> と同じ </summary>
         public static string Gated(UniTaskCompletionSource gate)
         {
-            _serial++;
-            var key = $"Gated:{_serial}";
+            _lastNumber++;
+            var key = $"Gated:{_lastNumber}";
             var root = NewTemplate(key, "GatedView");
             root.AddComponent<TestView>();
             _gates[key] = gate;
@@ -203,8 +208,8 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary> 読み込みが、渡した合図まで待ってから、失敗するキー </summary>
         public static string FailingAfter(UniTaskCompletionSource gate, Exception exception)
         {
-            _serial++;
-            var key = $"FailingAfter:{_serial}";
+            _lastNumber++;
+            var key = $"FailingAfter:{_lastNumber}";
             _gates[key] = gate;
             _failures[key] = exception;
             return key;
@@ -268,7 +273,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         private static GameObject? _holder;
-        private static int _serial;
+        private static int _lastNumber;
         private static readonly Dictionary<string, GameObject> _templates = new();
         private static readonly Dictionary<string, Exception> _failures = new();
         private static readonly Dictionary<string, UniTaskCompletionSource> _gates = new();
@@ -396,8 +401,8 @@ namespace Lilja.ScreenManagement.Tests
                 throw exception;
             }
 
-            _serial++;
-            var scene = SceneManager.CreateScene($"{sceneName}@{_serial}");
+            _lastNumber++;
+            var scene = SceneManager.CreateScene($"{sceneName}@{_lastNumber}");
             _created.Add(scene);
             if (_builders.TryGetValue(sceneName, out var build))
             {
@@ -428,7 +433,7 @@ namespace Lilja.ScreenManagement.Tests
 
         #endregion
 
-        private static int _serial;
+        private static int _lastNumber;
         private readonly List<Scene> _created = new();
         private readonly Dictionary<string, Action<Scene>> _builders = new();
         private readonly Dictionary<string, int> _loadCounts = new();
@@ -530,13 +535,13 @@ namespace Lilja.ScreenManagement.Tests
             CancellationToken cancellationToken = default
         ) => SessionRoot.RunAsync(context, session.Bind(args), cancellationToken).AsUniTask();
 
-        /// <summary> 用意したコンテキストで、Screen を単独で、ルートとして呼ぶ </summary>
-        public static UniTask<TResult> CallAsync<TArgs, TResult>(
-            this Screen<TArgs, TResult> screen,
+        /// <summary> 用意したコンテキストで、Screen を1つだけ出す Session を、ルートとして呼ぶ </summary>
+        public static UniTask<string> CallAsync(
+            this ProbeScreen screen,
             SessionContext context,
-            TArgs args = default!,
+            string args,
             CancellationToken cancellationToken = default
-        ) => SessionRoot.RunAsync(context, screen.Bind(args), cancellationToken);
+        ) => new SoloSession(screen).CallAsync(context, args, cancellationToken);
 
         // 利用者は、Session と Screen の中からだけ呼べる。テストは、呼ぶ側を渡して、外から呼ぶ
 
@@ -548,13 +553,13 @@ namespace Lilja.ScreenManagement.Tests
             CancellationToken cancellationToken = default
         ) => SessionProcedures.CallAsync(caller.Core, session.Bind(args), cancellationToken);
 
-        /// <summary> caller の中から、Screen を単独で呼ぶ </summary>
-        public static UniTask<TResult> CallAsync<TArgs, TResult>(
-            this Screen<TArgs, TResult> screen,
+        /// <summary> caller の中から、Screen を1つだけ出す Session を呼ぶ </summary>
+        public static UniTask<string> CallAsync(
+            this ProbeScreen screen,
             SessionBase caller,
-            TArgs args = default!,
+            string args,
             CancellationToken cancellationToken = default
-        ) => SessionProcedures.CallAsync(caller.Core, screen.Bind(args), cancellationToken);
+        ) => new SoloSession(screen).CallAsync(caller, args, cancellationToken);
 
         /// <summary> caller が出ている Session の中から、Session を呼ぶ </summary>
         public static UniTask<TResult> CallAsync<TArgs, TResult>(
@@ -569,14 +574,13 @@ namespace Lilja.ScreenManagement.Tests
                 cancellationToken
             );
 
-        /// <summary> caller が出ている Session の中から、Screen を単独で呼ぶ </summary>
-        public static UniTask<TResult> CallAsync<TArgs, TResult>(
-            this Screen<TArgs, TResult> screen,
+        /// <summary> caller が出ている Session の中から、Screen を1つだけ出す Session を呼ぶ </summary>
+        public static UniTask<string> CallAsync(
+            this ProbeScreen screen,
             ScreenBase caller,
-            TArgs args = default!,
+            string args,
             CancellationToken cancellationToken = default
-        ) =>
-            SessionProcedures.CallAsync(caller.Session?.Core, screen.Bind(args), cancellationToken);
+        ) => new SoloSession(screen).CallAsync(caller, args, cancellationToken);
 
         public static TestPrefabLoader Prefabs(this SessionContext context)
         {

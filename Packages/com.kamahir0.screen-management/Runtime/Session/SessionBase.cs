@@ -48,7 +48,7 @@ namespace Lilja.ScreenManagement
 
         internal SessionCore Core { get; }
 
-        internal virtual string Label => GetType().Name;
+        internal string Label => GetType().Name;
 
         private protected SessionBase()
         {
@@ -95,14 +95,14 @@ namespace Lilja.ScreenManagement
             Core.PreloadPrefabs(prefabKeys);
 
         /// <summary> Layer に Screen を出す。前からあった Screen は、閉じて破棄する </summary>
-        protected UniTask ShowAsync<TArgs, TResult>(
+        protected UniTask ShowAsync<TArgs>(
             Layer layer,
-            Screen<TArgs, TResult> screen,
+            Screen<TArgs> screen,
             TArgs args = default!
         ) => ShowAsync(layer.With(screen, args));
 
         /// <summary> 複数の Layer に、まとめて Screen を出す。全部がそろってから入場が届く </summary>
-        /// <param name="assignments"><see cref="Layer.With{TArgs, TResult}"/> で作る</param>
+        /// <param name="assignments"><see cref="Layer.With{TArgs}"/> で作る</param>
         protected UniTask ShowAsync(params ScreenAssignment[] assignments) =>
             ScreenProcedures.ShowAsync(Core, assignments, null);
 
@@ -111,25 +111,6 @@ namespace Lilja.ScreenManagement
             ITransition? transition,
             params ScreenAssignment[] assignments
         ) => ScreenProcedures.ShowAsync(Core, assignments, transition);
-
-        /// <summary> Layer に Screen を出し、結果を待って閉じる </summary>
-        protected async UniTask<TResult> ShowAndWaitAsync<TArgs, TResult>(
-            Layer layer,
-            Screen<TArgs, TResult> screen,
-            TArgs args = default!,
-            CancellationToken cancellationToken = default
-        )
-        {
-            await ShowAsync(layer, screen, args);
-            try
-            {
-                return await screen.WaitForResultAsync(cancellationToken);
-            }
-            finally
-            {
-                await ScreenProcedures.CloseScreenIfShownAsync(Core, screen.Core);
-            }
-        }
 
         /// <summary> Layer に出ている Screen を閉じて破棄する。出ていなければ何もしない </summary>
         protected UniTask CloseScreenAsync(Layer layer) =>
@@ -148,13 +129,6 @@ namespace Lilja.ScreenManagement
             TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionProcedures.CallAsync(Core, session?.Bind(args), cancellationToken).AsUniTask();
-
-        /// <summary> Screen を単独で呼び、結果を待つ </summary>
-        protected UniTask<TResult> CallAsync<TArgs, TResult>(
-            Screen<TArgs, TResult> screen,
-            TArgs args = default!,
-            CancellationToken cancellationToken = default
-        ) => SessionProcedures.CallAsync(Core, screen?.Bind(args), cancellationToken);
 
         #endregion
 

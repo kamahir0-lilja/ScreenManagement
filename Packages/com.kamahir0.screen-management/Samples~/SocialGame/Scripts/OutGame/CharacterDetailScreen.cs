@@ -1,13 +1,16 @@
 #nullable enable
+using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
 
 namespace SocialGameSample
 {
-    // 強化へ進むなら true、戻るなら false を返す
-    public sealed class CharacterDetailScreen : Screen<Character, bool>
+    public sealed class CharacterDetailScreen : Screen<Character>
     {
+        public event Action? EnhancePressed;
+        public event Action? BackPressed;
+
         // InitializeAsync で受け取る
         private Character _character = null!;
 
@@ -27,8 +30,8 @@ namespace SocialGameSample
         {
             var view = Require<CharacterView>();
             view.Description.text = $"{_character.Name}\nLv.{_character.Level}";
-            view.EnhanceButton.onClick.AddListener(() => Complete(true));
-            view.BackButton.onClick.AddListener(() => Complete(false));
+            view.EnhanceButton.onClick.AddListener(() => EnhancePressed?.Invoke());
+            view.BackButton.onClick.AddListener(() => BackPressed?.Invoke());
         }
     }
 }

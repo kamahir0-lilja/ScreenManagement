@@ -175,9 +175,6 @@ namespace Lilja.ScreenManagement
         {
             foreach (var assignment in ordered)
             {
-                // 読み込みに使うので、Layer に出る前に決める。出す前に失敗しても、結果を待つ側が、この操作の終わりを待てる
-                // 経緯: session-screen-layer / テスト: Wait_started_before_show_resumes_after_operation_when_show_fails
-                assignment.Screen.Session = session;
                 assignment.Screen.PrefabKey = assignment.GetPrefabKey();
             }
 
@@ -310,21 +307,6 @@ namespace Lilja.ScreenManagement
             using (session.Context.BeginOperation("Screen を閉じる"))
             {
                 await CloseScreenAsync(session, screen);
-            }
-        }
-
-        /// <summary> 結果を受け取った Screen が、まだ出ていれば閉じる。操作できる時まで待つ </summary>
-        public static async UniTask CloseScreenIfShownAsync(SessionCore session, ScreenCore screen)
-        {
-            while (screen.Layer is { } layer && session.State == SessionState.Running)
-            {
-                if (session.IsTop && !session.Context.IsOperating)
-                {
-                    await CloseLayerAsync(session, layer);
-                    return;
-                }
-
-                await UniTask.Yield();
             }
         }
 

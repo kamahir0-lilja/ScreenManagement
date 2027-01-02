@@ -31,15 +31,6 @@ namespace Lilja.ScreenManagement
             RunAsync(new SessionContext(options), session?.Bind(args), cancellationToken)
                 .AsUniTask();
 
-        /// <summary> Screen を単独でルートとして呼び、結果を待つ </summary>
-        /// <inheritdoc cref="RunAsync{TArgs, TResult}(Session{TArgs, TResult}, TArgs, SessionOptions, CancellationToken)"/>
-        public static UniTask<TResult> RunAsync<TArgs, TResult>(
-            Screen<TArgs, TResult> screen,
-            TArgs args = default!,
-            SessionOptions? options = null,
-            CancellationToken cancellationToken = default
-        ) => RunAsync(new SessionContext(options), screen?.Bind(args), cancellationToken);
-
         // テストは、コンテキストの状態を外から読むために、ここから呼ぶ
         internal static UniTask<TResult> RunAsync<TResult>(
             SessionContext context,

@@ -124,7 +124,7 @@ namespace Lilja.ScreenManagement.Tests
                 );
 
                 // 上に「背後をアンロードする」Session を呼んで、戻る
-                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                 var upperTask = upper.CallAsync(session, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
                 Assert.IsTrue(
@@ -185,7 +185,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreSame(firstService, front.Scope.Container.Resolve<Consumer>().Service);
 
                 // 上に「背後をアンロードする」Session を呼んで、戻る
-                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                 var upperTask = upper.CallAsync(session, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
                 Assert.IsTrue(front.Scope == null, "背後はアンロードされている");

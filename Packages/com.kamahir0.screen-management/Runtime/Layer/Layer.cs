@@ -21,10 +21,7 @@ namespace Lilja.ScreenManagement
         /// <summary> この Layer に Screen を出す割り当て。Session の ShowAsync に渡す </summary>
         /// <param name="screen">出す Screen。もうこの Layer に出ていれば、そのまま残る</param>
         /// <param name="args">Screen の引数。もう出ていれば、使わない</param>
-        public ScreenAssignment With<TArgs, TResult>(
-            Screen<TArgs, TResult> screen,
-            TArgs args = default!
-        )
+        public ScreenAssignment With<TArgs>(Screen<TArgs> screen, TArgs args = default!)
         {
             ArgumentNullException.ThrowIfNull(screen);
             return screen.AssignTo(this, args);

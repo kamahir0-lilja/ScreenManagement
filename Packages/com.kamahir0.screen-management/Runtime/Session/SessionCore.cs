@@ -277,12 +277,14 @@ namespace Lilja.ScreenManagement
             }
 
             _screens.Insert(index, screen.Owner);
+            screen.Session = this;
             screen.Layer = layer;
         }
 
         public void RemoveScreen(ScreenCore screen)
         {
             _screens.Remove(screen.Owner);
+            screen.Session = null;
             screen.Layer = null;
         }
 

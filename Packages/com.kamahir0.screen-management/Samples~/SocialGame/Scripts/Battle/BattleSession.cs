@@ -26,10 +26,12 @@ namespace SocialGameSample
             await ShowAsync(NextLayer, hud, stageId);
 
             var isWin = await Require<BattleField>().PlayAsync(cancellationToken);
-            // ShowAndWaitAsync と違い、答えが出ても閉じない。結果を出したまま、画面を隠す演出に入る
+            var confirmed = new UniTaskCompletionSource();
             var result = new BattleResultScreen();
+            result.OkPressed += () => confirmed.TrySetResult();
             await ShowAsync(NextLayer, result, isWin);
-            await result.WaitForResultAsync(cancellationToken);
+            await confirmed.Task.AttachExternalCancellation(cancellationToken);
+            // ここでは閉じない。結果を出したまま、画面を隠す演出に入る
             return isWin;
         }
 
@@ -43,8 +45,17 @@ namespace SocialGameSample
 
             var field = Require<BattleField>();
             field.IsPaused = true;
-            var menu = new ConfirmArgs("Paused", "Give Up", "Resume");
-            if (await ShowAndWaitAsync(NextLayer, new ConfirmScreen(), menu, LifetimeToken))
+            var layer = NextLayer;
+            var menu = new ConfirmScreen();
+            await ShowAsync(layer, menu, new ConfirmArgs("Paused", "Give Up", "Resume"));
+            var givesUp = await menu.WaitForAnswerAsync(LifetimeToken);
+            // 別の操作の途中に答えが来たら、終わるのを待ってから閉じる
+            await UniTask.WaitUntil(
+                () => IsTop && Context is { IsOperating: false },
+                cancellationToken: LifetimeToken
+            );
+            await CloseScreenAsync(layer);
+            if (givesUp)
             {
                 field.GiveUp();
             }

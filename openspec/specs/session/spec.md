@@ -104,7 +104,7 @@ Session の中身が例外で終わったら、その Session を閉じ、アン
 - **THEN** その Session の Screen は破棄され、背後のインスタンスは再生成され、呼んだ側は再開する。例外は、呼んだ側で受け取れる
 - **検証**: 自動 Exception_in_run_closes_session_and_restores_below
 
-#### Scenario: 下を降ろす Screen が、自分のビューを読み込めない
+#### Scenario: 背後をアンロードする Session が、最初の Screen を読み込めない
 
 - **WHEN** 背後をアンロードする Screen を単独で呼び、そのプレハブを読み込めない
 - **THEN** 原因がそのまま届く。開けなかった Session はスタックに残らず、いったんアンロードした背後のインスタンスは再生成され、呼んだ側は再開する
@@ -148,7 +148,7 @@ Session の中身が例外で終わったら、その Session を閉じ、アン
 - **THEN** 画面を隠してから読み込み、3つのインスタンスが揃ってから入場が届き、最後に画面が見える。閉じるときは、退場が届いてから画面を隠し、画面を隠している間に破棄し、最後に画面が見える
 - **検証**: 自動 Cover_is_lifted_after_show_batch
 
-#### Scenario: Screen を出さない Session が、Screen を順に呼ぶ
+#### Scenario: Screen を出さない Session が、Session を順に呼ぶ
 
 - **WHEN** Screen を出さない Session が、Screen を2つ、順に単独で呼ぶ
 - **THEN** 1つ目が閉じてから2つ目が出るまで、画面は隠れたまま。全部閉じると、画面が見える
@@ -210,7 +210,7 @@ Session の中身が例外で終わったら、その Session を閉じ、アン
 
 アクティブなシーンは、スタックにある Session を上から見て、最初に見つかった、アセットから読み込んだシーンでなければならない（MUST）。基盤が作った空のシーンは、アクティブにしない。アクティブにすると、照明の設定が、そのシーンの設定（既定値）に変わる。アセットのシーンを持つ Session が無くなったら、基盤がアクティブなシーンを変える前にアクティブだったシーンに戻す。
 
-#### Scenario: シーンのアセットを持つ Session の上に、シーンを宣言しない Screen を呼ぶ
+#### Scenario: シーンのアセットを持つ Session の上に、シーンを宣言しない Session を呼ぶ
 
 - **WHEN** シーンのアセットを持つ Session の上に、Screen を、単独で呼ぶ
 - **THEN** 呼んだ Screen のインスタンスは、その Screen の Session の空のシーンにいる。アクティブなシーンは、背後の Session のシーンのまま
@@ -558,7 +558,7 @@ Session は、呼ばれてから閉じるまで、自分のシーンを1つ持�
 - **THEN** 呼び出しは失敗し、先に非アクティブにした一番下は、アクティブに戻る
 - **検証**: 自動 Failed_scene_load_under_cover_does_not_leave_lower_stopped
 
-#### Scenario: Screen を出さない Session が、下を隠す Screen を順に呼ぶ
+#### Scenario: Screen を出さない Session が、下を隠す Session を順に呼ぶ
 
 - **WHEN** インスタンスを出している Session の上に、Screen を出さない Session を呼び、その Session が、背後を非アクティブにする Screen と、背後をアンロードする Screen を、間を空けて順に単独で呼ぶ
 - **THEN** 1つ目が閉じてから2つ目が出るまでの間、一番下のインスタンスは非アクティブなままで、再生成されない。全部閉じたときに、1回だけ元に戻る

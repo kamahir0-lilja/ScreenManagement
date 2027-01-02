@@ -10,7 +10,7 @@ namespace Lilja.ScreenManagement.Tests
     /// <summary>
     /// 起きたことを記録する Screen。プレハブは、<see cref="TestPrefabs"/> のキーで指定する。
     /// </summary>
-    public sealed class ProbeScreen : Screen<string, string>
+    public sealed class ProbeScreen : Screen<string>
     {
         /// <param name="name">記録に出す名前</param>
         /// <param name="log">記録先</param>
@@ -55,9 +55,8 @@ namespace Lilja.ScreenManagement.Tests
             return Require<T>();
         }
 
-        public BelowMode AloneMode { get; set; } = BelowMode.Deactivate;
-
-        public ITransition? AloneTransition { get; set; }
+        /// <summary> <see cref="SoloSession"/> で出すときの、背後の扱い </summary>
+        public BelowMode BelowMode { get; set; } = BelowMode.Deactivate;
 
         public Exception? InitializeException { get; set; }
 
@@ -88,21 +87,15 @@ namespace Lilja.ScreenManagement.Tests
         /// <summary> 生成した直後のフックの時点で、インスタンスがいたシーンの名前 </summary>
         public string? SceneAtLoaded { get; private set; }
 
+        /// <summary> <see cref="Finish"/> が呼ばれるまで終わらない </summary>
+        public UniTask<string> Finished => _finished.Task;
+
         public void Finish(string result)
         {
-            Complete(result);
-        }
-
-        public void FailWith(Exception exception)
-        {
-            Fail(exception);
+            _finished.TrySetResult(result);
         }
 
         protected override string? GetPrefabKey(string args) => _prefabKey;
-
-        protected override BelowMode BelowModeWhenCalledAlone => AloneMode;
-
-        protected override ITransition? TransitionWhenCalledAlone => AloneTransition;
 
         protected override UniTask InitializeAsync(string args, CancellationToken cancellationToken)
         {
@@ -181,6 +174,31 @@ namespace Lilja.ScreenManagement.Tests
 
         private readonly EventLog _log;
         private readonly string? _prefabKey;
+        private readonly UniTaskCompletionSource<string> _finished = new();
+    }
+
+    /// <summary>
+    /// <see cref="ProbeScreen"/> を1つだけ出して、<see cref="ProbeScreen.Finish"/> が呼ばれるまで待つ Session。
+    /// </summary>
+    public sealed class SoloSession : Session<string, string>
+    {
+        public SoloSession(ProbeScreen screen)
+        {
+            _screen = screen;
+        }
+
+        protected override BelowMode BelowMode => _screen.BelowMode;
+
+        protected override async UniTask<string> RunAsync(
+            string args,
+            CancellationToken cancellationToken
+        )
+        {
+            await ShowAsync(NextLayer, _screen, args);
+            return await _screen.Finished.AttachExternalCancellation(cancellationToken);
+        }
+
+        private readonly ProbeScreen _screen;
     }
 
     /// <summary>
@@ -226,11 +244,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary> 1つの Layer に出す（テストから呼べるようにしたもの） </summary>
-        public UniTask Show<TArgs, TResult>(
-            Layer layer,
-            Screen<TArgs, TResult> screen,
-            TArgs args = default!
-        )
+        public UniTask Show<TArgs>(Layer layer, Screen<TArgs> screen, TArgs args = default!)
         {
             return ShowAsync(layer, screen, args);
         }
@@ -245,17 +259,6 @@ namespace Lilja.ScreenManagement.Tests
         public UniTask ShowWith(ITransition? transition, params ScreenAssignment[] assignments)
         {
             return ShowAsync(transition, assignments);
-        }
-
-        /// <summary> 出して、結果を待って、閉じる（テストから呼べるようにしたもの） </summary>
-        public UniTask<TResult> ShowAndWait<TArgs, TResult>(
-            Layer layer,
-            Screen<TArgs, TResult> screen,
-            TArgs args = default!,
-            CancellationToken cancellationToken = default
-        )
-        {
-            return ShowAndWaitAsync(layer, screen, args, cancellationToken);
         }
 
         /// <summary> Layer の Screen を閉じる（テストから呼べるようにしたもの） </summary>
@@ -363,30 +366,18 @@ namespace Lilja.ScreenManagement.Tests
 
         public static implicit operator Layer(TestLayer layer) => layer._layer;
 
-        public ScreenAssignment With<TArgs, TResult>(
-            Screen<TArgs, TResult> screen,
-            TArgs args = default!
-        )
+        public ScreenAssignment With<TArgs>(Screen<TArgs> screen, TArgs args = default!)
         {
             return _layer.With(screen, args);
         }
 
-        public UniTask ShowAsync<TArgs, TResult>(
-            Screen<TArgs, TResult> screen,
+        public UniTask ShowAsync<TArgs>(
+            Screen<TArgs> screen,
             TArgs args = default!,
             ITransition? transition = null
         )
         {
             return _session.ShowWith(transition, With(screen, args));
-        }
-
-        public UniTask<TResult> CallAsync<TArgs, TResult>(
-            Screen<TArgs, TResult> screen,
-            TArgs args = default!,
-            CancellationToken cancellationToken = default
-        )
-        {
-            return _session.ShowAndWait(_layer, screen, args, cancellationToken);
         }
 
         public UniTask CloseAsync()

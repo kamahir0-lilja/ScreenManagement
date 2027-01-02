@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
@@ -9,6 +10,8 @@ namespace SocialGameSample
     {
         // 先に読み込むときにも使う
         public const string PrefabKey = "SocialGameSample/BattleResult";
+
+        public event Action? OkPressed;
 
         private bool _isWin;
 
@@ -24,7 +27,7 @@ namespace SocialGameSample
         {
             var view = Require<BattleResultView>();
             view.Message.text = _isWin ? "You Win!" : "You Lose...";
-            view.OkButton.onClick.AddListener(Complete);
+            view.OkButton.onClick.AddListener(() => OkPressed?.Invoke());
         }
     }
 }

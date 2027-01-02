@@ -35,7 +35,6 @@ namespace Lilja.ScreenManagement.Tests
                     "Session`2",
                     "ScreenBase",
                     "Screen`1",
-                    "Screen`2",
                     // 呼ぶ、並べる
                     "SessionRoot",
                     "SessionOptions",
@@ -79,9 +78,9 @@ namespace Lilja.ScreenManagement.Tests
             }
 
             CollectionAssert.AreEquivalent(
-                new Dictionary<Type, int> { [typeof(SessionBase)] = 3, [typeof(ScreenBase)] = 3 },
+                new Dictionary<Type, int> { [typeof(SessionBase)] = 2, [typeof(ScreenBase)] = 2 },
                 calls,
-                "呼ぶ口は、Session と Screen の中に、3つずつだけ"
+                "呼ぶ口は、Session と Screen の中に、2つずつだけ（結果のある Session と、無い Session）"
             );
         }
 
@@ -109,8 +108,8 @@ namespace Lilja.ScreenManagement.Tests
                     }
 
                     operations += method.IsFamily ? 1 : 0;
-                    Assert.IsTrue(
-                        !method.IsPublic || method.Name == "WaitForResultAsync",
+                    Assert.IsFalse(
+                        method.IsPublic,
                         $"{type.Name}.{method.Name} は、中からだけ使えるようにする"
                     );
                 }

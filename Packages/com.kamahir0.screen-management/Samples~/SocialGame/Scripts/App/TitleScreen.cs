@@ -7,11 +7,13 @@ namespace SocialGameSample
 {
     public sealed class TitleScreen : Screen<ValueTuple>
     {
+        public event Action? Pressed;
+
         protected override string GetPrefabKey(ValueTuple args) => "SocialGameSample/Title";
 
         protected override void OnPrefabInstantiated()
         {
-            Require<Button>().onClick.AddListener(Complete);
+            Require<Button>().onClick.AddListener(() => Pressed?.Invoke());
         }
     }
 }

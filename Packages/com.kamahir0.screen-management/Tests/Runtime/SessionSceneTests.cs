@@ -398,7 +398,7 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
                 var firstScene = lower.Scene;
 
-                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                 var upperTask = upper.CallAsync(lower, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
 
@@ -448,7 +448,7 @@ namespace Lilja.ScreenManagement.Tests
                 // 利用者が、Session のシーンに自分で置いた物
                 var extra = TestSceneLoader.AddRoot(firstScene, "Extra");
 
-                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                 var upperTask = upper.CallAsync(lower, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
                 await UniTask.Yield();
@@ -542,6 +542,92 @@ namespace Lilja.ScreenManagement.Tests
 
                 lowerRelease.TrySetResult("end");
                 await TestAsync.Result(lowerTask, "背後の結果");
+            });
+
+        /// <summary>
+        /// README の「Session に起きたことは、出ている Screen に届く」の表と、同じ順になることを確かめる。
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Session_events_reach_its_screens_in_documented_order() =>
+            UniTask.ToCoroutine(async () =>
+            {
+                var log = new EventLog();
+                var context = TestContext.Create();
+                var release = new UniTaskCompletionSource<string>();
+                var back = new ProbeScreen("Back", log);
+                var front = new ProbeScreen("Front", log);
+                var session = Waiting(
+                    release,
+                    s =>
+                    {
+                        var layer = s.NewLayer();
+                        return s.ShowAll(layer.With(back, "b"), s.NewLayer().With(front, "f"));
+                    },
+                    scene: "World",
+                    log: log,
+                    name: "L"
+                );
+
+                void AssertLog(string what, params string[] expected)
+                {
+                    CollectionAssert.AreEqual(expected, log.Entries, $"{what}: {log}");
+                    log.Clear();
+                }
+
+                var task = session.CallAsync(context, "l");
+                await TestAsync.Until(() => log.Contains("Front:Enter(Opened)"), "表示");
+                AssertLog(
+                    "出す",
+                    "L:SceneLoaded",
+                    "Back:Initialize(b)",
+                    "Back:Instantiated",
+                    "Front:Initialize(f)",
+                    "Front:Instantiated",
+                    "Back:Enter(Opened)",
+                    "Front:Enter(Opened)"
+                );
+
+                // 上の Session は、記録を混ぜないように、別の記録先を使う
+                var upper = new ProbeScreen("U", new EventLog()) { BelowMode = BelowMode.Unload };
+                var upperTask = upper.CallAsync(session, "u");
+                await TestAsync.Until(
+                    () => upper.HasPrefabInstance && !context.IsOperating,
+                    "上の表示"
+                );
+                AssertLog(
+                    "背後に回って、アンロードされる",
+                    "Front:Exit(Paused)",
+                    "Back:Exit(Paused)",
+                    "L:Paused",
+                    "Front:InstanceDestroy",
+                    "Back:InstanceDestroy",
+                    "L:SceneUnload"
+                );
+
+                upper.Finish("x");
+                await TestAsync.Result(upperTask, "上の結果");
+                AssertLog(
+                    "作り直されて、最前面に戻る",
+                    "L:SceneLoaded",
+                    "Back:Instantiated",
+                    "Front:Instantiated",
+                    "L:Resumed(reloaded)",
+                    "Back:Enter(Resumed,reloaded)",
+                    "Front:Enter(Resumed,reloaded)"
+                );
+
+                release.TrySetResult("end");
+                await TestAsync.Result(task, "結果");
+                AssertLog(
+                    "閉じる",
+                    "Front:Exit(Closed)",
+                    "Back:Exit(Closed)",
+                    "Front:InstanceDestroy",
+                    "Front:Dispose",
+                    "Back:InstanceDestroy",
+                    "Back:Dispose",
+                    "L:SceneUnload"
+                );
             });
 
         [UnityTest]
@@ -688,7 +774,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(100, session.Part<Canvas>().sortingOrder, "シーンの Canvas");
                 Assert.AreEqual(200, screen.Canvases[0].sortingOrder, "Screen の Canvas");
 
-                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                 var upperTask = upper.CallAsync(session, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
                 Assert.IsNull(screen.Root, "背後は、アンロードされている");
@@ -960,7 +1046,7 @@ namespace Lilja.ScreenManagement.Tests
             await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
 
             // 背後をアンロードする Session を重ね、戻るときのシーンの読み直しを失敗させる
-            var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+            var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
             var upperTask = upper.CallAsync(lower, "u");
             await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
             context.Scenes().Failures["World"] = new InvalidOperationException("restore failed");
@@ -1623,7 +1709,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual(1, context.Prefabs().LoadCountOf("Hud7"));
 
                 // 背後でアンロードされて、最前面に戻る
-                var upper = new ProbeScreen("U", log) { AloneMode = BelowMode.Unload };
+                var upper = new ProbeScreen("U", log) { BelowMode = BelowMode.Unload };
                 var upperTask = upper.CallAsync(session, "u");
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "上の表示");
                 Assert.IsFalse(session.Screen.HasPrefabInstance);

@@ -7,7 +7,7 @@ Unity の画面遷移を、関数の呼び出しのように書くためのパ�
 呼ばれる画面は、どこから呼ばれたかを知らずに、自分のことだけを書けます。待っている間は、背後の画面のシーンとプレハブをアンロードして、メモリを空けることもできます。
 
 ```csharp
-var stageId = await CallAsync(new TitleScreen(), "はじめる", cancellationToken);
+var stageId = await CallAsync(new TitleSession(), "はじめる", cancellationToken);
 var won = await CallAsync(new BattleSession(), stageId, cancellationToken);
 ```
 
@@ -49,10 +49,9 @@ Unity 7（7000.0）以降と、[UniTask](https://github.com/Cysharp/UniTask) 2.5
 
 | 言葉 | 意味 |
 | --- | --- |
-| Session | 呼んで結果を待つ単位。シーンを1つ持つ。呼ぶと、スタックの一番上に入る |
-| Screen | Session の中に出す画面。プレハブを1つ持つ |
+| Session | 引数を渡して呼び、結果を待つ単位。シーンを1つ持つ。呼ぶと、スタックの一番上に入る |
+| Screen | Session の中に出す画面。プレハブを1つ持つ。起きたことを、Session に知らせる |
 | Layer | 重なりの位置。スタック全体で、奥から何段目か、だけを表す値。この README では「段」とも書く。1つの段に、Session のシーンか、Screen が1つ入る。Unity の GameObject のレイヤーとは別の物 |
-| 単独で呼ぶ | Screen を `CallAsync` に渡すこと。その Screen だけを出す Session が作られ、スタックに入る |
 | スタック | Session が積み重なったもの |
 | ルート | スタックの一番下の Session |
 | 最前面の Session | スタックの一番上 |
@@ -70,12 +69,14 @@ Session と Screen は、MonoBehaviour ではなく、普通の C# のクラス�
 
 画面（Session と Screen）は、次のように生きます。
 
-- **Session は、呼ばれてから、結果を返すまで生きます。** 出ている Screen の一覧を持ちます（`Screens`。奥から手前の順）。
-- **Screen は、Layer に出てから、閉じるまで生きます。** 属する Session と、出ている Layer は、その間ずっと同じです。閉じるのは、Session が Screen を閉じるか入れ替えたときと、Session が終わったときです。
+- **Session は、呼ばれてから、結果を返すまで生きます。** 引数を渡して呼び、中身（`RunAsync`）が終わると、結果を返して消えます。結果を返すのは、Session だけです。
+- **Screen は、Session が出している間だけ、そこにあります。** 自分では終わりません。Session が閉じるか入れ替えたときと、Session が終わったときに、閉じます。属する Session と、出ている Layer は、その間ずっと同じです。ヘッダーや HUD のように、Session と始まりも終わりも同じ Screen もあれば、ポップアップのように、途中で出て閉じる Screen もあります。
+- **Screen は、起きたことを Session に知らせるだけです。** 次にどうするかは、Session が決めます。
 - **Layer は、画面ではなく、ただの位置です。** 作る、閉じる、はありません。
 - **シーンとインスタンスは、画面の見た目です。** 背後にいる間に、メモリを空けるためにアンロードされることがあります。その間も画面は出たままで、最前面に戻ると、見た目だけが再生成されます。
-- **結果は、画面の仕事が終わったときに、1回だけ返します。** Session が Layer に出した Screen は、結果を返しただけでは閉じず、出たままです。単独で呼んだ Screen は、結果を返すと閉じます。
 - **Session と Screen は、使い捨てです。** 閉じた物と、出すのに失敗した物は、もう一度使えません。そのたびに、新しく `new` します。
+
+Session に起きたこと（背後に回る、最前面に戻る、閉じるなど）は、出ている Screen にも届きます。順は[フックの一覧](#フックの一覧)にあります。
 
 重いプレハブを早めに読み込んでおく[先読み](#先読み)もあります。読み込むのはアセットだけで、画面は作りません。
 
@@ -110,24 +111,42 @@ public sealed class AppSession : Session<ValueTuple>
 {
     protected override async UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
     {
-        // TitleScreen は、次の節で書く
-        var stageId = await CallAsync(new TitleScreen(), "はじめる", cancellationToken);
+        // TitleSession は、次の節で書く
+        var stageId = await CallAsync(new TitleSession(), "はじめる", cancellationToken);
         Debug.Log($"ステージ {stageId} を始める");
     }
 }
 ```
 
 - 最初のシーンは、アンロードされずに残ります。EventSystem のように、どの画面でも使う物は、このシーンに置きます。AudioListener も、このシーンだけに置きます。
-- `CallAsync` を呼べるのは、Session と Screen の中からだけです。呼ぶ Session と Screen は、そのたびに `new` します。
+- `CallAsync` を呼べるのは、Session と Screen の中からだけです。呼ぶ Session は、そのたびに `new` します。
 - 同時に動かすルートは、1つにしてください。作り直すときは、上の例のようにトークンを渡して、前のルートを終わらせます。終わらせずに捨てたルートの物は、メモリに残ります。
 
-### プレハブだけの画面
+### 画面を1つ出す
 
-`Screen<引数, 結果>` を継承します。
+`Session<引数, 結果>` を継承し、中身を `RunAsync` に書きます。戻り値が結果になります。画面は、`Screen<引数>` を継承して書き、Session が出します。
 
 ```csharp
-public sealed class TitleScreen : Screen<string, int>
+// Session。画面を1つ出して、ボタンが押されたら、結果を返して閉じる
+public sealed class TitleSession : Session<string, int>
 {
+    protected override async UniTask<int> RunAsync(string label, CancellationToken cancellationToken)
+    {
+        var selected = new UniTaskCompletionSource<int>();
+        var title = new TitleScreen();
+        title.StartPressed += stageId => selected.TrySetResult(stageId);
+
+        await ShowAsync(NextLayer, title, label);
+        // 返すと、タイトルも一緒に閉じて、呼んだ側の await が再開する
+        return await selected.Task.AttachExternalCancellation(cancellationToken);
+    }
+}
+
+// Session の中に出す画面。押されたことを知らせるだけで、次にどうなるかは知らない
+public sealed class TitleScreen : Screen<string>
+{
+    public event Action<int>? StartPressed;
+
     private string _label = "";
 
     protected override string GetPrefabKey(string label) => "Screens/Title";
@@ -143,8 +162,7 @@ public sealed class TitleScreen : Screen<string, int>
     {
         var view = Require<TitleView>();
         view.Label.text = _label;
-        // 結果を返す。この画面が閉じて、呼んだ側の await が再開する
-        view.StartButton.onClick.AddListener(() => Complete(3));
+        view.StartButton.onClick.AddListener(() => StartPressed?.Invoke(3));
     }
 }
 
@@ -165,10 +183,11 @@ public sealed class TitleView : MonoBehaviour
 これで、最初のシーンを再生すると、タイトルが出ます。
 
 - `Require<T>()` は、インスタンスの中からコンポーネントを探します。見つからなければ例外になります。
-- 結果は `Complete(結果)`、失敗は `Fail(例外)`、取り消しは `Cancel()` で返します。結果が要らない画面は、`Screen<引数>` を継承し、`Complete()` で終わりを知らせます。
-- **結果を返すのは、画面の仕事が終わったときだけにします。** ボタンが押されたことを知らせる物ではありません。途中の確認や、ほかの画面を呼ぶことは、その画面が自分で行います。
-- 次の画面に代わって閉じるときは、画面の仕事は終わっているので、行き先を結果で返します。出たまま Session に知らせるには、C# のイベントか、作るときに渡したメソッドを使います。
-- Screen の中からも、別の画面を呼べます。ボタンから呼ぶときは、次のように書きます。
+- 引数は、`InitializeAsync` と `GetPrefabKey` に届きます。引数や結果が要らなければ、引数の型は `ValueTuple` にし、結果の型は書きません（`Session<引数>`）。
+- **画面で起きたことを Session に知らせる方法は、決めていません。** この README は、C# の `event` で書いています。pub/sub でも、Session のメソッドを渡す形でも、プロジェクトに合う物を使ってください。
+- **待つときは、`RunAsync` に渡されたトークンを、上の例のように付けます。** 付けないと、知らせが来ないまま Session が閉じたときに、待っている処理が終わりません。待っている Screen が、Session より先に閉じることもあるなら、代わりに `screen.LifetimeToken` を付けます。Screen が閉じると、待っている所に `OperationCanceledException` が届きます。
+- 続けて呼ぶ Session（上の `AppSession`）は、自分では何も出さないようにします。何か出していると、呼んだ画面が閉じて次を呼ぶまでの間に、それが一瞬見えます。
+- Screen の中からも、Session を呼べます。ボタンから呼ぶときは、次のように書きます。
 
 ```csharp
 view.MenuButton.onClick.AddListener(() => OpenMenuAsync().Forget());
@@ -183,11 +202,11 @@ private async UniTaskVoid OpenMenuAsync()
 }
 ```
 
-- ボタンから始めた処理の例外は、この画面の結果を待っている側には届かず、ログに出ます。画面はそのまま使えます。画面を終わらせるなら、受け止めて `Fail` で返します。
+- ボタンから始めた処理の例外は、`RunAsync` には届かず、ログに出ます。Session は、そのまま続きます。ただし、Layer の Screen を入れ替える途中で失敗すると、前の Screen はもう閉じているので、その Layer は空になります（プレハブを読み込めなかったときだけは、前の Screen が残ります）。Session を終わらせるなら、受け止めて、`RunAsync` が待っている物に `TrySetException` で渡します。
 
-### シーンを持つ画面
+### シーンを持つ Session
 
-`Session<引数, 結果>` を継承し、中身を `RunAsync` に書きます。戻り値が結果になります。
+シーンを持つ Session は、`GetSceneName` でシーンの名前を返します。
 
 ```csharp
 public sealed class BattleSession : Session<int, bool>
@@ -235,74 +254,123 @@ var won = await CallAsync(new BattleSession(), stageId, cancellationToken);
 ```csharp
 public sealed class MenuSession : Session<ValueTuple>
 {
+    private readonly UniTaskCompletionSource _quit = new();
+
+    // RunAsync の最初で決める
+    private Layer _contentLayer;
+
+    // 画面が切り替わる途中か、確認が出ているときは、ボタンが押されても何もしない
+    private bool IsBusy =>
+        Context is not { IsOperating: false } || Screens is [.., ConfirmScreen];
+
     protected override async UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
     {
         // 重なりの位置を決める。ヘッダーは、中身の1つ手前
-        var content = NextLayer;
-        var header = content.Next;
+        _contentLayer = NextLayer;
+        var headerLayer = _contentLayer.Next;
 
         // 2つの Layer に、まとめて出す
-        var top = new MenuTopScreen(ConfirmAsync);
-        await ShowAsync(content.With(top), header.With(new MenuHeaderScreen(), "メニュー"));
+        await ShowAsync(
+            _contentLayer.With(CreateTop()),
+            headerLayer.With(new MenuHeaderScreen(), "メニュー")
+        );
+        await _quit.Task.AttachExternalCancellation(cancellationToken);
+    }
 
-        while (await top.WaitForResultAsync(cancellationToken) == MenuChoice.Character)
+    private MenuTopScreen CreateTop()
+    {
+        var top = new MenuTopScreen();
+        top.CharacterPressed += ShowCharacter;
+        top.QuitPressed += () => QuitAsync().Forget();
+        return top;
+    }
+
+    // 中身だけを入れ替える。ヘッダーは出たまま
+    private void ShowCharacter()
+    {
+        var character = new CharacterScreen();
+        character.BackPressed += () => ShowContent(CreateTop());
+        ShowContent(character);
+    }
+
+    private void ShowContent(Screen<ValueTuple> screen)
+    {
+        if (!IsBusy)
         {
-            // content だけを入れ替える。ヘッダーは出たまま
-            var character = new CharacterScreen();
-            await ShowAsync(content, character);
-            await character.WaitForResultAsync(cancellationToken);
-
-            top = new MenuTopScreen(ConfirmAsync);
-            await ShowAsync(content, top);
+            ShowAsync(_contentLayer, screen).Forget();
         }
     }
 
-    // ポップアップを重ねるのは Session なので、画面に、このメソッドを渡す
-    private async UniTask<bool> ConfirmAsync(string question, CancellationToken cancellationToken)
+    // 今の一番手前に確認を出して、答えが出たら閉じる
+    private async UniTaskVoid QuitAsync()
     {
-        // 画面が切り替わる途中か、もう確認が出ているときは、出さずに「いいえ」と答える
-        if (Context is not { IsOperating: false } || Screens is [.., ConfirmScreen])
+        if (IsBusy)
         {
-            return false;
+            return;
         }
 
-        // 今の一番手前に重ねて、答えを待つ。答えが出ると閉じる
-        return await ShowAndWaitAsync(NextLayer, new ConfirmScreen(), question, cancellationToken);
+        var layer = NextLayer;
+        var confirm = new ConfirmScreen();
+        await ShowAsync(layer, confirm, "やめますか？");
+        var isYes = await confirm.WaitForAnswerAsync(LifetimeToken);
+        // 別の操作の途中に答えが来たら、終わるのを待ってから閉じる
+        await UniTask.WaitUntil(
+            () => IsTop && Context is { IsOperating: false },
+            cancellationToken: LifetimeToken
+        );
+        await CloseScreenAsync(layer);
+        if (isYes)
+        {
+            _quit.TrySetResult();
+        }
     }
 }
 
-public enum MenuChoice
+public sealed class MenuTopScreen : Screen<ValueTuple>
 {
-    Character,
-    Quit,
-}
-
-public sealed class MenuTopScreen : Screen<ValueTuple, MenuChoice>
-{
-    private readonly Func<string, CancellationToken, UniTask<bool>> _confirm;
-
-    public MenuTopScreen(Func<string, CancellationToken, UniTask<bool>> confirm)
-    {
-        _confirm = confirm;
-    }
+    public event Action? CharacterPressed;
+    public event Action? QuitPressed;
 
     protected override string GetPrefabKey(ValueTuple args) => "Screens/MenuTop";
 
     protected override void OnPrefabInstantiated()
     {
         var view = Require<MenuTopView>();
-        view.CharacterButton.onClick.AddListener(() => Complete(MenuChoice.Character));
-        view.QuitButton.onClick.AddListener(() => QuitAsync().Forget());
+        view.CharacterButton.onClick.AddListener(() => CharacterPressed?.Invoke());
+        view.QuitButton.onClick.AddListener(() => QuitPressed?.Invoke());
+    }
+}
+```
+
+確認のポップアップのように、答えが1つ決まったら閉じる小さな画面は、答えを待つメソッドを、その画面に書いておくと使いやすくなります。続けて使う画面は、上のように、イベントで知らせます。
+
+```csharp
+public sealed class ConfirmScreen : Screen<string>
+{
+    private readonly UniTaskCompletionSource<bool> _answer = new();
+    private string _question = "";
+
+    public UniTask<bool> WaitForAnswerAsync(CancellationToken cancellationToken) =>
+        _answer.Task.AttachExternalCancellation(cancellationToken);
+
+    protected override string GetPrefabKey(string question) => "Screens/Confirm";
+
+    protected override UniTask InitializeAsync(string question, CancellationToken cancellationToken)
+    {
+        _question = question;
+        return UniTask.CompletedTask;
     }
 
-    // 「いいえ」なら、この画面の仕事はまだ終わっていないので、結果は返さない
-    private async UniTaskVoid QuitAsync()
+    protected override void OnPrefabInstantiated()
     {
-        if (await _confirm("やめますか？", LifetimeToken))
-        {
-            Complete(MenuChoice.Quit);
-        }
+        var view = Require<ConfirmView>();
+        view.Question.text = _question;
+        view.YesButton.onClick.AddListener(() => _answer.TrySetResult(true));
+        view.NoButton.onClick.AddListener(() => _answer.TrySetResult(false));
     }
+
+    // 答えが出ないまま閉じても、待っている側を止めたままにしない
+    protected override void DisposeCore() => _answer.TrySetCanceled();
 }
 ```
 
@@ -312,17 +380,15 @@ public sealed class MenuTopScreen : Screen<ValueTuple, MenuChoice>
 | `layer.Next` | その1つ手前の段 |
 | `ShowAsync(layer, screen, args)` | Layer に Screen を出す。前からあった Screen は、閉じて破棄する |
 | `ShowAsync(a.With(...), b.With(...))` | 複数の Layer に、まとめて出す |
-| `screen.WaitForResultAsync(token)` | 出した Screen の結果を待つ。Screen は出たまま。もう一度待つと、同じ結果がすぐ届く |
-| `ShowAndWaitAsync(layer, screen, args, token)` | 出して、結果を待って、閉じる |
 | `CloseScreenAsync(layer)` | Layer に出ている Screen を、閉じて破棄する |
 | `Screens` | 出ている Screen の一覧。奥から手前の順 |
 
 **`NextLayer` は、読むだけでは進みません。** Screen を出すまで、何度読んでも同じ段です。いくつかの段を先に決めるときは、上の例のように `Next` でたどります。
 
-- `NextLayer` を2回読んで、別々に出すと、どちらも同じ段なので、後の Screen が前の Screen を閉じます。前の Screen の結果を待っていた所には `OperationCanceledException` が届くので、何も出ないまま Session が終わったように見えます。1回の `ShowAsync` にまとめて渡したときは、例外で分かります。
+- `NextLayer` を2回読んで、別々に出すと、どちらも同じ段なので、後の Screen が前の Screen を閉じます。例外にはならないので、前の Screen は、気付かないうちに消えます。その Screen の知らせを待っている処理は、`screen.LifetimeToken` を付けていなければ、止まったままになります。1回の `ShowAsync` にまとめて渡したときは、例外で分かります。
 - 中身だけを出した時点の `NextLayer` は、ヘッダー用に決めた段と同じです。先にそこへポップアップを出すと、ヘッダーを出したときに閉じます。中身とヘッダーは、上の例のように、先にまとめて出します。
 - Layer は、取った Session の中だけで使います。別の Session に渡しても、間違いだと分からないことがあります。
-- 出した Screen を後で閉じるときは、`screen.Layer` を使います。閉じた後は null になるので、後から同じ段に出た別の Screen を、間違って閉じません。
+- 出した Screen を、しばらく後に閉じるときは、`screen.Layer` を使います。閉じた後は null になるので、後から同じ段に出た別の Screen を、間違って閉じません。上の例の確認は、先に閉じると待っている所がキャンセルになるので、取った Layer のままで閉じています。
 
 同じポップアップを二重に出したくないときは、上の例のように `Screens` で確かめます。`Screens is [.., ConfirmScreen]` は、一番手前が `ConfirmScreen` なら true です。
 
@@ -339,7 +405,7 @@ Session を呼ぶと、呼んだ側は背後に回ります。呼ばれた側が
 | 残る物 | 消える物 |
 | --- | --- |
 | Session と Screen の本体（C# のオブジェクト）と、そのフィールド | シーンと、プレハブのインスタンス |
-| `RunAsync` の中で結果を待っている `await` の続き | その上の MonoBehaviour と、その中で待っている処理 |
+| `RunAsync` の中で待っている `await` の続き | その上の MonoBehaviour と、その中で待っている処理 |
 | | シーンやプレハブに置いた DI のスコープと、そこから取り出した物 |
 
 最前面に戻るときに、シーンとインスタンスは再生成されます。中身は、最初に作ったときの状態です。ここから、次の決まりが出ます。
@@ -410,7 +476,17 @@ public sealed class FieldSession : Session<ValueTuple>
 | `OnPrefabInstanceDestroy` | インスタンスを破棄する直前 | 触れる |
 | `DisposeCore` | Screen が破棄されるときに1回 | もう無い |
 
-- フックの中から、画面を呼ぶ、出す、閉じる、はできません。
+Session に起きたことは、出ている Screen にも、次の順で届きます。フックは1つずつ呼ばれ、待てるフックは、終わるのを待ってから次へ進みます。
+
+| 起きたこと | 届く順 |
+| --- | --- |
+| 背後に回る | 手前の Screen から順に `ExitAsync`（`Paused`）、最後に Session の `OnPausedAsync` |
+| 背後でアンロードされる | 手前の Screen から順に `OnPrefabInstanceDestroy`、最後に Session の `OnSceneUnload` |
+| 再生成される | 最初に Session の `OnSceneLoaded`、奥の Screen から順に `OnPrefabInstantiated` |
+| 最前面に戻る | 最初に Session の `OnResumedAsync`、奥の Screen から順に `EnterAsync`（`Resumed`） |
+| 閉じる | 手前の Screen から順に `ExitAsync`（`Closed`）。その後、手前の Screen から1つずつ、`OnPrefabInstanceDestroy` と `DisposeCore`。最後に Session の `OnSceneUnload` |
+
+- フックの中から、画面を呼ぶ、出す、閉じる、はできません。フックの中で出した知らせも、受け取った側の続きは、同じフックの中で走ります。続きで画面を替えるなら、前の操作が終わるのを待ってから始めます（[知っておくこと](#知っておくこと)）。
 - 背後に回ったまま閉じるときは、`OnResumedAsync` と `ExitAsync(Closed)` は届きません。片付けは `OnSceneUnload`、`OnPrefabInstanceDestroy`、`DisposeCore` に書きます。
 - 寿命に合わせて止めたい処理には、`LifetimeToken`（Session や Screen が閉じるまで）、`SceneToken`（今のシーンがあるまで）、`PrefabInstanceToken`（今のインスタンスがあるまで）を渡します。
 
@@ -424,11 +500,8 @@ public sealed class FieldSession : Session<ValueTuple>
 | `Unload` | シーンとインスタンスをアンロードする。閉じると再生成する | メモリを多く使う画面 |
 
 ```csharp
-// Session では
+// 呼ばれる Session の中
 protected override BelowMode BelowMode => BelowMode.Unload;
-
-// 単独で呼ぶ Screen では
-protected override BelowMode BelowModeWhenCalledAlone => BelowMode.Unload;
 ```
 
 - どちらでも、背後の UI とコライダーは押せなくなります（背後の退場と、画面を隠す演出が終わったところで、レイキャスターを切り、UI の選択を外します）。キーやパッドを直接読む処理は、`OnPausedAsync` か `ExitAsync` で自分で止めてください。
@@ -458,7 +531,7 @@ await SessionRoot.RunAsync(new AppSession(), options: options, cancellationToken
 - 画面を隠す `OutAsync` と、見せる `InAsync` の2つを書きます。最初のシーンに置いた、全画面の Canvas の透明度を変えるのが簡単です。
 - 実装の例は、サンプルの `Fade.cs` にあります。
 - 演出の Canvas の `sortingOrder` は 32700 以上にします。それより下は、各画面の描画の順に使われます。
-- 演出を画面ごとに変えるには、`Transition`（単独で呼ぶ Screen では `TransitionWhenCalledAlone`）を上書きします。`ITransition.None` を返すと、演出なしになります。
+- 演出を画面ごとに変えるには、Session の `Transition` を上書きします。`ITransition.None` を返すと、演出なしになります。
 - Layer の Screen の入れ替えでは、演出は使われません。使うときは `ShowAsync(transition, layer.With(...))` と書きます。
 - 演出を使わないと、画面が切り替わる間に、何も無い画面が見えることがあります。
 
@@ -507,7 +580,26 @@ await ShowAsync(NextLayer, new BattleHudScreen(() => Require<BattleScope>()), st
 
 ## 知っておくこと
 
-- **操作は1つずつ行います。** 画面を呼ぶ、出す、閉じる、の途中に別の操作をすると、`ScreenOperationException` になります。演出の途中にボタンを押されて起きることもあるので、演出の Canvas で入力を遮っておくと安全です。演出の無い切り替えと、キーやパッドの決定は、それでは防げません。ボタンから操作を始める所では、`Context is { IsOperating: false }`（操作の途中ではない）を確かめてから始めます。
+- **操作は1つずつ行います。** 画面を呼ぶ、出す、閉じる、の途中に別の操作をすると、`ScreenOperationException` になります。
+- **連打の防ぎ方は、プロジェクトのやり方に任せています。** ボタンは、演出の途中にも、続けて2回も押されます。このパッケージは、ぶつかった操作を断るだけで、待たせたり、捨てたりはしません。
+  - 途中の押下を捨てるなら、`Context is { IsOperating: false }`（操作の途中ではない）を確かめてから始めます。この README の例は、この形です。
+  - 演出の Canvas で入力を遮っておくと、演出の途中は押せません。演出の無い切り替えと、キーやパッドの決定は、それでは防げません。
+  - 前の処理が終わるまで次の押下を受け付けない仕組み（R3 など）を使っているなら、それに任せる手もあります。このパッケージと組み合わせた動作は、確かめていません。
+  - 捨てられては困る操作（答えの出た確認を閉じるなど）は、前の操作が終わるのを待ってから始めます。同時にいくつ待っていても、1つずつ始まります。`IsTop` も見るのは、背後に回っている間は、操作の途中でなくても断られるからです。
+
+  ```csharp
+  // Session の中。サーバーからの知らせなど、いつ来るか分からない物を出す
+  private async UniTask ShowNoticeAsync(string message)
+  {
+      await UniTask.WaitUntil(
+          () => IsTop && Context is { IsOperating: false },
+          cancellationToken: LifetimeToken
+      );
+      // 待っている間に、ほかの画面が出ているかもしれないので、NextLayer は、待った後に読む
+      await ShowAsync(NextLayer, new NoticeScreen(), message);
+  }
+  ```
+
 - **背後の Session は操作できません。** タイトルへ戻るときのように、まとめて閉じるには、呼ぶときに渡したトークンをキャンセルします。上から順に閉じます。
 
   ```csharp
@@ -523,6 +615,7 @@ await ShowAsync(NextLayer, new BattleHudScreen(() => Require<BattleScope>()), st
   }
   ```
 
+- **時間切れで待つのをやめるには、UniTask の `CancelAfterSlim` を使います。** `CancellationTokenSource.CancelAfter` は、別のスレッドでキャンセルするので、待っていた所の続きも、そのスレッドで走ることがあります。
 - **例外は、呼んだ側の `await` に届きます。** 開けなかった Session はスタックに残らず、呼んだ側は続けられます。画面を隠す演出を使っていて、呼んだ側がシーンもプレハブも出していなければ、次に何かを出すか、呼んだ側が閉じるまで、画面は隠れたままです。閉じる、背後に回る、最前面に戻る、の途中のフックの例外は、ログに出るだけです。
 - **戻るときの再生成に失敗すると、ログに出して、シーンやインスタンスが無いまま再開します。** その間、`HasPrefabInstance` は false になり、`Require<T>()` は例外になります。シーンは、次に Screen を出すときに、もう一度読み込みます。シーンは戻ってインスタンスだけが無い Screen は、新しく作って出し直してください。
 - **Canvas の `sortingOrder` は、このパッケージが付け直します。** プレハブやシーンの中での、Canvas どうしの重なり方は変わりません。
@@ -534,7 +627,7 @@ await ShowAsync(NextLayer, new BattleHudScreen(() => Require<BattleScope>()), st
 - **アクティブなシーンは、一番上にある、シーンのアセットを持つ Session のシーンになります。** 照明の設定は、これに従います。
 - **どの画面でも出し続ける物（通信中の表示など）は、Session の外に置きます。** 最初のシーンか、`DontDestroyOnLoad` に置いた Canvas を使います。
 - **null になりうる物には、型に `?` が付いています。** 自分のファイルの先頭に `#nullable enable` と書くと、null かを確かめずに使った所に、警告が出ます。書かなければ、何も変わりません。
-  - 「戻る」のように、答えが無いこともある画面は、結果の型に `?` を付けます。ステージを選ぶ画面なら、`Screen<ValueTuple, Stage?>` です（`Stage` は、ステージを表す自分のクラス）。呼んだ側は、null かを確かめてから使うことになります。
+  - 「戻る」のように、答えが無いこともある Session は、結果の型に `?` を付けます。ステージを選ぶ Session なら、`Session<ValueTuple, Stage?>` です（`Stage` は、ステージを表す自分のクラス）。呼んだ側は、null かを確かめてから使うことになります。
   - 引数の型が参照型（`string` など）のときに、引数を省くと、null が渡ります。有効にしていれば、警告（CS8620）が出るので、引数を渡してください。もう出ている Screen をもう一度渡すときは、引数は使われないので、何を渡しても同じです。
   - この README の例は、有効にしても警告が出ません。`= null!` は、Inspector で、使う前に必ず値を入れるフィールドに付けています。
 - **`Layer` という名前の型が自分のプロジェクトにもあるときは、** 別の名前を付けて使います。ファイルの先頭に `using ScreenLayer = Lilja.ScreenManagement.Layer;` と書き、フィールドの型を `ScreenLayer` にします。`var content = NextLayer;` のように、型の名前を書かない所では、何もしなくてよいです。
@@ -551,7 +644,7 @@ public abstract class GameSession<TArgs, TResult> : Session<TArgs, TResult>
 }
 ```
 
-結果の無い `Session<TArgs>` と、単独で呼ぶ Screen（`BelowModeWhenCalledAlone`）にも、同じ物を用意します。
+結果の無い `Session<TArgs>` にも、同じ物を用意します。
 
 ここに無い細かい動作は、[仕様](https://github.com/kamahir0-lilja/ScreenManagement/tree/main/openspec/specs)と、コードの文書コメントにあります。
 

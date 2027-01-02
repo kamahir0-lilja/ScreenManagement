@@ -206,7 +206,7 @@ Screen が持てる Unity の側の物は、プレハブ1つでなければな�
 - **THEN** インスタンスは、所属する Session のシーンにいる。インスタンスのコンポーネントが最初に動く時点で、もうそのシーンにいる
 - **検証**: 自動 Prefab_is_instantiated_into_session_scene
 
-#### Scenario: プレハブのキーを返す Screen を、単独で呼ぶ
+#### Scenario: プレハブのキーを返す Screen を、出して閉じる
 
 - **WHEN** プレハブのキーを返す Screen を、単独で呼んで、閉じる
 - **THEN** 返したキーのプレハブから生成される。アセットの読み込みと解放は、1回ずつ行われる

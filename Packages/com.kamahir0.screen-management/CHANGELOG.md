@@ -10,19 +10,19 @@
 
 - **対応する Unity を、7（7000.0）以降にしました。** Unity 6 では動きません。UniTask は 2.5.11 以上が必要です（2.5.10 は Unity 7 でコンパイルできません）。
 - **呼んで待つ画面、グループ、フローを、Session にまとめました。**
-  - `Session<TArgs, TResult>` は、呼んで結果を待つ単位です。中身を `RunAsync` に書き、その戻り値が結果になります。
-  - `Screen<TArgs, TResult>` は、Session の Layer に出す画面です。単独で呼ぶこともできます。
+  - `Session<TArgs, TResult>` は、引数を渡して呼び、結果を待つ単位です。中身を `RunAsync` に書き、その戻り値が結果になります。結果を返すのは、Session だけです。
+  - `Screen<TArgs>` は、Session の Layer に出す画面です。Session が出している間だけあり、起きたことを知らせるだけです。結果は持ちません。知らせ方（C# のイベントなど）は、プロジェクトで選びます。
   - `Layer` は、重なりの位置です。奥から何段目か、だけを表す値で、`NextLayer`（今の一番手前の次の段）と `Next`（1つ手前の段）で決めて、Screen を1つずつ出します。共通の背景やヘッダーは、別の Layer に出します。今出ている Screen は、`Screens` で調べます。
   - Session は、呼ばれてから結果を返すまで、Screen は、Layer に出てから閉じるまで生きます。どちらも使い捨てで、閉じた Screen を、もう一度出すことはできません。
-  - Screen を出す、閉じる、出して待つ、の操作は、Session のメソッド（`ShowAsync`、`CloseScreenAsync`、`ShowAndWaitAsync`）です。Session の中からだけ呼べます。
-  - 結果の要らない Session と Screen は、`Session<TArgs>`、`Screen<TArgs>` と書けます。
+  - Screen を出す、閉じる、の操作は、Session のメソッド（`ShowAsync`、`CloseScreenAsync`）です。Session の中からだけ呼べます。
+  - 結果の要らない Session は、`Session<TArgs>` と書けます。
   - `AwaitableGameScreen`、`GameScreen`、`GameScreenGroup`、`GameFlow`、`GameScreenContext` は無くなりました。
 - **Session がシーンを持ち、Screen がプレハブを持つ形にしました。**
   - Session は、実行時に必ずシーンを1つ持ちます。`GetSceneName` で、引数からシーンの名前を決めて返すと、そのシーンを追加で読み込みます。返さない Session には、基盤が空のシーンを作ります。
   - Screen が持てるのは、プレハブだけです。`GetPrefabKey` で、引数からプレハブのキーを決めて返します。インスタンスは、所属する Session のシーンに置かれます。
   - シーンを動かすコードは、Session に書きます。Session に、シーンの前後のフック（`OnSceneLoaded` など）と、背後に回った・最前面に戻ったの通知（`OnPausedAsync`、`OnResumedAsync`）が届きます。
   - 公開の名前から「View」を無くしました。Screen のフックは `OnPrefabInstantiated`、`OnPrefabInstanceDestroy`、トークンは `PrefabInstanceToken` です。
-- **Session と Screen を呼べるのは、Session と Screen の中からだけです。** `CallAsync(new BattleSession(), args, cancellationToken)` と書きます。外から呼べるのは、ルートを呼ぶ `SessionRoot.RunAsync` だけです。
+- **Session を呼べるのは、Session と Screen の中からだけです。** `CallAsync(new BattleSession(), args, cancellationToken)` と書きます。外から呼べるのは、ルートを呼ぶ `SessionRoot.RunAsync` だけです。
 - **背後の Session の扱いは、呼ばれる側が選びます。** 非アクティブ化（既定）とアンロードの2つです。どちらも、Session のシーンごとに行います。以前は、画面の種類（シーンはアンロードする、プレハブは残す）で決まっていました。
 - **背後の Session は、既定で非アクティブになります。** 以前は、動き続けていました。
 - **背後の Session には、UI とレイキャストの入力が届きません。** 基盤が、背後の Session のシーンの中にあるレイキャスターを切り、最前面に戻ったときに元に戻します。以前は、上の画面ごとに、入力を遮る全画面の Graphic を置いていました。
@@ -47,7 +47,7 @@
 - 読み込んだ直後のフックの、待つ処理を書ける版（`OnPrefabInstantiatedAsync`、`OnSceneLoadedAsync`）。
 - コンポーネントを型で受け取る `Require<T>()`。Screen はインスタンスの中から、Session はシーンの中から受け取ります。見つからなければ、例外になります。
 - プレハブのアセットの先読み（`PreloadPrefabs(キーの並び)`）。読んだアセットは、先読みした Session が閉じると手放されます。
-- 公開 API の、null になりうるかの注釈。`#nullable enable` と書いたファイルでは、null かを確かめずに使った所に、警告が出ます。書いていないファイルには、影響しません。答えが無いこともある画面は、`Screen<ValueTuple, Stage?>` のように、結果に `?` を付けられます。
+- 公開 API の、null になりうるかの注釈。`#nullable enable` と書いたファイルでは、null かを確かめずに使った所に、警告が出ます。書いていないファイルには、影響しません。答えが無いこともある Session は、`Session<ValueTuple, Stage?>` のように、結果に `?` を付けられます。
 - サンプル「Basic」。起動、タイトル、メニュー（Layer の入れ替えと確認のポップアップ）の小さな例です。
 - サンプル「Social Game」。タブのあるアウトゲーム、ステージ選択、バトル、どこからでもホームへ戻る移動までの、実際のゲームに近い例です。
 - PlayMode テストを `Tests` に追加しました。テスト用のシーンも同梱しています。

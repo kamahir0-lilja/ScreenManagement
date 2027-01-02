@@ -9,10 +9,10 @@ namespace SocialGameSample
     // アプリ全体の流れ。タイトル、アウトゲーム、ログアウトしたらタイトル、と繰り返す。
     // 呼び出しの全体は、次のとおり
     //   AppSession
-    //     TitleScreen
+    //     TitleSession
     //     OutGameSession         HomeScreen、CharacterListScreen、ShopScreen などを、タブで入れ替える
     //       QuestSession         HomeScreen の「Play」から
-    //         StageSelectScreen
+    //         StageSelectSession
     //         BattleSession
     public sealed class AppSession(GoHomeButton goHomeButton) : Session<ValueTuple>
     {
@@ -23,7 +23,7 @@ namespace SocialGameSample
         {
             while (true)
             {
-                await CallAsync(new TitleScreen(), default, cancellationToken);
+                await CallAsync(new TitleSession(), default, cancellationToken);
                 await PlayAsync(new PlayerData(), cancellationToken);
             }
         }

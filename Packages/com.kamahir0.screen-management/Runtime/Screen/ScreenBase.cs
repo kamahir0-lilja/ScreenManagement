@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Lilja.ScreenManagement
 {
-    /// <summary> Screen の、引数と結果の型によらない部分。直接は継承しない </summary>
+    /// <summary> Screen の、引数の型によらない部分。直接は継承しない </summary>
     public abstract class ScreenBase
     {
         #region 状態
@@ -15,7 +15,7 @@ namespace Lilja.ScreenManagement
         public SessionContext? Context => Session?.Context;
 
         /// <summary> 属する Session。Layer に出ていなければ null </summary>
-        public SessionBase? Session => Layer == null ? null : Core.Session?.Owner;
+        public SessionBase? Session => Core.Session?.Owner;
 
         /// <summary> 出ている先の Layer。出ていなければ null </summary>
         public Layer? Layer => Core.Layer;
@@ -32,16 +32,6 @@ namespace Lilja.ScreenManagement
 
         /// <summary> プレハブのインスタンスのルート。無い間は null </summary>
         protected GameObject? PrefabInstance => Core.Instance;
-
-        #endregion
-
-        #region 宣言（上書きする）
-
-        /// <summary> 単独で呼んだときの、背後の Session の扱い。1回だけ読まれる </summary>
-        protected virtual BelowMode BelowModeWhenCalledAlone => BelowMode.Deactivate;
-
-        /// <summary> 単独で呼んだときに画面を隠す演出。null ならコンテキストの演出 </summary>
-        protected virtual ITransition? TransitionWhenCalledAlone => null;
 
         #endregion
 
@@ -107,22 +97,9 @@ namespace Lilja.ScreenManagement
                 .CallAsync(Session?.Core, session?.Bind(args), cancellationToken)
                 .AsUniTask();
 
-        /// <summary> 別の Screen を単独で呼び、結果を待つ </summary>
-        protected UniTask<TResult> CallAsync<TArgs, TResult>(
-            Screen<TArgs, TResult> screen,
-            TArgs args = default!,
-            CancellationToken cancellationToken = default
-        ) => SessionProcedures.CallAsync(Session?.Core, screen?.Bind(args), cancellationToken);
-
         #endregion
 
         #region 基盤から呼ぶ口
-
-        internal abstract void CancelPendingResult();
-
-        internal BelowMode GetBelowModeWhenCalledAlone() => BelowModeWhenCalledAlone;
-
-        internal ITransition? GetTransitionWhenCalledAlone() => TransitionWhenCalledAlone;
 
         internal UniTask InvokeOnPrefabInstantiatedAsync(CancellationToken cancellationToken) =>
             OnPrefabInstantiatedAsync(cancellationToken);

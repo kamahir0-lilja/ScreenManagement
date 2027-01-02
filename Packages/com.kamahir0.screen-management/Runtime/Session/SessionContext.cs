@@ -30,17 +30,11 @@ namespace Lilja.ScreenManagement
         private readonly List<SessionCore> _stack = new();
         private readonly List<SessionBase> _sessions = new();
         private string? _operation;
-        private static int _sceneSerial;
+        private static int _lastSceneNumber;
 
         internal IReadOnlyList<SessionCore> Stack => _stack;
 
         internal SessionCore? Top => _stack.Count > 0 ? _stack[^1] : null;
-
-        /// <summary> 始まった操作の通し番号 </summary>
-        internal int OperationSerial { get; private set; }
-
-        /// <summary> 今の操作の通し番号。操作の途中でなければ 0 </summary>
-        internal int RunningOperationSerial => IsOperating ? OperationSerial : 0;
 
         /// <summary> 今、画面を隠している演出。隠していなければ null </summary>
         internal ITransition? HidingTransition { get; set; }
@@ -90,14 +84,13 @@ namespace Lilja.ScreenManagement
             }
 
             _operation = name;
-            OperationSerial++;
             return new OperationScope(this);
         }
 
         // コンテキストをまたいで数える。同じ名前のシーンは、作れないため
         // 経緯: session-scene / テスト: Two_contexts_can_hold_sessions_at_the_same_time
         internal static string NextSceneName(string label) =>
-            $"{label}#{Interlocked.Increment(ref _sceneSerial)}";
+            $"{label}#{Interlocked.Increment(ref _lastSceneNumber)}";
 
         internal readonly struct OperationScope : IDisposable
         {

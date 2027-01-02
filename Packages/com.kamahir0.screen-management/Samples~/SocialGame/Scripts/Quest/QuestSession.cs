@@ -14,7 +14,7 @@ namespace SocialGameSample
             CancellationToken cancellationToken
         )
         {
-            var stage = await CallAsync(new StageSelectScreen(), default, cancellationToken);
+            var stage = await CallAsync(new StageSelectSession(), default, cancellationToken);
             if (stage == null)
             {
                 return;
