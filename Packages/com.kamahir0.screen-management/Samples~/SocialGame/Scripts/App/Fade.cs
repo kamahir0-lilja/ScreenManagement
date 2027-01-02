@@ -32,7 +32,7 @@ namespace SocialGameSample
                 _group.blocksRaycasts = _group.alpha > 0f;
                 if (_group.alpha == alpha)
                 {
-                    // 次のフレームまで待たない。待つと、画面は押せるのに、まだ誰も答えを待っていない時間ができる
+                    // 次のフレームまで待たない。待つと、画面は見えて押せるのに、まだ切り替えの途中という時間ができる
                     return;
                 }
                 await UniTask.Yield();

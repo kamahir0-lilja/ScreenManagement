@@ -13,7 +13,7 @@ namespace SocialGameSample
     }
 
     // 枠を出したまま、タブで中身を入れ替える画面。ログアウトすると閉じる。共通の背景は、シーンの Canvas にある。
-    // タブの中の流れは、HomeTab、CharacterTab、ShopTab に分けて書く
+    // ここに書くのは、どの画面を出すかだけ。画面の中で起きることは、それぞれの画面に書く
     public sealed class OutGameSession(PlayerData player) : Session<ValueTuple>
     {
         private SessionLayer _contentLayer;
@@ -22,31 +22,6 @@ namespace SocialGameSample
         private FrameScreen _frame;
         private OutGameTab _tab;
         private CancellationTokenSource _tabChange;
-
-        // タブに渡す操作。Screen を出す操作は、Session の中からしか呼べないので、タブに要る物だけを公開する
-
-        // 中身を入れ替えて、答えを待つ。答えが出ても、次の中身が出るまで、出したままにする
-        public async UniTask<TResult> ShowContentAsync<TArgs, TResult>(
-            Screen<TArgs, TResult> screen,
-            TArgs args,
-            CancellationToken cancellationToken
-        )
-        {
-            // 最初の中身と枠を、一緒に出す。2回目からは、枠はもう出ているので、中身だけが入れ替わる
-            await ShowAsync(_contentLayer.With(screen, args), _frameLayer.With(_frame));
-            return await screen.WaitForResultAsync(cancellationToken);
-        }
-
-        public UniTask<bool> ConfirmAsync(string message, CancellationToken cancellationToken) =>
-            ShowAndWaitAsync(
-                _popupLayer,
-                new ConfirmScreen(),
-                new ConfirmArgs(message),
-                cancellationToken
-            );
-
-        public UniTask PlayQuestAsync(CancellationToken cancellationToken) =>
-            CallAsync(new QuestSession(player), default, cancellationToken);
 
         protected override string GetSceneName(ValueTuple args) => "SocialGameOutGame";
 
@@ -75,13 +50,15 @@ namespace SocialGameSample
                     {
                         case OutGameTab.Home:
                             // ホームが終わるのは、ログアウトしたとき
-                            await new HomeTab(this, player).RunAsync(tabChange.Token);
+                            var home = new HomeScreen(player, ConfirmAsync);
+                            await ShowContentAsync(home, default, tabChange.Token);
                             return;
                         case OutGameTab.Character:
-                            await new CharacterTab(this, player).RunAsync(tabChange.Token);
+                            await ShowCharactersAsync(tabChange.Token);
                             break;
                         case OutGameTab.Shop:
-                            await new ShopTab(this, player).RunAsync(tabChange.Token);
+                            var shop = new ShopScreen(player, ConfirmAsync);
+                            await ShowContentAsync(shop, default, tabChange.Token);
                             break;
                     }
                 }
@@ -92,9 +69,70 @@ namespace SocialGameSample
             }
         }
 
-        // 今のタブの流れを、どこで待っていてもやめさせる
+        // 一覧、詳細、強化と、奥へ進む。前の画面に戻るのは、次の画面が終わったとき
+        private async UniTask ShowCharactersAsync(CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                var list = new CharacterListScreen(player);
+                var character = await ShowContentAsync(list, default, cancellationToken);
+                // 詳細で「Enhance」なら奥へ進み、「Back」なら一覧へ戻る
+                while (
+                    await ShowContentAsync(
+                        new CharacterDetailScreen(),
+                        character,
+                        cancellationToken
+                    )
+                )
+                {
+                    var enhance = new CharacterEnhanceScreen(player, ConfirmAsync);
+                    await ShowContentAsync(enhance, character, cancellationToken);
+                }
+            }
+        }
+
+        // 中身を入れ替えて、終わるのを待つ。終わっても、次の中身が出るまで、出したままにする
+        private async UniTask<TResult> ShowContentAsync<TArgs, TResult>(
+            Screen<TArgs, TResult> screen,
+            TArgs args,
+            CancellationToken cancellationToken
+        )
+        {
+            // 最初の中身と枠を、一緒に出す。2回目からは、枠はもう出ているので、中身だけが入れ替わる
+            await ShowAsync(_contentLayer.With(screen, args), _frameLayer.With(_frame));
+            return await screen.WaitForResultAsync(cancellationToken);
+        }
+
+        // 確認を出して、答えを待つ。ポップアップの Layer は Session が持つので、中身の画面に、このメソッドを渡す
+        private async UniTask<bool> ConfirmAsync(
+            string message,
+            CancellationToken cancellationToken
+        )
+        {
+            // 画面が切り替わる途中か、もう確認が出ているときは、出さずに「No」と答える
+            if (Context.IsOperating || _popupLayer.Current != null)
+            {
+                return false;
+            }
+
+            var args = new ConfirmArgs(message);
+            return await ShowAndWaitAsync(
+                _popupLayer,
+                new ConfirmScreen(),
+                args,
+                cancellationToken
+            );
+        }
+
+        // 今のタブを、どこで待っていてもやめさせる
         private void ChangeTab(OutGameTab tab)
         {
+            // 画面が切り替わる途中に押されたら、何もしない
+            if (Context.IsOperating)
+            {
+                return;
+            }
+
             _tab = tab;
             _tabChange.Cancel();
         }

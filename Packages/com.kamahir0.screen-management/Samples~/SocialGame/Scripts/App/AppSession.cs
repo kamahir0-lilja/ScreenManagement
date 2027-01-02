@@ -9,8 +9,8 @@ namespace SocialGameSample
     // 呼び出しの全体は、次のとおり
     //   AppSession
     //     TitleScreen
-    //     OutGameSession         HomeTab、CharacterTab、ShopTab の3つのタブ
-    //       QuestSession         ホームの「Play」から
+    //     OutGameSession         HomeScreen、CharacterListScreen、ShopScreen などを、タブで入れ替える
+    //       QuestSession         HomeScreen の「Play」から
     //         StageSelectScreen
     //         BattleSession
     public sealed class AppSession(GoHomeButton goHomeButton) : Session<ValueTuple>

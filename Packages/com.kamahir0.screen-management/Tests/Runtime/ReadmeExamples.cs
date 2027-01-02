@@ -87,7 +87,11 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
         private async UniTaskVoid OpenMenuAsync()
         {
-            await CallAsync(new MenuSession(), default, LifetimeToken);
+            // 画面が切り替わる途中に押されたら、何もしない。Context は、この画面が閉じた後は null
+            if (Context is { IsOperating: false })
+            {
+                await CallAsync(new MenuSession(), default, LifetimeToken);
+            }
         }
     }
 
@@ -143,14 +147,10 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     #region Layer を重ねる画面
 
-    public enum MenuChoice
-    {
-        Character,
-        Quit,
-    }
-
     public sealed class MenuSession : Session<ValueTuple>
     {
+        private SessionLayer _popup;
+
         protected override async UniTask RunAsync(
             ValueTuple args,
             CancellationToken cancellationToken
@@ -159,42 +159,71 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
             // 足した順に、奥から手前へ重なる
             var content = AddLayer();
             var header = AddLayer();
-            var popup = AddLayer();
+            _popup = AddLayer();
 
             // 2つの Layer に、まとめて出す
-            var top = new MenuTopScreen();
+            var top = new MenuTopScreen(ConfirmAsync);
             await ShowAsync(content.With(top), header.With(new MenuHeaderScreen(), "メニュー"));
 
-            while (true)
+            while (await top.WaitForResultAsync(cancellationToken) == MenuChoice.Character)
             {
-                switch (await top.WaitForResultAsync(cancellationToken))
-                {
-                    case MenuChoice.Character:
-                        // content だけを入れ替える。ヘッダーは出たまま
-                        var character = new CharacterScreen();
-                        await ShowAsync(content, character);
-                        await character.WaitForResultAsync(cancellationToken);
-                        break;
+                // content だけを入れ替える。ヘッダーは出たまま
+                var character = new CharacterScreen();
+                await ShowAsync(content, character);
+                await character.WaitForResultAsync(cancellationToken);
 
-                    case MenuChoice.Quit:
-                        // 一番手前に出して答えを待つ。答えが出ると閉じる
-                        var question = "やめますか？";
-                        if (
-                            await ShowAndWaitAsync(
-                                popup,
-                                new ConfirmScreen(),
-                                question,
-                                cancellationToken
-                            )
-                        )
-                        {
-                            return;
-                        }
-                        break;
-                }
-
-                top = new MenuTopScreen();
+                top = new MenuTopScreen(ConfirmAsync);
                 await ShowAsync(content, top);
+            }
+        }
+
+        // ポップアップの Layer は Session が持つので、画面に、このメソッドを渡す
+        private async UniTask<bool> ConfirmAsync(
+            string question,
+            CancellationToken cancellationToken
+        )
+        {
+            // 画面が切り替わる途中に押されたら、出さずに「いいえ」と答える
+            if (Context.IsOperating)
+            {
+                return false;
+            }
+
+            // 一番手前に出して答えを待つ。答えが出ると閉じる
+            return await ShowAndWaitAsync(_popup, new ConfirmScreen(), question, cancellationToken);
+        }
+    }
+
+    public enum MenuChoice
+    {
+        Character,
+        Quit,
+    }
+
+    public sealed class MenuTopScreen : Screen<ValueTuple, MenuChoice>
+    {
+        private readonly Func<string, CancellationToken, UniTask<bool>> _confirm;
+
+        public MenuTopScreen(Func<string, CancellationToken, UniTask<bool>> confirm)
+        {
+            _confirm = confirm;
+        }
+
+        protected override string GetPrefabKey(ValueTuple args) => "Screens/MenuTop";
+
+        protected override void OnPrefabInstantiated()
+        {
+            var view = Require<MenuTopView>();
+            view.CharacterButton.onClick.AddListener(() => Complete(MenuChoice.Character));
+            view.QuitButton.onClick.AddListener(() => QuitAsync().Forget());
+        }
+
+        // 「いいえ」なら、この画面の仕事はまだ終わっていないので、結果は返さない
+        private async UniTaskVoid QuitAsync()
+        {
+            if (await _confirm("やめますか？", LifetimeToken))
+            {
+                Complete(MenuChoice.Quit);
             }
         }
     }
@@ -321,9 +350,10 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     #region 例が使う、利用者側の型（README には載せていない）
 
-    public sealed class MenuTopScreen : Screen<ValueTuple, MenuChoice>
+    public sealed class MenuTopView : MonoBehaviour
     {
-        protected override string GetPrefabKey(ValueTuple args) => "Screens/MenuTop";
+        public Button CharacterButton;
+        public Button QuitButton;
     }
 
     public sealed class MenuHeaderScreen : Screen<string>

@@ -10,6 +10,8 @@ namespace SocialGameSample
         // アウトゲームをアンロードして、メモリを空ける
         protected override BelowMode BelowMode => BelowMode.Unload;
 
+        private SessionLayer _popupLayer;
+
         protected override string GetSceneName(int stageId) => $"SocialGameStage{stageId}";
 
         protected override async UniTask<bool> RunAsync(
@@ -21,49 +23,37 @@ namespace SocialGameSample
             PreloadPrefabs(BattleResultScreen.PrefabKey);
 
             var hudLayer = AddLayer();
-            var popupLayer = AddLayer();
+            _popupLayer = AddLayer();
             var hud = new BattleHudScreen();
+            hud.PauseRequested += () => PauseAsync().Forget();
             await ShowAsync(hudLayer, hud, stageId);
 
-            var isWin = await FightAsync(hud, popupLayer, cancellationToken);
+            var isWin = await Require<BattleField>().PlayAsync(cancellationToken);
             // ShowAndWaitAsync と違い、答えが出ても閉じない。結果を出したまま、画面を隠す演出に入る
             var result = new BattleResultScreen();
-            await ShowAsync(popupLayer, result, isWin);
+            await ShowAsync(_popupLayer, result, isWin);
             await result.WaitForResultAsync(cancellationToken);
             return isWin;
         }
 
-        private async UniTask<bool> FightAsync(
-            BattleHudScreen hud,
-            SessionLayer popupLayer,
-            CancellationToken cancellationToken
-        )
+        private async UniTaskVoid PauseAsync()
         {
-            var field = Require<BattleField>();
-            var pauseMenu = new ConfirmArgs("Paused", "Give Up", "Resume");
-            while (true)
+            // 画面が切り替わる途中か、もうポップアップ（一時停止か結果）が出ているときは、何もしない
+            if (Context.IsOperating || _popupLayer.Current != null)
             {
-                switch (await hud.WaitForActionAsync(cancellationToken))
-                {
-                    case BattleAction.Win:
-                        return true;
-                    case BattleAction.Lose:
-                        return false;
-                    case BattleAction.Pause:
-                        field.IsPaused = true;
-                        var givesUp = await ShowAndWaitAsync(
-                            popupLayer,
-                            new ConfirmScreen(),
-                            pauseMenu,
-                            cancellationToken
-                        );
-                        if (givesUp)
-                        {
-                            return false;
-                        }
-                        field.IsPaused = false;
-                        break;
-                }
+                return;
+            }
+
+            var field = Require<BattleField>();
+            field.IsPaused = true;
+            var menu = new ConfirmArgs("Paused", "Give Up", "Resume");
+            if (await ShowAndWaitAsync(_popupLayer, new ConfirmScreen(), menu, LifetimeToken))
+            {
+                field.GiveUp();
+            }
+            else
+            {
+                field.IsPaused = false;
             }
         }
     }

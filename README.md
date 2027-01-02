@@ -153,6 +153,8 @@ public sealed class TitleView : MonoBehaviour
 
 - `Require<T>()` は、インスタンスの中からコンポーネントを探します。見つからなければ例外になります。
 - 結果は `Complete(結果)`、失敗は `Fail(例外)`、取り消しは `Cancel()` で返します。結果が要らない画面は、`Screen<引数>` を継承し、`Complete()` で終わりを知らせます。
+- **結果を返すのは、画面の仕事が終わったときだけにします。** ボタンが押されたことを知らせる物ではありません。途中の確認や、ほかの画面を呼ぶことは、その画面が自分で行います。
+- 次の画面に代わって閉じるときは、画面の仕事は終わっているので、行き先を結果で返します。出たまま Session に知らせるには、C# のイベントか、作るときに渡したメソッドを使います。
 - Screen の中からも、別の画面を呼べます。ボタンから呼ぶときは、次のように書きます。
 
 ```csharp
@@ -160,9 +162,15 @@ view.MenuButton.onClick.AddListener(() => OpenMenuAsync().Forget());
 
 private async UniTaskVoid OpenMenuAsync()
 {
-    await CallAsync(new MenuSession(), default, LifetimeToken);
+    // 画面が切り替わる途中に押されたら、何もしない。Context は、この画面が閉じた後は null
+    if (Context is { IsOperating: false })
+    {
+        await CallAsync(new MenuSession(), default, LifetimeToken);
+    }
 }
 ```
+
+- ボタンから始めた処理の例外は、この画面の結果を待っている側には届かず、ログに出ます。画面はそのまま使えます。画面を終わらせるなら、受け止めて `Fail` で返します。
 
 ### シーンを持つ画面
 
@@ -212,48 +220,77 @@ var won = await CallAsync(new BattleSession(), stageId, cancellationToken);
 ヘッダーを出したまま中身だけを入れ替えるときや、ポップアップを重ねるときは、1つの Session に Layer を足します。
 
 ```csharp
+public sealed class MenuSession : Session<ValueTuple>
+{
+    private SessionLayer _popup;
+
+    protected override async UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
+    {
+        // 足した順に、奥から手前へ重なる
+        var content = AddLayer();
+        var header = AddLayer();
+        _popup = AddLayer();
+
+        // 2つの Layer に、まとめて出す
+        var top = new MenuTopScreen(ConfirmAsync);
+        await ShowAsync(content.With(top), header.With(new MenuHeaderScreen(), "メニュー"));
+
+        while (await top.WaitForResultAsync(cancellationToken) == MenuChoice.Character)
+        {
+            // content だけを入れ替える。ヘッダーは出たまま
+            var character = new CharacterScreen();
+            await ShowAsync(content, character);
+            await character.WaitForResultAsync(cancellationToken);
+
+            top = new MenuTopScreen(ConfirmAsync);
+            await ShowAsync(content, top);
+        }
+    }
+
+    // ポップアップの Layer は Session が持つので、画面に、このメソッドを渡す
+    private async UniTask<bool> ConfirmAsync(string question, CancellationToken cancellationToken)
+    {
+        // 画面が切り替わる途中に押されたら、出さずに「いいえ」と答える
+        if (Context.IsOperating)
+        {
+            return false;
+        }
+
+        // 一番手前に出して答えを待つ。答えが出ると閉じる
+        return await ShowAndWaitAsync(_popup, new ConfirmScreen(), question, cancellationToken);
+    }
+}
+
 public enum MenuChoice
 {
     Character,
     Quit,
 }
 
-public sealed class MenuSession : Session<ValueTuple>
+public sealed class MenuTopScreen : Screen<ValueTuple, MenuChoice>
 {
-    protected override async UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
+    private readonly Func<string, CancellationToken, UniTask<bool>> _confirm;
+
+    public MenuTopScreen(Func<string, CancellationToken, UniTask<bool>> confirm)
     {
-        // 足した順に、奥から手前へ重なる
-        var content = AddLayer();
-        var header = AddLayer();
-        var popup = AddLayer();
+        _confirm = confirm;
+    }
 
-        // 2つの Layer に、まとめて出す
-        var top = new MenuTopScreen();
-        await ShowAsync(content.With(top), header.With(new MenuHeaderScreen(), "メニュー"));
+    protected override string GetPrefabKey(ValueTuple args) => "Screens/MenuTop";
 
-        while (true)
+    protected override void OnPrefabInstantiated()
+    {
+        var view = Require<MenuTopView>();
+        view.CharacterButton.onClick.AddListener(() => Complete(MenuChoice.Character));
+        view.QuitButton.onClick.AddListener(() => QuitAsync().Forget());
+    }
+
+    // 「いいえ」なら、この画面の仕事はまだ終わっていないので、結果は返さない
+    private async UniTaskVoid QuitAsync()
+    {
+        if (await _confirm("やめますか？", LifetimeToken))
         {
-            switch (await top.WaitForResultAsync(cancellationToken))
-            {
-                case MenuChoice.Character:
-                    // content だけを入れ替える。ヘッダーは出たまま
-                    var character = new CharacterScreen();
-                    await ShowAsync(content, character);
-                    await character.WaitForResultAsync(cancellationToken);
-                    break;
-
-                case MenuChoice.Quit:
-                    // 一番手前に出して答えを待つ。答えが出ると閉じる
-                    var question = "やめますか？";
-                    if (await ShowAndWaitAsync(popup, new ConfirmScreen(), question, cancellationToken))
-                    {
-                        return;
-                    }
-                    break;
-            }
-
-            top = new MenuTopScreen();
-            await ShowAsync(content, top);
+            Complete(MenuChoice.Quit);
         }
     }
 }
@@ -446,7 +483,7 @@ await ShowAsync(AddLayer(), new BattleHudScreen(() => Require<BattleScope>()), s
 
 ## 知っておくこと
 
-- **操作は1つずつ行います。** 画面を呼ぶ、出す、閉じる、の途中に別の操作をすると、`ScreenOperationException` になります。演出の途中にボタンを押されて起きることもあるので、演出の Canvas で入力を遮っておくと安全です。
+- **操作は1つずつ行います。** 画面を呼ぶ、出す、閉じる、の途中に別の操作をすると、`ScreenOperationException` になります。演出の途中にボタンを押されて起きることもあるので、演出の Canvas で入力を遮っておくと安全です。演出の無い切り替えと、キーやパッドの決定は、それでは防げません。ボタンから操作を始める所では、`Context.IsOperating`（操作の途中か）を見て、途中なら始めないようにします。
 - **背後の Session は操作できません。** タイトルへ戻るときのように、まとめて閉じるには、呼ぶときに渡したトークンをキャンセルします。上から順に閉じます。
 
   ```csharp

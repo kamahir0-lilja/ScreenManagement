@@ -21,7 +21,7 @@ namespace BasicSample
         private async UniTask FadeToAsync(float alpha)
         {
             // 再生を止めたときは、画面を閉じる前に、これが破棄されている
-            while (_group != null && _group.alpha != alpha)
+            while (_group != null)
             {
                 _group.alpha = Mathf.MoveTowards(
                     _group.alpha,
@@ -30,6 +30,11 @@ namespace BasicSample
                 );
                 // 少しでも隠している間は、入力も遮る
                 _group.blocksRaycasts = _group.alpha > 0f;
+                if (_group.alpha == alpha)
+                {
+                    // 次のフレームまで待たない。待つと、画面は見えて押せるのに、まだ切り替えの途中という時間ができる
+                    return;
+                }
                 await UniTask.Yield();
             }
         }

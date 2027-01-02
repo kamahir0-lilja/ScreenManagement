@@ -7,8 +7,6 @@ namespace SocialGameSample
     public sealed class BattleHudView : MonoBehaviour
     {
         public Text Title;
-        public Button WinButton;
-        public Button LoseButton;
         public Button PauseButton;
     }
 }

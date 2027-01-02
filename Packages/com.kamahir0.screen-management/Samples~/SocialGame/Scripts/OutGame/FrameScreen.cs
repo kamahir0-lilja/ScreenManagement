@@ -7,7 +7,7 @@ namespace SocialGameSample
     // 出したままの枠。ヘッダーに所持金、フッターにタブがある
     public sealed class FrameScreen(PlayerData player) : Screen<ValueTuple>
     {
-        // 何度も押されるので、1回しか返せない Complete ではなく、イベントで知らせる
+        // タブを押しても、この画面の仕事は終わらない。Complete ではなく、イベントで知らせる
         public event Action<OutGameTab> TabSelected;
 
         private static readonly Color SelectedColor = new(0.95f, 0.6f, 0.2f);
