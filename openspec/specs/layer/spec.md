@@ -58,16 +58,6 @@ Screen が載っている Layer に別の Screen を出すと、載っていた 
 - **THEN** 例外が届いた時点で、画面は見えている
 - **検証**: 自動 Failed_show_with_transition_lifts_the_cover
 
-### Requirement: Screen の寿命は、Session を書く人が決める
-
-入れ替えや閉じるときに、Screen を破棄するか、閉じるだけで残すかを選べなければならない（MUST）。残した Screen は、もう一度出せる。初期化は最初の1回だけ行われる。残したままの Screen は、Session が閉じるときに破棄される。（合意: session-screen-layer）
-
-#### Scenario: 破棄せずに入れ替えて、もう一度出す
-
-- **WHEN** 載っていた Screen を破棄せずに入れ替え、後でその Screen をもう一度出し、最後に閉じるだけで残したまま Session が終わる
-- **THEN** 残した Screen は破棄されず、インスタンスだけがアンロードされる。もう一度出すと、初期化はされず、インスタンスが生成し直されて入場が届く。Session が閉じると、残してあった Screen も破棄される
-- **検証**: 自動 Closed_screen_can_be_kept_and_shown_again
-
 ### Requirement: Screen のライフサイクルは、決まった順で届く
 
 Screen には、初期化、プレハブを読み込んだ直後、入場、退場、インスタンスをアンロードする直前、破棄が、この順で届かなければならない（MUST）。プレハブを持たない Screen には、インスタンスについての通知は届かない。
@@ -86,7 +76,7 @@ Screen には、初期化、プレハブを読み込んだ直後、入場、退�
 
 ### Requirement: Screen の結果は、出した側が受け取る
 
-Screen は結果を返せ、Screen を出した側は、その結果を待てなければならない（MUST）。Screen が失敗として終わったら、待っていた側に例外が届く。結果や失敗が、操作の途中（フックの中など）で出たときは、待っていた側の続きは、その操作が終わってから走る。待ち始めたのが、前の操作のフックの中でも、Screen を出す前でも同じ。別のスレッドで待つのをやめさせても、続きはメインスレッドで走る。（要件: C1）
+Screen は結果を返せ、Screen を出した側は、その結果を待てなければならない（MUST）。結果は1回だけで、2回目に返した物は無視する。Screen が失敗として終わったら、待っていた側に例外が届く。結果や失敗が、操作の途中（フックの中など）で出たときは、待っていた側の続きは、その操作が終わってから走る。待ち始めたのが、前の操作のフックの中でも、Screen を出す前でも同じ。別のスレッドで待つのをやめさせても、続きはメインスレッドで走る。（要件: C1）
 
 フックの中で待ち始めて、同じ操作の中で結果が出たときは、操作の終わりを待たずに続きを走らせる。待つと、操作はフックの終わりを待ち、フックは操作の終わりを待って、止まるため。操作の外で待ち始めた物を、結果が出るフックの中で待つ使い方は、守れない（止まる）。
 
@@ -144,6 +134,12 @@ Screen は結果を返せ、Screen を出した側は、その結果を待てな
 - **THEN** 待っていた側に、その例外が届く。Screen は破棄される
 - **検証**: 自動 Screen_failure_reaches_the_waiter
 
+#### Scenario: Screen が、結果を2回返す
+
+- **WHEN** 出ている Screen が、結果を2回返し、その後に、結果を2回待つ
+- **THEN** どちらも、1回目に返した結果が届く
+- **検証**: 自動 Only_the_first_result_is_returned
+
 ### Requirement: 寿命を、キャンセルで受け取れる
 
 Screen は、自分が破棄されたことと、今のインスタンスがアンロードされたことを、それぞれキャンセルとして受け取れなければならない（MUST）。インスタンスが再生成されると、新しいインスタンスの分が渡される。
@@ -153,58 +149,6 @@ Screen は、自分が破棄されたことと、今のインスタンスがア�
 - **WHEN** Screen が上に背後をアンロードする Session を呼んで戻り、その後に Session が閉じる
 - **THEN** インスタンスがアンロードされた時点で、そのインスタンスの分だけがキャンセルされる。再生成したインスタンスには新しい分が付く。破棄されると、Screen の分がキャンセルされる
 - **検証**: 自動 View_token_is_canceled_when_view_is_unloaded
-
-### Requirement: 出すのに失敗したら、片付けて、原因を返す
-
-Screen を出す途中（アセットの先読み、初期化、インスタンスの生成、入場）で失敗したら、その操作で出そうとした Screen を全部片付け、先読みしたアセットを手放し、原因を出そうとした側に返さなければならない（MUST）。その操作で初めて出そうとした Screen は、破棄する。閉じるだけで残してあった Screen は、閉じた状態に戻し、破棄しない。Session は、その後も続けられる。先読みで失敗したときは、Layer に載っていた Screen は閉じずに残る。
-
-#### Scenario: アセットの先読みで失敗する
-
-- **WHEN** Screen が載っている Layer と空の Layer に、まとめて Screen を出し、片方の先読みは成功して、もう片方の先読みが失敗する
-- **THEN** 原因がそのまま届く。出そうとした2つの Screen は破棄され、先読みしたアセットは手放される。載っていた Screen は、そのまま残る
-- **検証**: 自動 Preload_failure_disposes_screens_and_releases_preloaded_assets
-
-#### Scenario: 先読みの後、初期化で失敗する
-
-- **WHEN** プレハブを持つ Screen を出し、先読みは成功して、初期化が例外を投げる
-- **THEN** 原因がそのまま届き、Screen は破棄され、先読みしたプレハブは手放される
-- **検証**: 自動 Initialize_failure_releases_preloaded_assets
-
-#### Scenario: 残してあった Screen を、失敗する Screen とまとめて出す
-
-- **WHEN** 閉じるだけで残してあった Screen を、先読みに失敗する Screen とまとめて出す
-- **THEN** 残してあった Screen は破棄されず、もう一度出せる。失敗した Screen は破棄される
-- **検証**: 自動 Kept_screen_survives_failed_batch
-
-#### Scenario: 残してあった Screen を出した後で、まとめて出したもう1つが失敗する
-
-- **WHEN** 閉じるだけで残してあった Screen を、プレハブを読み込めない Screen とまとめて出す
-- **THEN** 残してあった Screen は、インスタンスがアンロードされて閉じた状態に戻り、破棄されない。もう一度出せる。失敗した Screen は破棄される
-- **検証**: 自動 Kept_screen_survives_view_load_failure_in_batch
-
-#### Scenario: ビューを読み込めない
-
-- **WHEN** プレハブを読み込めない Screen を出す
-- **THEN** 原因がそのまま届き、Screen は破棄され、Layer には残らない。読み込んだ直後の通知が届いていないので、アンロードする直前の通知も届かない。その Layer には、続けて別の Screen を出せる
-- **検証**: 自動 View_load_failure_fails_show_and_disposes_screen
-
-#### Scenario: 描画の順を付けられないビュー
-
-- **WHEN** `sortingOrder` を付け直す Canvas を、上限（100個）を超えて持つプレハブの Screen を出す
-- **THEN** 例外になり、Screen は破棄される。読み込んだ直後の通知が届いていないので、アンロードする直前の通知も届かない
-- **検証**: 自動 Too_many_canvases_fails_show_without_view_hooks
-
-#### Scenario: 入場が失敗する
-
-- **WHEN** 入場が例外を投げる Screen を出す
-- **THEN** 原因が届き、インスタンスが破棄され、Screen が破棄される。入場が終わっていないので、退場は届かない
-- **検証**: 自動 Enter_failure_fails_show_and_closes_screen
-
-#### Scenario: まとめて出す途中で、1つが失敗する
-
-- **WHEN** 2つの Layer にまとめて Screen を出し、2つ目のプレハブを読み込めない
-- **THEN** 原因が届き、2つとも破棄され、どちらの Layer にも残らない。入場は、どちらにも届いていない
-- **検証**: 自動 Failure_in_batch_discards_all_screens_of_the_batch
 
 ### Requirement: Screen を動かせるのは、Session を書く人だけ
 
@@ -264,7 +208,7 @@ Screen は、プレハブのインスタンスの中から、Session は、自�
 
 ### Requirement: Screen が持てるのは、プレハブ1つ
 
-Screen が持てる Unity の側の物は、プレハブ1つでなければならない（MUST）。プレハブのキーは、Screen が、引数から決めて返す（`GetPrefabKey`）。返さない Screen は、プレハブを持たない。キーを決めるのは、最初に出すときの1回だけ。基盤は、プレハブから、所属する Session のシーンに、直接生成する。生成してから移すことはしない。（要件: C3）
+Screen が持てる Unity の側の物は、プレハブ1つでなければならない（MUST）。プレハブのキーは、Screen が、引数から決めて返す（`GetPrefabKey`）。返さない Screen は、プレハブを持たない。キーを決めるのは、出すときの1回だけ。基盤は、プレハブから、所属する Session のシーンに、直接生成する。生成してから移すことはしない。（要件: C3）
 
 #### Scenario: プレハブを持つ Screen を出す
 
@@ -476,7 +420,7 @@ DI ライブラリのスコープは、シーンを用意した直後と、イ�
 
 ### Requirement: 描画の順は、Layer の番号で決まる
 
-Session は、呼ばれたときに、シーンが載る Layer を1つ取らなければならない（MUST）。シーンを宣言しない Session も、1つ取る。新しい Layer の番号は、シーンの Layer も、後から足す Layer も、スタックの一番手前の Layer の番号に1を足した物にする。スタックが空なら 0 にする。Canvas の順は「Layer の番号 × 100 + その中での順」にする。シーンやプレハブを再生成したときも、同じ順を付ける。Layer の順に重なるのは、Render Mode と、描くカメラと、Sorting Layer が同じ Canvas どうしで、基盤は、これらを変えない。番号は 326 まで（Canvas の順の数値の上限のため）。Session ごとの Layer の数と、重ねる Session の数には、これとは別の上限を設けない。番号は、利用者に見せない。（要件: C6、合意: unify-session-layer）
+Session は、呼ばれたときに、シーンが載る Layer の番号を1つ取らなければならない（MUST）。シーンを宣言しない Session も、1つ取る。新しい Layer の番号は、シーンの Layer も、後から足す Layer も、スタックの一番手前の Layer の番号に1を足した物にする。スタックが空なら 0 にする。Canvas の順は「Layer の番号 × 100 + その中での順」にする。シーンやプレハブを再生成したときも、同じ順を付ける。Layer の順に重なるのは、Render Mode と、描くカメラと、Sorting Layer が同じ Canvas どうしで、基盤は、これらを変えない。番号は 326 まで（Canvas の順の数値の上限のため）。Session ごとの Layer の数と、重ねる Session の数には、これとは別の上限を設けない。番号は、利用者に見せない。（要件: C6、合意: unify-session-layer）
 
 #### Scenario: 2つの Layer を足した Session の上に、Session を呼ぶ
 
@@ -501,28 +445,6 @@ Session は、呼ばれたときに、シーンが載る Layer を1つ取らな�
 - **WHEN** Layer を326枚足した Session の上に、Session を呼ぶ
 - **THEN** 呼び出しは例外になり、呼んだ Session はスタックに入らない。背後の Session には、何も届かない
 - **検証**: 自動 Session_cannot_be_called_when_no_layer_number_is_left
-
-### Requirement: Layer は、重なりの1段
-
-Layer は、重なりの1段でなければならない（MUST）。載せられるのは、Session のシーンか、Screen 1つだけで、Screen を出していない Layer は空になる。利用者に見せるのは、Session が足した Layer だけにする。シーンの Layer には Screen を出せないので、Session の Layer の一覧に入れない。利用者は、Layer から、持ち主の Session、今出ている Screen、まだ使えるかを読める。Screen からも、出ている Layer を読める。持ち主の Session が閉じた Layer は、使えない。（合意: unify-session-layer）
-
-#### Scenario: 足した Layer を読む
-
-- **WHEN** Session が Layer を2つ足し、奥の Layer に Screen を出し、閉じる
-- **THEN** 足す前の Layer の一覧は空で、足した後は、足した Layer が奥から順に並ぶ。Layer からは、持ち主の Session と、今出ている Screen を読める。Screen からは、出ている Layer を読め、出ていない間は無い
-- **検証**: 自動 Layer_tells_its_session_and_current_screen
-
-#### Scenario: 持ち主の Session が閉じた後に、Layer を読む
-
-- **WHEN** Session が足した Layer を、外で持ち続け、Session が閉じた後に読む
-- **THEN** その Layer は、使えないと答え、出ている Screen も無い
-- **検証**: 自動 Layer_becomes_invalid_when_session_closes
-
-#### Scenario: Layer の代わりに、null を渡す
-
-- **WHEN** Layer に出ていない Screen の Layer（null）を、出す、出して待つ、閉じる、のそれぞれに渡す
-- **THEN** どれも、Layer が null だと分かる例外になる
-- **検証**: 自動 Null_layer_is_rejected
 
 ### Requirement: Screen と先読みは、それぞれプレハブを読み込み、自分の分を解放する
 
@@ -607,3 +529,103 @@ Screen を出す操作は、プレハブの読み込みの途中でキャンセ�
 - **WHEN** 既定のローダーで読み込んだプレハブが、メモリから破棄された後に、同じキーをもう一度読み込む
 - **THEN** 破棄された物は返らず、読み込み直した物が返る
 - **検証**: 自動 Destroyed_resource_is_loaded_again
+
+### Requirement: Screen は、出てから閉じるまで生きる
+
+Screen は、Layer に出てから閉じるまで、同じ Session に属し、同じ Layer に出ていなければならない（MUST）。背後でインスタンスがアンロードされても、画面は出たままで、属する Session と Layer は変わらない。閉じた Screen は、入れ替えで閉じたときも、Session と一緒に閉じたときも、破棄する。閉じた Screen を、もう一度出すことはできない。出ている Screen を、別の Layer に出すこともできない。Screen からは、属する Session と、そのコンテキストと、出ている Layer を、出ている間だけ読める。（合意: define-screen-lifetime）
+
+#### Scenario: 背後でアンロードされてから、最前面に戻り、閉じる
+
+- **WHEN** Session が Layer に Screen を出し、その上に、背後をアンロードする Session を呼ぶ。それが閉じた後に、Screen を閉じる
+- **THEN** Screen から読める Session、コンテキスト、Layer は、出る前は無く、出ている間は同じ物で、インスタンスがアンロードされている間も変わらない。閉じた後は無い
+- **検証**: 自動 Screen_keeps_its_session_and_layer_until_it_closes
+
+#### Scenario: 閉じた Screen を、もう一度出す
+
+- **WHEN** 閉じる操作で閉じた Screen と、入れ替えで閉じた Screen を、それぞれもう一度出す
+- **THEN** どちらも例外になる。今出ている Screen は、出たまま
+- **検証**: 自動 Closed_screen_cannot_be_shown_again
+
+#### Scenario: 出ている Screen を、別の Layer に出す
+
+- **WHEN** ある Layer に出ている Screen を、同じ Session の別の Layer に出す。次に、まだ出していない Screen を、1回の操作で、2つの Layer に出す
+- **THEN** どちらも例外になる。出ていた Screen は、元の Layer に出たまま
+- **検証**: 自動 Shown_screen_cannot_be_moved_to_another_layer
+
+### Requirement: もう出ている Screen を渡しても、そのまま残る
+
+もう出ている Screen を、出ている Layer にもう一度渡したら、そのまま残さなければならない（MUST）。引数は使わず、インスタンスは作り直さず、フックも呼ばない。ほかの Layer の Screen とまとめて渡し、そちらを出すのに失敗したときも、出たまま残る。中身の Screen と、出したままの枠を、毎回まとめて渡せるようにするため。（要件: C6）
+
+#### Scenario: 出したままの枠と、新しい中身を、まとめて渡す
+
+- **WHEN** 中身と枠を2つの Layer に出した後に、新しい中身と、もう出ている枠を、まとめて渡す。その後に、枠だけを渡す
+- **THEN** 中身だけが入れ替わる。枠のインスタンスは同じ物のままで、初期化、入場、退場は、もう一度は届かない。渡した引数は使われない
+- **検証**: 自動 Shown_screen_stays_when_passed_again
+
+#### Scenario: まとめて渡した、ほかの Screen を出すのに失敗する
+
+- **WHEN** もう出ている枠を、アセットの読み込みに失敗する Screen とまとめて渡す。次に、生成した直後のフックが失敗する Screen とまとめて渡す
+- **THEN** どちらも原因が届き、失敗した Screen は破棄される。枠は、インスタンスも含めて、出たまま残る
+- **検証**: 自動 Shown_screen_survives_failed_batch
+
+### Requirement: 出すのに失敗したら、出そうとした Screen を片付けて、原因を返す
+
+Screen を出す途中（アセットの読み込み、初期化、インスタンスの生成、入場）で失敗したら、その操作で出そうとした Screen を全部破棄し、読み込んだアセットを手放し、原因を出そうとした側に返さなければならない（MUST）。Session は、その後も続けられる。アセットの読み込みで失敗したときは、Layer に載っていた Screen は閉じずに残る。
+
+#### Scenario: アセットの読み込みで失敗する
+
+- **WHEN** Screen が載っている Layer と空の Layer に、まとめて Screen を出し、片方の読み込みは成功して、もう片方の読み込みが失敗する
+- **THEN** 原因がそのまま届く。出そうとした2つの Screen は破棄され、読み込んだアセットは手放される。載っていた Screen は、そのまま残る
+- **検証**: 自動 Preload_failure_disposes_screens_and_releases_preloaded_assets
+
+#### Scenario: アセットを読み込んだ後、初期化で失敗する
+
+- **WHEN** プレハブを持つ Screen を出し、読み込みは成功して、初期化が例外を投げる
+- **THEN** 原因がそのまま届き、Screen は破棄され、読み込んだプレハブは手放される
+- **検証**: 自動 Initialize_failure_releases_preloaded_assets
+
+#### Scenario: インスタンスを生成した直後のフックが、失敗する
+
+- **WHEN** インスタンスを生成した直後のフックが例外を投げる Screen を出す
+- **THEN** 原因がそのまま届き、Screen は破棄され、Layer には残らない。生成した直後のフックは呼ばれているので、破棄する直前のフックも呼ばれる。その Layer には、続けて別の Screen を出せる
+- **検証**: 自動 View_load_failure_fails_show_and_disposes_screen
+
+#### Scenario: 描画の順を付けられないプレハブ
+
+- **WHEN** `sortingOrder` を付け直す Canvas を、上限（100個）を超えて持つプレハブの Screen を出す
+- **THEN** 例外になり、Screen は破棄される。生成した直後のフックが呼ばれていないので、破棄する直前のフックも呼ばれない
+- **検証**: 自動 Too_many_canvases_fails_show_without_view_hooks
+
+#### Scenario: 入場が失敗する
+
+- **WHEN** 入場が例外を投げる Screen を出す
+- **THEN** 原因が届き、インスタンスが破棄され、Screen が破棄される。入場が終わっていないので、退場は届かない
+- **検証**: 自動 Enter_failure_fails_show_and_closes_screen
+
+#### Scenario: まとめて出す途中で、1つが失敗する
+
+- **WHEN** 2つの Layer にまとめて Screen を出し、2つ目の、インスタンスを生成した直後のフックが失敗する
+- **THEN** 原因が届き、2つとも破棄され、どちらの Layer にも残らない。入場は、どちらにも届いていない
+- **検証**: 自動 Failure_in_batch_discards_all_screens_of_the_batch
+
+### Requirement: Layer は、重なりの1段で、Session を知らない
+
+Layer は、重なりの1段でなければならない（MUST）。Session のシーンが載る Layer と、Session が足して Screen を1つ載せる Layer がある。シーンの Layer には Screen を出せないので、番号だけで持ち、利用者に見せない。足した Layer は、Screen を出していない間は空になる。番号はスタック全体で数えるので、Layer は、どの Session が足したかを知らない。利用者が Layer から読めるのは、今出ている Screen だけにする。（合意: define-screen-lifetime）
+
+#### Scenario: 足した Layer を読む
+
+- **WHEN** Session が Layer を2つ足し、奥の Layer に Screen を出し、閉じる
+- **THEN** 足す前の Layer の一覧は空で、足した後は、足した Layer が奥から順に並ぶ。Layer からは、今出ている Screen を読める。Screen からは、出ている Layer を読め、出ていない間は無い
+- **検証**: 自動 Layer_tells_its_current_screen
+
+#### Scenario: Session が閉じた後に、Layer を読む
+
+- **WHEN** Session が足して Screen を出した Layer を、外で持ち続け、Session が閉じた後に読む
+- **THEN** 出ている Screen は無い
+- **検証**: 自動 Layer_is_empty_after_session_closes
+
+#### Scenario: Layer の代わりに、null を渡す
+
+- **WHEN** Layer に出ていない Screen の Layer（null）を、出す、出して待つ、閉じる、のそれぞれに渡す
+- **THEN** どれも、Layer が null だと分かる例外になる
+- **検証**: 自動 Null_layer_is_rejected
