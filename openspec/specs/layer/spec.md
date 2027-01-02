@@ -522,8 +522,8 @@ Layer は、奥から何段目かだけを表す値でなければならない�
 
 #### Scenario: 動いていない Session が、次の段を読む
 
-- **WHEN** Session が、呼ばれる前、シーンを読み込んだ直後のフック、中身の中、閉じた後に、次の段を読む
-- **THEN** 中身の中では読める。ほかは、ほかの操作と同じ例外になる
+- **WHEN** Session が、呼ばれる前、シーンを読み込んだ直後のフック、`StartAsync` の中、閉じた後に、次の段を読む
+- **THEN** `StartAsync` の中では読める。ほかは、ほかの操作と同じ例外になる
 - **検証**: 自動 Next_layer_can_be_read_only_while_session_runs
 
 #### Scenario: 次の段に、続けてポップアップを出す
