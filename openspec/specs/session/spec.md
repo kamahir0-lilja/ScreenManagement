@@ -22,16 +22,6 @@
 - **THEN** 例外になる
 - **検証**: 自動 Session_cannot_be_called_twice
 
-### Requirement: Screen だけで呼べる
-
-Screen は、Session を書かなくても、単独で呼んで結果を待てなければならない（MUST）。（要件: C1）
-
-#### Scenario: Screen を単独で呼ぶ
-
-- **WHEN** Screen を単独で呼び、Screen が結果を返す
-- **THEN** 結果が呼ぶ側に届き、Screen は破棄される
-- **検証**: 自動 Screen_called_alone_returns_its_result
-
 ### Requirement: Screen からも Session を呼べる
 
 Layer に出ている Screen は、自分の中から Session を呼び、結果を待てなければならない（MUST）。（要件: C1、合意: session-screen-layer）
@@ -106,9 +96,9 @@ Session の中身が例外で終わったら、その Session を閉じ、アン
 
 #### Scenario: 背後をアンロードする Session が、最初の Screen を読み込めない
 
-- **WHEN** 背後をアンロードする Screen を単独で呼び、そのプレハブを読み込めない
-- **THEN** 原因がそのまま届く。開けなかった Session はスタックに残らず、いったんアンロードした背後のインスタンスは再生成され、呼んだ側は再開する
-- **検証**: 自動 Load_failure_of_screen_called_alone_restores_lower_views
+- **WHEN** 背後をアンロードする Session を呼び、その Session が最初に出す Screen の、プレハブを読み込めない
+- **THEN** 原因がそのまま届く。呼んだ Session はスタックに残らず、いったんアンロードした背後のインスタンスは再生成され、呼んだ側は再開する
+- **検証**: 自動 Load_failure_of_first_screen_ends_session_and_restores_lower_views
 
 ### Requirement: 閉じる途中の例外は、記録して続ける
 
@@ -116,13 +106,13 @@ Session の中身が例外で終わったら、その Session を閉じ、アン
 
 #### Scenario: 退場のフックが例外を投げる
 
-- **WHEN** 結果を返した Screen の、退場のフックが例外を投げる
+- **WHEN** 結果を返した Session の、Screen の退場のフックが例外を投げる
 - **THEN** 例外はログに出る。破棄、背後のインスタンスの再生成、呼んだ側の再開まで進み、結果はそのまま返る
 - **検証**: 自動 Exception_in_exit_on_close_is_logged_and_close_continues
 
 #### Scenario: 破棄のフックが例外を投げる
 
-- **WHEN** 結果を返した Screen の、破棄のフックが例外を投げる
+- **WHEN** 結果を返した Session の、Screen の破棄のフックが例外を投げる
 - **THEN** 例外はログに出る。Session は閉じ、結果はそのまま返る
 - **検証**: 自動 Exception_in_dispose_is_logged_and_does_not_stop_closing
 
@@ -150,7 +140,7 @@ Session の中身が例外で終わったら、その Session を閉じ、アン
 
 #### Scenario: Screen を出さない Session が、Session を順に呼ぶ
 
-- **WHEN** Screen を出さない Session が、Screen を2つ、順に単独で呼ぶ
+- **WHEN** Screen を出さない Session が、Screen を1つ出す Session を2つ、順に呼ぶ
 - **THEN** 1つ目が閉じてから2つ目が出るまで、画面は隠れたまま。全部閉じると、画面が見える
 - **検証**: 自動 Cover_stays_while_top_session_shows_nothing
 
@@ -190,30 +180,14 @@ Session の中身が例外で終わったら、その Session を閉じ、アン
 - **THEN** 見せ終わるまで、次に画面を隠す演出は始まらない。見せ終わってから画面を隠し、Screen が出る
 - **検証**: 自動 Cover_waits_until_uncover_finishes
 
-### Requirement: 結果の要らない Session と Screen を、短く書ける
-
-結果の要らない Session と Screen を、結果の型を書かずに定義できなければならない（MUST）。中身は、結果の型が「何も無い」の Session と Screen の、短い書き方である。結果の要らない Session は、中身が終わると閉じる。結果の要らない Screen は、終わりを知らせるだけで、待っている側が再開する。
-
-#### Scenario: 結果の要らない Session を呼ぶ
-
-- **WHEN** 結果の要らない Session を、引数を渡して呼ぶ
-- **THEN** 引数が届き、中身が終わるまで待ってから、Session が閉じる
-- **検証**: 自動 Session_without_result_can_be_called
-
-#### Scenario: 結果の要らない Screen が、終わりを知らせる
-
-- **WHEN** 結果の要らない Screen を単独で呼び、Screen が終わりを知らせる
-- **THEN** 待っている側が再開し、Session が閉じる
-- **検証**: 自動 Screen_without_result_can_be_completed
-
 ### Requirement: 基盤が作った空のシーンは、アクティブにしない
 
 アクティブなシーンは、スタックにある Session を上から見て、最初に見つかった、アセットから読み込んだシーンでなければならない（MUST）。基盤が作った空のシーンは、アクティブにしない。アクティブにすると、照明の設定が、そのシーンの設定（既定値）に変わる。アセットのシーンを持つ Session が無くなったら、基盤がアクティブなシーンを変える前にアクティブだったシーンに戻す。
 
 #### Scenario: シーンのアセットを持つ Session の上に、シーンを宣言しない Session を呼ぶ
 
-- **WHEN** シーンのアセットを持つ Session の上に、Screen を、単独で呼ぶ
-- **THEN** 呼んだ Screen のインスタンスは、その Screen の Session の空のシーンにいる。アクティブなシーンは、背後の Session のシーンのまま
+- **WHEN** シーンのアセットを持つ Session の上に、シーンを宣言せず、Screen を1つ出す Session を呼ぶ
+- **THEN** Screen のインスタンスは、呼んだ Session の空のシーンにいる。アクティブなシーンは、背後の Session のシーンのまま
 - **検証**: 自動 Created_scene_is_not_made_active
 
 #### Scenario: シーンのアセットを持つ Session が、全部閉じる
@@ -320,12 +294,12 @@ Session を呼ぶときに渡したトークンをキャンセルすると、そ
 
 ### Requirement: 呼べるのは、Session と Screen の中からだけ
 
-Session を呼ぶ口は、Session と Screen の中からだけ使えなければならない（MUST）。呼ぶ側を引数で渡す形は持たない。外から使える口は、ルートを呼ぶ入口だけ。呼んで待っている間、呼んだ側の Session と Screen の本体は破棄されない。（要件: C1、C9、合意: rebuild-on-inheritance）
+Session を呼ぶ口は、Session と Screen の中からだけ使えなければならない（MUST）。呼ぶ側を引数で渡す形は持たない。外から使える口は、ルートを呼ぶ入口だけ。呼んで待っている間、呼んだ側の Session と Screen の本体は破棄されない。（要件: C1、C9、合意: rebuild-on-inheritance、result-only-from-session）
 
 #### Scenario: 公開の形を調べる
 
 - **WHEN** 公開の型のメソッドを調べる
-- **THEN** `CallAsync` は、Session と Screen の基底の型に3つずつあり、どれも protected で、ほかの型には無い
+- **THEN** `CallAsync` は、Session と Screen の基底の型に2つずつ（結果のある Session と、無い Session）あり、どれも protected で、ほかの型には無い
 - **検証**: 自動 Sessions_can_be_called_only_from_inside
 
 #### Scenario: 背後をアンロードする Session を呼んで待つ
@@ -350,7 +324,7 @@ Session がスタックに入った時点（呼ぶ操作の中で、背後への
 
 #### Scenario: 上の Session のビューが、カメラに描く UI
 
-- **WHEN** 画面に直接描く UI のインスタンスを出している Session の上に、カメラに描く UI のインスタンスの Screen を呼んで、画面の中央を押す
+- **WHEN** 画面に直接描く UI のインスタンスを出している Session の上に、カメラに描く UI のインスタンスを出す Session を呼んで、画面の中央を押す
 - **THEN** 入力は、上の Session のインスタンスに届く
 - **検証**: 自動 Input_reaches_camera_space_view_of_upper_session
 
@@ -362,7 +336,7 @@ Session がスタックに入った時点（呼ぶ操作の中で、背後への
 
 #### Scenario: Screen のプレハブの外に、当たり判定と選択できる物があるシーンを、覆って戻す
 
-- **WHEN** シーンに、カメラのレイキャスターと、選択中の物を持つ Session の上に、Screen を単独で呼んで、閉じる
+- **WHEN** シーンに、カメラのレイキャスターと、選択中の物を持つ Session の上に、Screen を1つ出す Session を呼んで、閉じる
 - **THEN** 背後にいる間は、Screen のプレハブの外にあるレイキャスターも切られ、選択も外れる。背後はアクティブなまま。戻ったときに、レイキャスターは有効に戻る
 - **検証**: 自動 Covering_cuts_input_of_everything_in_lower_session_scene
 
@@ -420,7 +394,7 @@ Session は、呼ばれてから閉じるまで、自分のシーンを1つ持�
 
 #### Scenario: 2つのコンテキストで、同時に Session を持つ
 
-- **WHEN** 別々のコンテキストで、同じ型の Screen を、同時に単独で呼ぶ
+- **WHEN** 別々のコンテキストで、同じ型の Screen を1つ出す Session を、同時に呼ぶ
 - **THEN** どちらも出る。基盤が作るシーンは、コンテキストごとに別で、名前も重ならない
 - **検証**: 自動 Two_contexts_can_hold_sessions_at_the_same_time
 
@@ -524,7 +498,7 @@ Session は、呼ばれてから閉じるまで、自分のシーンを1つ持�
 
 #### Scenario: 画面を覆っている間に、最初の Screen を出す
 
-- **WHEN** 画面を隠す演出があるときに、背後の扱いを選んでいない Screen を単独で呼ぶ
+- **WHEN** 画面を隠す演出があるときに、背後の扱いを選んでいない Session が、最初の Screen を出す
 - **THEN** 背後のインスタンスは、上のプレハブを読み込む前に非アクティブになる
 - **検証**: 自動 Lower_is_stopped_before_upper_view_loads_when_covered
 
@@ -560,31 +534,9 @@ Session は、呼ばれてから閉じるまで、自分のシーンを1つ持�
 
 #### Scenario: Screen を出さない Session が、下を隠す Session を順に呼ぶ
 
-- **WHEN** インスタンスを出している Session の上に、Screen を出さない Session を呼び、その Session が、背後を非アクティブにする Screen と、背後をアンロードする Screen を、間を空けて順に単独で呼ぶ
+- **WHEN** インスタンスを出している Session の上に、Screen を出さない Session を呼び、その Session が、背後を非アクティブにする Session と、背後をアンロードする Session を、間を空けて順に呼ぶ
 - **THEN** 1つ目が閉じてから2つ目が出るまでの間、一番下のインスタンスは非アクティブなままで、再生成されない。全部閉じたときに、1回だけ元に戻る
 - **検証**: 自動 Lower_stays_hidden_between_screens_called_by_session_without_views
-
-### Requirement: ルートの Session は、専用の入口で呼ぶ
-
-一番下の Session（ルート）は、専用の入口（`SessionRoot.RunAsync`）で呼ばなければならない（MUST）。入口は、呼ぶたびに、Session を積む場所（コンテキスト）を新しく作る。コンテキストは、外から作れず、入口に渡すこともできない。設定は、呼んだ時点で写し取り、動いている間は外から変えられない。Screen を単独で、ルートとして呼ぶこともできる。（要件: C1）
-
-#### Scenario: ルートを呼び、閉じた後に、もう一度呼ぶ
-
-- **WHEN** 設定を渡して Session をルートとして呼び、その中で Screen を出して、結果を返す。途中で、渡した設定を書き換える。閉じた後に、別の Session を、同じ設定でルートとして呼ぶ
-- **THEN** 引数と結果が届く。書き換えた設定は、動いているコンテキストには届かない。ルートが閉じると、スタックは空になる。2回目は、新しいコンテキストで動く
-- **検証**: 自動 Root_session_runs_with_its_own_context
-
-#### Scenario: Screen を単独で、ルートとして呼ぶ
-
-- **WHEN** Screen をルートとして呼び、Screen が結果を出す
-- **THEN** Screen が出て、結果が届く
-- **検証**: 自動 Root_screen_runs_alone
-
-#### Scenario: コンテキストの公開の形
-
-- **WHEN** コンテキストの型を調べる
-- **THEN** 公開のコンストラクタも、作る公開のメソッドも無い。公開の、書き込めるプロパティも無い
-- **検証**: 自動 Context_cannot_be_created_or_changed_from_outside
 
 ### Requirement: 呼ぶのに失敗しても、何も無い画面は見せない
 
@@ -613,3 +565,73 @@ Session は、呼ばれてから閉じるまで、自分のシーンを1つ持�
 - **WHEN** 画面を隠す演出を設定して、Screen を出している Session から、シーンのアセットを持つ Session を呼び、シーンの読み込みの途中で、背後の Session に渡したトークンをキャンセルする
 - **THEN** 背後の Session が閉じ終わるまで、画面は隠れたまま。全部閉じた後に、画面が見える
 - **検証**: 自動 Cover_stays_until_lower_closes_when_both_are_canceled_during_scene_load
+
+### Requirement: Session に起きたことは、決まった順で、出ている Screen に届く
+
+Session に起きたことは、出ている全部の Screen と、Session 自身に、次の順で届かなければならない（MUST）。1つずつ届け、待てる物は、終わるのを待ってから次へ進む。順の一つ一つは、ほかの Requirement にもある。ここは、全体を1つの並びで見る所。
+
+- 背後に回る: 手前の Screen から順に退場（一時停止）、最後に Session
+- 背後でアンロードされる: 手前の Screen から順にインスタンスの破棄の直前、最後に Session のシーンの破棄の直前
+- 再生成される: 最初に Session のシーンができた直後、奥の Screen から順にインスタンスができた直後
+- 最前面に戻る: 最初に Session、奥の Screen から順に入場（再開）
+- 閉じる: 手前の Screen から順に退場。その後、手前の Screen から1つずつ、インスタンスの破棄の直前と、Screen の破棄。最後に Session のシーンの破棄の直前
+
+#### Scenario: シーンと、2つの Screen を持つ Session が、背後に回って戻り、閉じる
+
+- **WHEN** シーンを持ち、2つの Screen を出している Session の上に、背後をアンロードする Session を呼び、それが閉じた後に、元の Session も閉じる
+- **THEN** 上の順のとおりに、全部のフックが1回ずつ届く
+- **検証**: 自動 Session_events_reach_its_screens_in_documented_order
+
+### Requirement: 前の操作が終わるのを待ってから、次の操作を始められる
+
+Session を書く人は、操作の途中か（`IsOperating`）と、最前面か（`IsTop`）を見て待ち、次の操作を始められなければならない（MUST）。基盤は、ぶつかった操作を断るだけで、自動では待たせない。
+
+#### Scenario: 同じ操作の終わりを、いくつもの流れが待つ
+
+- **WHEN** Screen の入場の途中に、3つの流れが、操作が終わるのを待ってから、それぞれ次の段に Screen を出そうとする
+- **THEN** 1つずつ順に始まり、どれも断られず、3つとも出る
+- **検証**: 自動 Shows_waiting_for_the_previous_operation_run_one_by_one
+
+#### Scenario: 背後に回っている間に待つ
+
+- **WHEN** 上に Session が呼ばれている間に、操作の途中かだけを見て待つ流れと、最前面かも見て待つ流れが、Screen を出そうとする
+- **THEN** 操作の途中かだけを見た方は、例外になる。最前面かも見た方は、上の Session が閉じるまで待ってから、Screen を出す
+- **検証**: 自動 Show_waiting_until_ready_waits_for_upper_session_to_close
+
+#### Scenario: 確認の答えが、別の操作の途中に来る
+
+- **WHEN** 確認のポップアップを出している間に、手前に別の Screen を出し、その途中に、確認の答えが来る。答えを待っていた流れは、操作が終わるのを待ってから、確認を閉じる
+- **THEN** 別の操作は最後まで進み、その後に確認が閉じて、答えの続きが走る。待たずに閉じようとすると、例外になる
+- **検証**: 自動 Popup_answered_during_another_operation_closes_after_it
+
+#### Scenario: 待っている間に、Session が閉じる
+
+- **WHEN** Session の寿命のトークンを渡して待っている間に、その Session が閉じる
+- **THEN** 待っている流れは、キャンセルになる。Screen は出ない
+- **検証**: 自動 Show_waiting_until_ready_is_canceled_when_session_closes
+
+### Requirement: 結果の要らない Session を、短く書ける
+
+結果の要らない Session を、結果の型を書かずに定義できなければならない（MUST）。中身は、結果の型が「何も無い」の Session の、短い書き方である。中身が終わると閉じる。
+
+#### Scenario: 結果の要らない Session を呼ぶ
+
+- **WHEN** 結果の要らない Session を、引数を渡して呼ぶ
+- **THEN** 引数が届き、中身が終わるまで待ってから、Session が閉じる
+- **検証**: 自動 Session_without_result_can_be_called
+
+### Requirement: 一番下の Session は、専用の入口で呼ぶ
+
+一番下の Session（ルート）は、専用の入口（`SessionRoot.RunAsync`）で呼ばなければならない（MUST）。入口は、呼ぶたびに、Session を積む場所（コンテキスト）を新しく作る。コンテキストは、外から作れず、入口に渡すこともできない。設定は、呼んだ時点で写し取り、動いている間は外から変えられない。（要件: C1）
+
+#### Scenario: ルートを呼び、閉じた後に、もう一度呼ぶ
+
+- **WHEN** 設定を渡して Session をルートとして呼び、その中で Screen を出して、結果を返す。途中で、渡した設定を書き換える。閉じた後に、別の Session を、同じ設定でルートとして呼ぶ
+- **THEN** 引数と結果が届く。書き換えた設定は、動いているコンテキストには届かない。ルートが閉じると、スタックは空になる。2回目は、新しいコンテキストで動く
+- **検証**: 自動 Root_session_runs_with_its_own_context
+
+#### Scenario: コンテキストの公開の形
+
+- **WHEN** コンテキストの型を調べる
+- **THEN** 公開のコンストラクタも、作る公開のメソッドも無い。公開の、書き込めるプロパティも無い
+- **検証**: 自動 Context_cannot_be_created_or_changed_from_outside

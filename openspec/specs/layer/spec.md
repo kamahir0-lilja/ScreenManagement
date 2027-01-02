@@ -54,81 +54,15 @@ Screen には、初期化、プレハブを読み込んだ直後、入場、退�
 
 #### Scenario: Screen を出して、閉じる
 
-- **WHEN** プレハブを持つ Screen を出し、結果を返して閉じる
+- **WHEN** プレハブを持つ Screen を出した Session が、終わって閉じる
 - **THEN** 初期化、読み込んだ直後、入場、退場、アンロードする直前、破棄が、この順で1回ずつ届く
 - **検証**: 自動 Screen_lifecycle_runs_in_order
 
 #### Scenario: ビューを持たない Screen を出す
 
-- **WHEN** プレハブを持たない Screen を出し、結果を返して閉じる
+- **WHEN** プレハブを持たない Screen を出した Session が、終わって閉じる
 - **THEN** 初期化、入場、退場、破棄だけが届く
 - **検証**: 自動 Screen_without_view_can_be_shown
-
-### Requirement: Screen の結果は、出した側が受け取る
-
-Screen は結果を返せ、Screen を出した側は、その結果を待てなければならない（MUST）。結果は1回だけで、2回目に返した物は無視する。Screen が失敗として終わったら、待っていた側に例外が届く。結果や失敗が、操作の途中（フックの中など）で出たときは、待っていた側の続きは、その操作が終わってから走る。待ち始めたのが、前の操作のフックの中でも、Screen を出す前でも同じ。別のスレッドで待つのをやめさせても、続きはメインスレッドで走る。（要件: C1）
-
-フックの中で待ち始めて、同じ操作の中で結果が出たときは、操作の終わりを待たずに続きを走らせる。待つと、操作はフックの終わりを待ち、フックは操作の終わりを待って、止まるため。操作の外で待ち始めた物を、結果が出るフックの中で待つ使い方は、守れない（止まる）。
-
-#### Scenario: Session が、Layer に出した Screen の結果を待つ
-
-- **WHEN** Session が Layer に Screen を出して結果を待ち、Screen が結果を返す
-- **THEN** 結果が Session に届く。Screen は閉じて破棄され、Layer は空く
-- **検証**: 自動 Layer_call_returns_screen_result_and_disposes_screen
-
-#### Scenario: Screen が、フックの中で結果を返す
-
-- **WHEN** 結果を待たれている Screen が、上の Session が閉じて戻ったときの入場のフックの中で、結果を返す
-- **THEN** 待っていた側の続きは、その操作が終わってから走る。続きの中で、すぐ次の Screen を出せる
-- **検証**: 自動 Result_set_inside_hook_resumes_waiter_after_operation
-
-#### Scenario: Screen が、フックの中で失敗として終わる
-
-- **WHEN** 結果を待たれている Screen が、上の Session が閉じて戻ったときの入場のフックの中で、失敗として終わる
-- **THEN** 待っていた側は例外を受け取り、その中で、すぐ次の Screen を出せる
-- **検証**: 自動 Waiter_can_show_next_screen_after_screen_fails_inside_hook
-
-#### Scenario: フックの中で、ほかの Screen の結果を待つ
-
-- **WHEN** Screen の入場のフックの中で、すでに結果を返している別の Screen の結果を待つ
-- **THEN** 止まらずに、結果を受け取れる
-- **検証**: 自動 Waiting_for_result_inside_hook_does_not_hang
-
-#### Scenario: フックの中から見張り始めた処理が、後の操作の途中で結果を受け取る
-
-- **WHEN** 入場のフックの中から、待たずに、別の Screen の結果を見張り始める。その Screen が、後の別の操作の途中（上の Session が閉じて戻ったときの入場のフックの中）で、結果を返す
-- **THEN** 見張っていた側の続きは、その操作が終わってから走る。続きの中で、すぐ次の Screen を出せる
-- **検証**: 自動 Wait_started_in_hook_resumes_after_later_operation
-
-#### Scenario: 出す前から結果を待っていた Screen が、入れ替えで破棄される
-
-- **WHEN** Screen を出す前から結果を待ち始め、その Screen を出した後、同じ Layer に別の Screen を出す
-- **THEN** 待っていた側にキャンセルが届く。その続きは、入れ替えの操作が終わってから走り、すぐ次の Screen を出せる
-- **検証**: 自動 Wait_started_before_show_resumes_after_operation_when_disposed
-
-#### Scenario: 出す前から結果を待っていた Screen が、一度も載らずに破棄される
-
-- **WHEN** Screen を出す前から結果を待ち始め、その Screen を出す操作が、アセットの先読みで失敗する
-- **THEN** 待っていた側にキャンセルが届く。その続きは、出す操作が終わってから走り、すぐ次の Screen を出せる
-- **検証**: 自動 Wait_started_before_show_resumes_after_operation_when_show_fails
-
-#### Scenario: 別のスレッドで、結果を待つのをやめさせる
-
-- **WHEN** 結果を待つときに渡したトークンを、メインスレッドではないスレッドでキャンセルする
-- **THEN** 待っていた側の続きは、メインスレッドで走る
-- **検証**: 自動 Waiter_resumes_on_main_thread_when_canceled_from_another_thread
-
-#### Scenario: Screen が失敗として終わる
-
-- **WHEN** 結果を待たれている Screen が、失敗として終わる
-- **THEN** 待っていた側に、その例外が届く。Screen は破棄される
-- **検証**: 自動 Screen_failure_reaches_the_waiter
-
-#### Scenario: Screen が、結果を2回返す
-
-- **WHEN** 出ている Screen が、結果を2回返し、その後に、結果を2回待つ
-- **THEN** どちらも、1回目に返した結果が届く
-- **検証**: 自動 Only_the_first_result_is_returned
 
 ### Requirement: 寿命を、キャンセルで受け取れる
 
@@ -140,13 +74,19 @@ Screen は、自分が破棄されたことと、今のインスタンスがア�
 - **THEN** インスタンスがアンロードされた時点で、そのインスタンスの分だけがキャンセルされる。再生成したインスタンスには新しい分が付く。破棄されると、Screen の分がキャンセルされる
 - **検証**: 自動 View_token_is_canceled_when_view_is_unloaded
 
+#### Scenario: 一度も出なかった Screen
+
+- **WHEN** 2つの Screen をまとめて出し、片方のアセットの読み込みに失敗する
+- **THEN** どちらの Screen も破棄され、Screen の分がキャンセルされる。知らせを待っている側は、破棄されたと分かる
+- **検証**: 自動 Preload_failure_disposes_screens_and_releases_preloaded_assets
+
 ### Requirement: Screen を動かせるのは、Session を書く人だけ
 
 Screen を出す、入れ替える、閉じる操作は、Session の中からだけ行えなければならない（MUST）。Layer を読めるだけの外の仕組みや、Screen からは、Screen を動かせない。Session が指定できるのは、自分のシーンより手前の Layer だけである。背後の Session に出ている Screen の Layer は、シーンより手前ではないので、断る。まだ何も出していない段や、閉じた Session の段は、ただの位置なので、見分けない。そのときも、ほかの Session の Screen は動かない。
 
 #### Scenario: 別の Session の Layer を動かそうとする
 
-- **WHEN** 上に呼ばれた Session が、背後の Session の Screen が出ている Layer を、閉じる、出す、出して待つ、のそれぞれに渡す
+- **WHEN** 上に呼ばれた Session が、背後の Session の Screen が出ている Layer を、閉じる、出す、のそれぞれに渡す
 - **THEN** どれも例外になり、背後の Session の Screen は出たままで、渡した Screen は初期化されない
 - **検証**: 自動 Layer_of_other_session_is_rejected
 
@@ -159,7 +99,7 @@ Screen を出す、入れ替える、閉じる操作は、Session の中から�
 #### Scenario: 公開されている操作を調べる
 
 - **WHEN** 公開の型の、待つメソッドを調べる
-- **THEN** ルートの入口と、差し替える物（演出、ローダー）と、Screen の結果を待つメソッドのほかは、外から呼べない
+- **THEN** ルートの入口と、差し替える物（演出、ローダー）のほかは、外から呼べない
 - **検証**: 自動 Screens_can_be_operated_only_from_inside
 
 ### Requirement: Screen と Session は、部品を型で受け取る
@@ -208,7 +148,7 @@ Screen が持てる Unity の側の物は、プレハブ1つでなければな�
 
 #### Scenario: プレハブのキーを返す Screen を、出して閉じる
 
-- **WHEN** プレハブのキーを返す Screen を、単独で呼んで、閉じる
+- **WHEN** プレハブのキーを返す Screen を出した Session が、終わって閉じる
 - **THEN** 返したキーのプレハブから生成される。アセットの読み込みと解放は、1回ずつ行われる
 - **検証**: 自動 Prefab_asset_is_loaded_and_released_once_per_screen
 
@@ -589,7 +529,7 @@ Layer は、奥から何段目かだけを表す値でなければならない�
 #### Scenario: 次の段に、続けてポップアップを出す
 
 - **WHEN** 中身を出した後に、次の段へポップアップを出し、それが出ている間に、もう1枚を次の段へ出す
-- **THEN** 2枚とも出ていて、後から出した方が手前に描かれる。手前から順に答えると、それぞれの結果が届いて閉じる
+- **THEN** 2枚とも出ていて、後から出した方が手前に描かれる。手前から順に閉じると、奥の物は出たまま残る
 - **検証**: 自動 Popups_shown_on_next_layer_stack_up
 
 ### Requirement: Session は、位置を決めて、Screen を出す
@@ -610,7 +550,7 @@ Session は、Layer を指定して Screen を出せなければならない（M
 
 #### Scenario: 値を入れていない Layer を渡す
 
-- **WHEN** 値を入れ忘れた Layer を、出す、出して待つ、閉じる、のそれぞれに渡す
+- **WHEN** 値を入れ忘れた Layer を、出す、閉じる、のそれぞれに渡す
 - **THEN** どれも例外になり、次の段の読み方が文で分かる
 - **検証**: 自動 Unset_layer_is_rejected
 
@@ -695,3 +635,13 @@ Session は、出ている Screen の一覧を、奥から手前の順で見せ�
 - **WHEN** 終わらないルートを動かしたまま再生を止め、コードを読み直さずに、もう一度再生する
 - **THEN** 一覧は空に戻っている。テストでは、Unity に空へ戻すよう頼む印が付いていることを見る
 - **検証**: 自動 Running_roots_are_cleared_between_plays
+
+### Requirement: Screen は、結果を持たない
+
+Screen は、Session が出している間だけあり、自分では終わらず、結果を返す口を持ってはならない（MUST NOT）。閉じるのは、Session が閉じるか入れ替えたときと、Session が終わったときだけ。Screen に起きたことを Session に知らせる方法は、基盤は定めない。（合意: result-only-from-session）
+
+#### Scenario: 公開の型を調べる
+
+- **WHEN** 公開の型を並べる
+- **THEN** 継承して書く Screen の型は、引数の型だけを持つ1つ
+- **検証**: 自動 Public_types_are_only_the_listed_ones

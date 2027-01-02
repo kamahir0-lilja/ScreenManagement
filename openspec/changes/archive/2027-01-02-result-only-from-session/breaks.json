@@ -257,5 +257,12 @@
     "to": "if (_operation == \"\")",
     "test": "Popup_answered_during_another_operation_closes_after_it",
     "confirmed": "58d70e39171f"
+  },
+  {
+    "file": "Packages/com.kamahir0.screen-management/Runtime/Session/BelowSessionProcedures.cs",
+    "from": "await SceneProcedures.OpenSceneAsync(context, session); session.SceneState = SessionSceneState.Active; session.IsSceneReloaded = true;",
+    "to": "session.SceneState = SessionSceneState.Active; session.IsSceneReloaded = true; await UniTask.Yield(); foreach (var l in session.Screens) { var c = l.Core; if (c.Layer is { } at && c.IsInstanceUnloaded) { await ScreenInstances.InstantiatePrefabAsync(context, session, at, c); c.IsInstanceUnloaded = false; c.IsReloaded = true; } } await SceneProcedures.OpenSceneAsync(context, session);",
+    "test": "Scene_is_unloaded_after_prefabs_and_restored_before_them",
+    "confirmed": "9ed7c7b61e79"
   }
 ]
