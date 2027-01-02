@@ -1,3 +1,4 @@
+#nullable enable
 namespace Lilja.ScreenManagement
 {
     /// <summary> 退場のときに渡される情報 </summary>

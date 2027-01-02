@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -9,11 +10,19 @@ namespace Lilja.ScreenManagement
     internal static class ScreenInstances
     {
         /// <returns> 読み込みに失敗したときの例外。成功なら null </returns>
-        public static async UniTask<Exception> TryLoadPrefabAsync(ScreenCore screen)
+        public static async UniTask<Exception?> TryLoadPrefabAsync(
+            SessionContext context,
+            SessionCore session,
+            ScreenCore screen
+        )
         {
             try
             {
-                await LoadPrefabAsync(screen);
+                if (screen.PrefabKey != null)
+                {
+                    await LoadPrefabAsync(context, session, screen, screen.PrefabKey);
+                }
+
                 return null;
             }
             catch (Exception exception)
@@ -22,33 +31,48 @@ namespace Lilja.ScreenManagement
             }
         }
 
-        private static async UniTask LoadPrefabAsync(ScreenCore screen)
+        /// <returns> この Screen が読み込んだプレハブ。もう読み込んであれば、それを返す </returns>
+        private static async UniTask<PrefabHandle> LoadPrefabAsync(
+            SessionContext context,
+            SessionCore session,
+            ScreenCore screen,
+            string key
+        )
         {
-            if (screen.PrefabKey != null && screen.PrefabHandle == null)
+            if (screen.PrefabHandle == null)
             {
                 screen.PrefabHandle = await PrefabProcedures.LoadAsync(
-                    screen.Session.Context.PrefabLoader,
-                    screen.PrefabKey,
-                    screen.Session.LifetimeToken
+                    context.PrefabLoader,
+                    key,
+                    session.LifetimeToken
                 );
             }
+
+            return screen.PrefabHandle;
         }
 
-        public static async UniTask InstantiatePrefabAsync(ScreenCore screen)
+        /// <summary> Layer に載せた Screen のインスタンスを生成する。プレハブを持たない Screen なら、何もしない </summary>
+        public static async UniTask InstantiatePrefabAsync(
+            SessionContext context,
+            SessionCore session,
+            SessionLayer layer,
+            ScreenCore screen
+        )
         {
             if (screen.PrefabKey == null)
             {
                 return;
             }
 
-            var session = screen.Session;
-            await LoadPrefabAsync(screen);
+            var handle = await LoadPrefabAsync(context, session, screen, screen.PrefabKey);
             try
             {
                 // 生成してから移すと、Awake の時点では、別のシーンにいることになる
                 // 経緯: session-scene / テスト: Prefab_is_instantiated_into_session_scene
                 screen.Instance = Object.Instantiate(
-                    screen.PrefabHandle.Prefab,
+                    // 読み込んだときに、null でないことを確かめてある。ローダーは PrefabHandle を使い回さない約束なので、
+                    // この Screen が手放すまで、Dispose されない
+                    handle.Prefab!,
                     new InstantiateParameters { scene = session.Scene }
                 );
                 // 元の順に戻っているので、生成し直すたびに付ける
@@ -56,7 +80,7 @@ namespace Lilja.ScreenManagement
                 CanvasOrder.Apply(
                     $"{screen.Label} のプレハブ",
                     new[] { screen.Instance },
-                    screen.Layer.Number
+                    layer.Number
                 );
                 await screen.NotifyInstantiatedAsync(session.LifetimeToken);
             }
@@ -72,7 +96,8 @@ namespace Lilja.ScreenManagement
             screen.NotifyInstanceDestroy();
             if (screen.Instance != null)
             {
-                screen.Session.AddDyingInstance(screen.Instance);
+                // インスタンスのある Screen は、必ず Session に属している
+                screen.Session?.AddDyingInstance(screen.Instance);
                 Object.Destroy(screen.Instance);
             }
 

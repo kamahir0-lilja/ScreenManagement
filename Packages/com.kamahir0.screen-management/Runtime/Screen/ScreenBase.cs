@@ -1,3 +1,5 @@
+#nullable enable
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -10,16 +12,17 @@ namespace Lilja.ScreenManagement
         #region 状態
 
         /// <summary> 属しているコンテキスト。Layer に出ていなければ null </summary>
-        public SessionContext Context => Session?.Context;
+        public SessionContext? Context => Session?.Context;
 
         /// <summary> 属する Session。Layer に出ていなければ null </summary>
-        public SessionBase Session => Layer == null ? null : Core.Session.Owner;
+        public SessionBase? Session => Layer == null ? null : Core.Session?.Owner;
 
         /// <summary> 出ている先の Layer。出ていなければ null </summary>
-        public SessionLayer Layer => Core.Layer;
+        public SessionLayer? Layer => Core.Layer;
 
         /// <summary> プレハブのインスタンスがあるか。背後でアンロードされている間は false </summary>
-        public bool HasPrefabInstance => Core.Instance != null;
+        [MemberNotNullWhen(true, nameof(PrefabInstance))]
+        public bool HasPrefabInstance => PrefabInstance != null;
 
         /// <summary> この Screen が破棄されるとキャンセルされるトークン </summary>
         public CancellationToken LifetimeToken => Core.LifetimeToken;
@@ -28,7 +31,7 @@ namespace Lilja.ScreenManagement
         public CancellationToken PrefabInstanceToken => Core.InstanceToken;
 
         /// <summary> プレハブのインスタンスのルート。無い間は null </summary>
-        protected GameObject PrefabInstance => Core.Instance;
+        protected GameObject? PrefabInstance => Core.Instance;
 
         #endregion
 
@@ -38,7 +41,7 @@ namespace Lilja.ScreenManagement
         protected virtual BelowMode BelowModeWhenCalledAlone => BelowMode.Deactivate;
 
         /// <summary> 単独で呼んだときに画面を隠す演出。null ならコンテキストの演出 </summary>
-        protected virtual ITransition TransitionWhenCalledAlone => null;
+        protected virtual ITransition? TransitionWhenCalledAlone => null;
 
         #endregion
 
@@ -90,14 +93,14 @@ namespace Lilja.ScreenManagement
         /// <summary> Session を呼び、結果を待つ </summary>
         protected UniTask<TResult> CallAsync<TArgs, TResult>(
             Session<TArgs, TResult> session,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionProcedures.CallAsync(Session?.Core, session?.Bind(args), cancellationToken);
 
         /// <summary> 結果を返さない Session を呼び、閉じるのを待つ </summary>
         protected UniTask CallAsync<TArgs>(
             Session<TArgs> session,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) =>
             SessionProcedures
@@ -107,7 +110,7 @@ namespace Lilja.ScreenManagement
         /// <summary> 別の Screen を単独で呼び、結果を待つ </summary>
         protected UniTask<TResult> CallAsync<TArgs, TResult>(
             Screen<TArgs, TResult> screen,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionProcedures.CallAsync(Session?.Core, screen?.Bind(args), cancellationToken);
 
@@ -119,7 +122,7 @@ namespace Lilja.ScreenManagement
 
         internal BelowMode GetBelowModeWhenCalledAlone() => BelowModeWhenCalledAlone;
 
-        internal ITransition GetTransitionWhenCalledAlone() => TransitionWhenCalledAlone;
+        internal ITransition? GetTransitionWhenCalledAlone() => TransitionWhenCalledAlone;
 
         internal UniTask InvokeOnPrefabInstantiatedAsync(CancellationToken cancellationToken) =>
             OnPrefabInstantiatedAsync(cancellationToken);

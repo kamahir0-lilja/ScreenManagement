@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -8,7 +9,7 @@ namespace SocialGameSample
     // 戦っている間、出したままの画面
     public sealed class BattleHudScreen : Screen<int>
     {
-        public event Action PauseRequested;
+        public event Action? PauseRequested;
 
         private int _stageId;
 

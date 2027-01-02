@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections;
 using System.IO;
@@ -27,7 +28,7 @@ namespace Lilja.ScreenManagement.Tests
 
             public bool Entered { get; private set; }
 
-            public TestView View => PrefabInstance != null ? Require<TestView>() : null;
+            public TestView? View => PrefabInstance != null ? Require<TestView>() : null;
 
             public void Finish(string result)
             {
@@ -327,7 +328,7 @@ namespace Lilja.ScreenManagement.Tests
                 var key = TestPrefabs.Failing(new InvalidOperationException("preload failed"));
                 var context = TestContext.Create();
                 var screen = new ProbeScreen("S", log, key);
-                Exception caught = null;
+                Exception? caught = null;
                 // 先読みの失敗は、ログに1回だけ出る（Unity は、包んだ例外の内側の文面で照合する）
                 LogAssert.Expect(LogType.Exception, new Regex("preload failed"));
 
@@ -510,7 +511,7 @@ namespace Lilja.ScreenManagement.Tests
                 var key = TestPrefabs.Custom("Covered");
                 var context = TestContext.Create();
                 var screen = new ProbeScreen("S", log, key);
-                Exception caught = null;
+                Exception? caught = null;
 
                 await Run(context, async session =>
                 {
@@ -542,7 +543,7 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
                 var b = new ProbeScreen("B", log);
-                Exception caught = null;
+                Exception? caught = null;
                 var hadCurrent = true;
                 var disposedAtFailure = false;
 
@@ -601,7 +602,7 @@ namespace Lilja.ScreenManagement.Tests
         /// </summary>
         private sealed class FixedPrefabLoader : IPrefabLoader
         {
-            public FixedPrefabLoader(PrefabHandle handle)
+            public FixedPrefabLoader(PrefabHandle? handle)
             {
                 _handle = handle;
             }
@@ -609,9 +610,9 @@ namespace Lilja.ScreenManagement.Tests
             public UniTask<PrefabHandle> LoadAsync(
                 string key,
                 CancellationToken cancellationToken
-            ) => UniTask.FromResult(_handle);
+            ) => UniTask.FromResult(_handle!);
 
-            private readonly PrefabHandle _handle;
+            private readonly PrefabHandle? _handle;
         }
 
         [UnityTest]
@@ -621,14 +622,14 @@ namespace Lilja.ScreenManagement.Tests
                 const string key = "Tests/NoPrefab";
                 var log = new EventLog();
                 var releaseCount = 0;
-                var withoutPrefab = new PrefabHandle(null, () => releaseCount++);
+                var withoutPrefab = new PrefabHandle(null!, () => releaseCount++);
 
                 foreach (var handle in new[] { null, withoutPrefab })
                 {
                     var context = new SessionContext(
                         new SessionOptions { PrefabLoader = new FixedPrefabLoader(handle) }
                     );
-                    Exception caught = null;
+                    Exception? caught = null;
                     await Run(context, async session =>
                     {
                         caught = await TestAsync.Settle(
@@ -638,7 +639,7 @@ namespace Lilja.ScreenManagement.Tests
                     });
 
                     Assert.IsInstanceOf<FileNotFoundException>(caught);
-                    StringAssert.Contains(key, caught.Message, "どのキーの話かが分かる");
+                    StringAssert.Contains(key, caught?.Message, "どのキーの話かが分かる");
                 }
 
                 Assert.AreEqual(1, releaseCount, "プレハブが無くても、返された物は破棄する");
@@ -651,7 +652,7 @@ namespace Lilja.ScreenManagement.Tests
                 var key = TestPrefabs.Custom("Reused");
                 var log = new EventLog();
                 var releaseCount = 0;
-                var handle = new PrefabHandle(TestPrefabs.Get(key), () => releaseCount++);
+                var handle = new PrefabHandle(TestPrefabs.Get(key)!, () => releaseCount++);
                 var context = new SessionContext(
                     new SessionOptions { PrefabLoader = new FixedPrefabLoader(handle) }
                 );
@@ -659,7 +660,7 @@ namespace Lilja.ScreenManagement.Tests
                 var second = new ProbeScreen("Second", log, key);
                 var instantiated = false;
                 second.OnInstantiated = () => instantiated = true;
-                Exception caught = null;
+                Exception? caught = null;
 
                 await Run(context, async session =>
                 {
@@ -676,7 +677,7 @@ namespace Lilja.ScreenManagement.Tests
                 });
 
                 Assert.IsInstanceOf<FileNotFoundException>(caught);
-                StringAssert.Contains(key, caught.Message, "どのキーの話かが分かる");
+                StringAssert.Contains(key, caught?.Message, "どのキーの話かが分かる");
                 Assert.IsFalse(instantiated, "解放したプレハブから、生成してはいけない");
                 Assert.IsTrue(handle.Prefab == null, "破棄した後は、プレハブを持たない");
                 Assert.AreEqual(1, releaseCount, "解放は、2回行わない");
@@ -686,7 +687,7 @@ namespace Lilja.ScreenManagement.Tests
         public void Prefab_handle_releases_only_once()
         {
             var releaseCount = 0;
-            var handle = new PrefabHandle(null, () => releaseCount++);
+            var handle = new PrefabHandle(null!, () => releaseCount++);
 
             handle.Dispose();
             handle.Dispose();

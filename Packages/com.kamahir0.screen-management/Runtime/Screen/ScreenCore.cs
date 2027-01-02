@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -10,7 +11,7 @@ namespace Lilja.ScreenManagement
     {
         // _lifetime は、Screen を破棄した後もトークンを読めるように、破棄しないで残す
         private readonly CancellationTokenSource _lifetime = new();
-        private CancellationTokenSource _instanceLifetime;
+        private CancellationTokenSource? _instanceLifetime;
 
         /// <summary> この状態の持ち主。利用者が書いた Screen </summary>
         public ScreenBase Owner { get; }
@@ -20,10 +21,10 @@ namespace Lilja.ScreenManagement
         /// <summary> 属する Session。出す操作の始めに決まり、変わらない。その前は null </summary>
         // 閉じた後も残す。結果を待っていた側が、閉じる操作の終わりまで待てるようにするため
         // 経緯: define-screen-lifetime / テスト: Wait_started_before_show_resumes_after_operation_when_disposed
-        public SessionCore Session { get; set; }
+        public SessionCore? Session { get; set; }
 
         /// <summary> 出ている先の Layer。出ていなければ null </summary>
-        public SessionLayer Layer { get; private set; }
+        public SessionLayer? Layer { get; private set; }
 
         public CancellationToken LifetimeToken => _lifetime.Token;
 
@@ -36,13 +37,13 @@ namespace Lilja.ScreenManagement
         public bool IsReloaded { get; set; }
 
         /// <summary> プレハブのキー。持たなければ null </summary>
-        public string PrefabKey { get; set; }
+        public string? PrefabKey { get; set; }
 
         /// <summary> この Screen が読み込んだプレハブ。生成する前に読み込み、インスタンスと一緒に手放す。無ければ null </summary>
-        public PrefabHandle PrefabHandle { get; set; }
+        public PrefabHandle? PrefabHandle { get; set; }
 
         /// <summary> プレハブのインスタンスのルート。無ければ null </summary>
-        public GameObject Instance { get; set; }
+        public GameObject? Instance { get; set; }
 
         /// <summary> 背後にいるために、インスタンスがアンロードされているか </summary>
         public bool IsInstanceUnloaded { get; set; }
@@ -61,9 +62,9 @@ namespace Lilja.ScreenManagement
             layer.Screen = this;
         }
 
-        public void Detach()
+        public void Detach(SessionLayer layer)
         {
-            Layer.Screen = null;
+            layer.Screen = null;
             Layer = null;
         }
 

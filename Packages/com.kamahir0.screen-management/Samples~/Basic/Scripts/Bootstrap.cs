@@ -1,3 +1,4 @@
+#nullable enable
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
 using UnityEngine;
@@ -8,7 +9,7 @@ namespace BasicSample
     public sealed class Bootstrap : MonoBehaviour
     {
         [SerializeField]
-        private Fade _fade;
+        private Fade _fade = null!;
 
         private async UniTaskVoid Start()
         {

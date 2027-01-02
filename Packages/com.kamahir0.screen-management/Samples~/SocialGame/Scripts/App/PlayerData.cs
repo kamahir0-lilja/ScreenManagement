@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 
@@ -14,7 +15,7 @@ namespace SocialGameSample
 
         public string LastBattle { get; private set; } = "No battles yet";
 
-        public event Action CoinsChanged;
+        public event Action? CoinsChanged;
 
         public void AddCoins(int coins)
         {

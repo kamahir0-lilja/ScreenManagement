@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.IO;
 using System.Threading;
@@ -51,7 +52,7 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary> 読み込んだ分を解放する。ローダーの渡した処理が例外を投げても、ログに出して続ける </summary>
-        public static void Release(PrefabHandle handle, string key)
+        public static void Release(PrefabHandle? handle, string? key)
         {
             try
             {

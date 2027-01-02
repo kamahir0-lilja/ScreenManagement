@@ -1,3 +1,4 @@
+#nullable enable
 namespace Lilja.ScreenManagement
 {
     /// <summary> Session を呼んだときの、背後の Session の扱い </summary>

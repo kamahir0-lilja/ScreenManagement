@@ -1,3 +1,4 @@
+#nullable enable
 using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 
@@ -80,7 +81,7 @@ namespace Lilja.ScreenManagement
                 // 経緯: session-screen-layer / テスト: Canceled_lower_session_is_not_shown_again_before_closing
                 if (desired[i] == SessionSceneState.Active && !stack[i].IsEnding)
                 {
-                    await ReactivateSessionAsync(stack[i]);
+                    await ReactivateSessionAsync(context, stack[i]);
                 }
             }
 
@@ -125,12 +126,15 @@ namespace Lilja.ScreenManagement
             }
         }
 
-        private static async UniTask ReactivateSessionAsync(SessionCore session)
+        private static async UniTask ReactivateSessionAsync(
+            SessionContext context,
+            SessionCore session
+        )
         {
             if (session.SceneState == SessionSceneState.Unloaded)
             {
                 await ExceptionGuard.RunSafelyAsync(
-                    () => RestoreSessionAsync(session),
+                    () => RestoreSessionAsync(context, session),
                     $"{session.Owner.Label} のシーンの再生成"
                 );
             }
@@ -151,23 +155,24 @@ namespace Lilja.ScreenManagement
 
         /// <summary> シーンと、奥の Layer から順にインスタンスを再生成する。シーンに失敗したら例外 </summary>
         // 最前面に戻るときに失敗した Session で、次に Screen を出すときの、やり直しにも使う
-        public static async UniTask RestoreSessionAsync(SessionCore session)
+        public static async UniTask RestoreSessionAsync(SessionContext context, SessionCore session)
         {
             // 経緯: session-scene / テスト: Scene_is_unloaded_after_prefabs_and_restored_before_them
-            await SceneProcedures.OpenSceneAsync(session);
+            await SceneProcedures.OpenSceneAsync(context, session);
             session.SceneState = SessionSceneState.Active;
             session.IsSceneReloaded = true;
             // 待っている間に Layer が足されても続けられるように、番号で回す
             for (var i = 0; i < session.Layers.Count; i++)
             {
-                var screen = session.Layers[i].Screen;
+                var layer = session.Layers[i];
+                var screen = layer.Screen;
                 if (screen == null || !screen.IsInstanceUnloaded)
                 {
                     continue;
                 }
 
                 var isRestored = await ExceptionGuard.RunSafelyAsync(
-                    () => ScreenInstances.InstantiatePrefabAsync(screen),
+                    () => ScreenInstances.InstantiatePrefabAsync(context, session, layer, screen),
                     $"{screen.Label} のインスタンスの再生成"
                 );
                 screen.IsInstanceUnloaded = !isRestored;

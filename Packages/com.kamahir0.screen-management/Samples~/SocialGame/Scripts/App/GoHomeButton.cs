@@ -1,3 +1,4 @@
+#nullable enable
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -9,7 +10,7 @@ namespace SocialGameSample
     public sealed class GoHomeButton : MonoBehaviour
     {
         [SerializeField]
-        private Button _button;
+        private Button _button = null!;
 
         public void Show(UnityAction onClick)
         {

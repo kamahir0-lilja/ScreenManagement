@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -11,14 +12,14 @@ namespace Lilja.ScreenManagement
 
         internal ScreenCore Screen { get; }
 
-        internal Func<string> GetPrefabKey { get; }
+        internal Func<string?> GetPrefabKey { get; }
 
         internal Func<CancellationToken, UniTask> InitializeAsync { get; }
 
         internal ScreenAssignment(
             SessionLayer layer,
             ScreenCore screen,
-            Func<string> getPrefabKey,
+            Func<string?> getPrefabKey,
             Func<CancellationToken, UniTask> initializeAsync
         )
         {

@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -16,12 +17,13 @@ namespace SocialGameSample
     // ここに書くのは、どの画面を出すかだけ。画面の中で起きることは、それぞれの画面に書く
     public sealed class OutGameSession(PlayerData player) : Session<ValueTuple>
     {
-        private SessionLayer _contentLayer;
-        private SessionLayer _frameLayer;
-        private SessionLayer _popupLayer;
-        private FrameScreen _frame;
+        // この4つは、RunAsync の最初で用意する
+        private SessionLayer _contentLayer = null!;
+        private SessionLayer _frameLayer = null!;
+        private SessionLayer _popupLayer = null!;
+        private FrameScreen _frame = null!;
         private OutGameTab _tab;
-        private CancellationTokenSource _tabChange;
+        private CancellationTokenSource? _tabChange;
 
         protected override string GetSceneName(ValueTuple args) => "SocialGameOutGame";
 
@@ -110,7 +112,7 @@ namespace SocialGameSample
         )
         {
             // 画面が切り替わる途中か、もう確認が出ているときは、出さずに「No」と答える
-            if (Context.IsOperating || _popupLayer.Current != null)
+            if (Context is not { IsOperating: false } || _popupLayer.Current != null)
             {
                 return false;
             }
@@ -128,13 +130,13 @@ namespace SocialGameSample
         private void ChangeTab(OutGameTab tab)
         {
             // 画面が切り替わる途中に押されたら、何もしない
-            if (Context.IsOperating)
+            if (Context is not { IsOperating: false })
             {
                 return;
             }
 
             _tab = tab;
-            _tabChange.Cancel();
+            _tabChange?.Cancel();
         }
     }
 }

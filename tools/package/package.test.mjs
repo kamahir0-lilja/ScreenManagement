@@ -1,6 +1,6 @@
 // パッケージが、Unity パッケージの作法に沿った形をしていることを確かめる。
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -89,4 +89,19 @@ test("format_and_analysis_checks_are_enforced", () => {
 
   // 解析は、警告を1件も残さない設定で動かす
   assert.match(readText("scripts/analysis.props"), /<TreatWarningsAsErrors>true<\/TreatWarningsAsErrors>/);
+});
+
+test("csharp_files_enable_nullable", () => {
+  // サンプル（Samples~）は、Unity も解析の検査もコンパイルしない。ここで、ほかのコードと一緒に見る
+  const files = readdirSync(packageRoot, { recursive: true }).filter((path) => path.endsWith(".cs"));
+  for (const folder of ["Runtime", "Editor", "Tests", "Samples~"]) {
+    assert.ok(files.some((path) => path.startsWith(folder)), `${folder} の .cs が見つからない`);
+  }
+
+  // 書き忘れたファイルは、null の確かめ忘れがあっても、警告が出ない。公開 API なら、null になりうるかも伝わらない
+  for (const file of files) {
+    const source = readFileSync(join(packageRoot, file), "utf8");
+    assert.match(source, /^#nullable enable\r?\n/, `${file} の1行目に、#nullable enable を書く`);
+    assert.doesNotMatch(source, /^\s*#nullable (?!enable\s*$)/m, `${file} の途中で、nullable を切らない`);
+  }
 });

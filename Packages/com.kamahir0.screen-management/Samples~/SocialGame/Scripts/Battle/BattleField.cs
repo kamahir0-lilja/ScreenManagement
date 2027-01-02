@@ -1,3 +1,4 @@
+#nullable enable
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -11,13 +12,13 @@ namespace SocialGameSample
         public bool IsPaused { get; set; }
 
         [SerializeField]
-        private RectTransform _enemy;
+        private RectTransform _enemy = null!;
 
         [SerializeField]
-        private Button _winButton;
+        private Button _winButton = null!;
 
         [SerializeField]
-        private Button _loseButton;
+        private Button _loseButton = null!;
 
         private readonly UniTaskCompletionSource<bool> _result = new();
         private float _time;

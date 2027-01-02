@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -12,7 +13,7 @@ namespace Lilja.ScreenManagement
     public sealed class SessionContext
     {
         /// <summary> 画面を隠す、既定の演出。null なら隠さない </summary>
-        public ITransition Transition { get; }
+        public ITransition? Transition { get; }
 
         /// <summary> プレハブのローダー </summary>
         public IPrefabLoader PrefabLoader { get; }
@@ -28,12 +29,12 @@ namespace Lilja.ScreenManagement
 
         private readonly List<SessionCore> _stack = new();
         private readonly List<SessionBase> _sessions = new();
-        private string _operation;
+        private string? _operation;
         private static int _sceneSerial;
 
         internal IReadOnlyList<SessionCore> Stack => _stack;
 
-        internal SessionCore Top => _stack.Count > 0 ? _stack[^1] : null;
+        internal SessionCore? Top => _stack.Count > 0 ? _stack[^1] : null;
 
         /// <summary> 始まった操作の通し番号 </summary>
         internal int OperationSerial { get; private set; }
@@ -42,10 +43,10 @@ namespace Lilja.ScreenManagement
         internal int RunningOperationSerial => IsOperating ? OperationSerial : 0;
 
         /// <summary> 今、画面を隠している演出。隠していなければ null </summary>
-        internal ITransition HidingTransition { get; set; }
+        internal ITransition? HidingTransition { get; set; }
 
         /// <summary> 隠した画面を見せる演出の途中なら、その終わりの合図。途中でなければ null </summary>
-        internal UniTaskCompletionSource TransitioningIn { get; set; }
+        internal UniTaskCompletionSource? TransitioningIn { get; set; }
 
         /// <summary> 基盤が変える前に、アクティブだったシーン。変えていなければ null </summary>
         internal Scene? OriginalActiveScene { get; set; }
@@ -53,9 +54,9 @@ namespace Lilja.ScreenManagement
         internal bool IsGuardingSelection { get; set; }
 
         /// <summary> 最後に見た、最前面の Session での選択 </summary>
-        internal GameObject LastAllowedSelection { get; set; }
+        internal GameObject? LastAllowedSelection { get; set; }
 
-        internal SessionContext(SessionOptions options)
+        internal SessionContext(SessionOptions? options)
         {
             Transition = options?.Transition;
             PrefabLoader = options?.PrefabLoader ?? new ResourcesPrefabLoader();

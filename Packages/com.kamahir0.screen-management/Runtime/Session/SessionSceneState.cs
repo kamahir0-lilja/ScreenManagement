@@ -1,3 +1,4 @@
+#nullable enable
 namespace Lilja.ScreenManagement
 {
     /// <summary> 上の Session の選び方で決まる、シーンの状態 </summary>

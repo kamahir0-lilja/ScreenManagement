@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -8,7 +9,7 @@ namespace Lilja.ScreenManagement
     /// <summary> 例外を外へ出さずに続けるための手続き </summary>
     internal static class ExceptionGuard
     {
-        public static void CancelSafely(CancellationTokenSource source, string what)
+        public static void CancelSafely(CancellationTokenSource? source, string what)
         {
             try
             {

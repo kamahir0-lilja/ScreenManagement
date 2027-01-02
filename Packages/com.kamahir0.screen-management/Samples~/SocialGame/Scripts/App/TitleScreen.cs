@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using Lilja.ScreenManagement;
 using UnityEngine.UI;

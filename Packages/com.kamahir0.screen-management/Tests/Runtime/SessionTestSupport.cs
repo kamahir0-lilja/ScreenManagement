@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -15,7 +16,7 @@ namespace Lilja.ScreenManagement.Tests
         /// <param name="name">記録に出す名前</param>
         /// <param name="log">記録先</param>
         /// <param name="prefabKey">プレハブのキー。<see cref="NoPrefab"/> を渡すと、プレハブを持たない</param>
-        public ProbeScreen(string name, EventLog log, string prefabKey = TestPrefabs.Probe)
+        public ProbeScreen(string name, EventLog log, string? prefabKey = TestPrefabs.Probe)
         {
             Name = name;
             _log = log;
@@ -23,29 +24,30 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary> プレハブを持たない Screen にするための指定 </summary>
-        public const string NoPrefab = null;
+        public const string? NoPrefab = null;
 
         public string Name { get; }
 
-        public string Args { get; private set; }
+        public string? Args { get; private set; }
 
-        /// <summary> プレハブのキー </summary>
-        public string Key => _prefabKey;
+        /// <summary> プレハブのキー。プレハブを持たない Screen なら例外 </summary>
+        public string Key =>
+            _prefabKey ?? throw new InvalidOperationException("プレハブを持たない Screen です。");
 
         /// <summary> プレハブのインスタンスのルート。無ければ null </summary>
-        public GameObject Root => PrefabInstance;
+        public GameObject? Root => PrefabInstance;
 
         /// <summary> インスタンスの中の <see cref="TestView"/>。インスタンスが無ければ null </summary>
-        public TestView View => PrefabInstance != null ? Require<TestView>() : null;
+        public TestView? View => PrefabInstance != null ? Require<TestView>() : null;
 
         /// <summary> インスタンスの中の、名前で探した子 </summary>
         public GameObject Child(string childName)
         {
-            return PrefabInstance.transform.Find(childName).gameObject;
+            return Require<Transform>().Find(childName).gameObject;
         }
 
         /// <summary> インスタンスの中の Canvas。並び順どおり </summary>
-        public Canvas[] Canvases => PrefabInstance.GetComponentsInChildren<Canvas>(true);
+        public Canvas[] Canvases => Require<Transform>().GetComponentsInChildren<Canvas>(true);
 
         /// <summary> コンポーネントを型で受け取る（テストから呼べるようにしたもの） </summary>
         public T Part<T>()
@@ -56,26 +58,26 @@ namespace Lilja.ScreenManagement.Tests
 
         public BelowMode AloneMode { get; set; } = BelowMode.Deactivate;
 
-        public ITransition AloneTransition { get; set; }
+        public ITransition? AloneTransition { get; set; }
 
-        public Exception InitializeException { get; set; }
+        public Exception? InitializeException { get; set; }
 
         /// <summary> 生成した直後のフックで投げる例外 </summary>
-        public Exception InstantiatedException { get; set; }
+        public Exception? InstantiatedException { get; set; }
 
-        public Exception EnterException { get; set; }
+        public Exception? EnterException { get; set; }
 
-        public Exception ExitException { get; set; }
+        public Exception? ExitException { get; set; }
 
-        public Exception DisposeException { get; set; }
+        public Exception? DisposeException { get; set; }
 
         /// <summary> これが入っていると、入場は、完了されるまで終わらない </summary>
-        public UniTaskCompletionSource EnterGate { get; set; }
+        public UniTaskCompletionSource? EnterGate { get; set; }
 
-        public Func<UniTask> OnEnter { get; set; }
+        public Func<UniTask>? OnEnter { get; set; }
 
         /// <summary> 生成した直後のフックで呼ぶ処理 </summary>
-        public Action OnInstantiated { get; set; }
+        public Action? OnInstantiated { get; set; }
 
         public bool IsDisposedProbe { get; private set; }
 
@@ -85,7 +87,7 @@ namespace Lilja.ScreenManagement.Tests
         public bool? ActiveAtUnload { get; private set; }
 
         /// <summary> 生成した直後のフックの時点で、インスタンスがいたシーンの名前 </summary>
-        public string SceneAtLoaded { get; private set; }
+        public string? SceneAtLoaded { get; private set; }
 
         public void Finish(string result)
         {
@@ -97,11 +99,11 @@ namespace Lilja.ScreenManagement.Tests
             Fail(exception);
         }
 
-        protected override string GetPrefabKey(string args) => _prefabKey;
+        protected override string? GetPrefabKey(string args) => _prefabKey;
 
         protected override BelowMode BelowModeWhenCalledAlone => AloneMode;
 
-        protected override ITransition TransitionWhenCalledAlone => AloneTransition;
+        protected override ITransition? TransitionWhenCalledAlone => AloneTransition;
 
         protected override UniTask InitializeAsync(string args, CancellationToken cancellationToken)
         {
@@ -114,7 +116,7 @@ namespace Lilja.ScreenManagement.Tests
 
         protected override void OnPrefabInstantiated()
         {
-            SceneAtLoaded = PrefabInstance.scene.name;
+            SceneAtLoaded = Require<Transform>().gameObject.scene.name;
             OnInstantiated?.Invoke();
             if (InstantiatedException != null)
             {
@@ -179,7 +181,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         private readonly EventLog _log;
-        private readonly string _prefabKey;
+        private readonly string? _prefabKey;
     }
 
     /// <summary>
@@ -190,9 +192,9 @@ namespace Lilja.ScreenManagement.Tests
         public ScriptSession(
             Func<ScriptSession, string, CancellationToken, UniTask<string>> run,
             BelowMode below = BelowMode.Deactivate,
-            ITransition transition = null,
-            string scene = null,
-            EventLog log = null,
+            ITransition? transition = null,
+            string? scene = null,
+            EventLog? log = null,
             string name = "Session"
         )
         {
@@ -206,7 +208,7 @@ namespace Lilja.ScreenManagement.Tests
 
         public string Name { get; }
 
-        public Exception SceneLoadedException { get; set; }
+        public Exception? SceneLoadedException { get; set; }
 
         /// <summary> Layer を足す（テストから呼べるようにしたもの） </summary>
         public SessionLayer NewLayer()
@@ -228,7 +230,7 @@ namespace Lilja.ScreenManagement.Tests
         public UniTask Show<TArgs, TResult>(
             SessionLayer layer,
             Screen<TArgs, TResult> screen,
-            TArgs args = default
+            TArgs args = default!
         )
         {
             return ShowAsync(layer, screen, args);
@@ -241,7 +243,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary> 演出を渡して出す（テストから呼べるようにしたもの）。演出が null なら、隠さない </summary>
-        public UniTask ShowWith(ITransition transition, params ScreenAssignment[] assignments)
+        public UniTask ShowWith(ITransition? transition, params ScreenAssignment[] assignments)
         {
             return ShowAsync(transition, assignments);
         }
@@ -250,7 +252,7 @@ namespace Lilja.ScreenManagement.Tests
         public UniTask<TResult> ShowAndWait<TArgs, TResult>(
             SessionLayer layer,
             Screen<TArgs, TResult> screen,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         )
         {
@@ -278,9 +280,9 @@ namespace Lilja.ScreenManagement.Tests
 
         protected override BelowMode BelowMode => _below;
 
-        protected override ITransition Transition => _transition;
+        protected override ITransition? Transition => _transition;
 
-        protected override string GetSceneName(string args) => _scene;
+        protected override string? GetSceneName(string args) => _scene;
 
         protected override void OnSceneLoaded()
         {
@@ -323,9 +325,9 @@ namespace Lilja.ScreenManagement.Tests
 
         private readonly Func<ScriptSession, string, CancellationToken, UniTask<string>> _run;
         private readonly BelowMode _below;
-        private readonly ITransition _transition;
-        private readonly string _scene;
-        private readonly EventLog _log;
+        private readonly ITransition? _transition;
+        private readonly string? _scene;
+        private readonly EventLog? _log;
     }
 
     /// <summary>
@@ -337,8 +339,8 @@ namespace Lilja.ScreenManagement.Tests
         public static UniTask ShowAsync<TArgs, TResult>(
             this SessionLayer layer,
             Screen<TArgs, TResult> screen,
-            TArgs args = default,
-            ITransition transition = null
+            TArgs args = default!,
+            ITransition? transition = null
         )
         {
             return ScriptSession.OwnerOf(layer).ShowWith(transition, layer.With(screen, args));
@@ -347,7 +349,7 @@ namespace Lilja.ScreenManagement.Tests
         public static UniTask<TResult> CallAsync<TArgs, TResult>(
             this SessionLayer layer,
             Screen<TArgs, TResult> screen,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         )
         {

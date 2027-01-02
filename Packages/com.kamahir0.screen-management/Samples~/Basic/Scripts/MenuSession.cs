@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -8,7 +9,8 @@ namespace BasicSample
     // Layer を3枚重ねる画面。「Return to Title」に「Yes」と答えると閉じる
     public sealed class MenuSession : Session<ValueTuple>
     {
-        private SessionLayer _popup;
+        // RunAsync の最初で足す
+        private SessionLayer _popup = null!;
 
         protected override async UniTask RunAsync(
             ValueTuple args,
@@ -46,7 +48,7 @@ namespace BasicSample
         )
         {
             // 画面が切り替わる途中に押されたら、出さずに「No」と答える
-            if (Context.IsOperating)
+            if (Context is not { IsOperating: false })
             {
                 return false;
             }

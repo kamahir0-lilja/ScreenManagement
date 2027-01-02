@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections;
 using System.Text.RegularExpressions;
@@ -38,7 +39,7 @@ namespace Lilja.ScreenManagement.Tests
                 var broken = new ProbeScreen("Broken", log);
                 broken.InstantiatedException = new InvalidOperationException("load failed");
                 var next = new ProbeScreen("Next", log);
-                Exception caught = null;
+                Exception? caught = null;
 
                 var task = Run(context, async (session, _) =>
                 {
@@ -62,7 +63,7 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Result(task, "結果");
 
                 Assert.IsInstanceOf<InvalidOperationException>(caught);
-                Assert.AreEqual("load failed", caught.Message, "原因が、そのまま届く");
+                Assert.AreEqual("load failed", caught?.Message, "原因が、そのまま届く");
                 Assert.IsTrue(broken.IsDisposedProbe);
                 Assert.IsFalse(log.Contains("Broken:Instantiated"));
                 Assert.IsTrue(
@@ -86,7 +87,7 @@ namespace Lilja.ScreenManagement.Tests
                     log,
                     TestPrefabs.Failing(new InvalidOperationException("preload failed"))
                 );
-                Exception caught = null;
+                Exception? caught = null;
 
                 var task = Run(context, async (session, _) =>
                 {
@@ -142,7 +143,7 @@ namespace Lilja.ScreenManagement.Tests
                 );
                 var gate = new UniTaskCompletionSource();
                 var slow = new ProbeScreen("Slow", log, TestPrefabs.Gated(gate));
-                Exception caught = null;
+                Exception? caught = null;
 
                 var task = Run(context, async (session, _) =>
                 {
@@ -176,7 +177,7 @@ namespace Lilja.ScreenManagement.Tests
                 {
                     InitializeException = new InvalidOperationException("initialize failed"),
                 };
-                Exception caught = null;
+                Exception? caught = null;
 
                 var task = Run(context, async (session, _) =>
                 {
@@ -233,7 +234,7 @@ namespace Lilja.ScreenManagement.Tests
                         var exception = await TestAsync.Settle(
                             session.ShowAll(
                                 contentLayer.With(failing, "x"),
-                                frameLayer.With(frame)
+                                frameLayer.With(frame, "f")
                             ),
                             "出す"
                         );
@@ -319,7 +320,7 @@ namespace Lilja.ScreenManagement.Tests
                 {
                     EnterException = new InvalidOperationException("enter failed"),
                 };
-                Exception caught = null;
+                Exception? caught = null;
 
                 var task = Run(context, async (session, _) =>
                 {
@@ -357,7 +358,7 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 // 1つのプレハブに置ける数を超える Canvas を持つプレハブ
                 var crowded = new ProbeScreen("Crowded", log, TestPrefabs.Canvases(101));
-                Exception caught = null;
+                Exception? caught = null;
 
                 var task = Run(context, async (session, _) =>
                 {
@@ -398,7 +399,7 @@ namespace Lilja.ScreenManagement.Tests
                 var good = new ProbeScreen("Good", log);
                 var broken = new ProbeScreen("Broken", log);
                 broken.InstantiatedException = new InvalidOperationException("load failed");
-                Exception caught = null;
+                Exception? caught = null;
 
                 var task = Run(context, async (session, _) =>
                 {
@@ -603,7 +604,7 @@ namespace Lilja.ScreenManagement.Tests
 
                 var exception = await TestAsync.Settle(task, "結果");
                 Assert.IsInstanceOf<InvalidOperationException>(exception);
-                Assert.AreEqual("screen failed", exception.Message);
+                Assert.AreEqual("screen failed", exception?.Message);
                 Assert.IsTrue(screen.IsDisposedProbe);
                 Assert.AreEqual(0, context.Sessions.Count);
             });

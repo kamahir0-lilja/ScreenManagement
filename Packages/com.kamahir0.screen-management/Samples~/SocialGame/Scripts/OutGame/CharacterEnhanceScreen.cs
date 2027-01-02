@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -11,7 +12,8 @@ namespace SocialGameSample
         Func<string, CancellationToken, UniTask<bool>> confirm
     ) : Screen<Character>
     {
-        private Character _character;
+        // InitializeAsync で受け取る
+        private Character _character = null!;
 
         protected override string GetPrefabKey(Character character) =>
             "SocialGameSample/CharacterEnhance";

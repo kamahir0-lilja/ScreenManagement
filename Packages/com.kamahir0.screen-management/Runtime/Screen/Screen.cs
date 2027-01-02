@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -16,7 +17,7 @@ namespace Lilja.ScreenManagement
             CancellationToken cancellationToken = default
         )
         {
-            var startSerial = Core.Session?.Context.RunningOperationSerial ?? 0;
+            var startSerial = Core.Session?.Context?.RunningOperationSerial ?? 0;
 
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken,
@@ -36,7 +37,7 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary> プレハブのキー。出すときに1回だけ呼ばれる。null ならプレハブを持たない </summary>
-        protected virtual string GetPrefabKey(TArgs args) => null;
+        protected virtual string? GetPrefabKey(TArgs args) => null;
 
         /// <summary> 初期化。出すときに1回だけ呼ばれる。インスタンスはまだ無い </summary>
         /// <param name="args">出すときに渡された引数</param>
@@ -71,7 +72,7 @@ namespace Lilja.ScreenManagement
         // 待たないと、待っていた側が次に行う操作が「別の操作の途中」として拒まれる
         // 経緯: session-screen-layer / テスト: Waiter_can_show_next_screen_after_screen_fails_inside_hook
         private static async UniTask WaitForOperationEndAsync(
-            SessionContext context,
+            SessionContext? context,
             int startSerial
         )
         {

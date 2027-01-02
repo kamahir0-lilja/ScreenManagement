@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
@@ -10,19 +11,19 @@ namespace Lilja.ScreenManagement
     internal static class SessionProcedures
     {
         public static async UniTask<TResult> CallAsync<TResult>(
-            SessionCore caller,
-            SessionCall<TResult> call,
+            SessionCore? caller,
+            SessionCall<TResult>? call,
             CancellationToken cancellationToken
         )
         {
             ArgumentNullException.ThrowIfNull(call, "session");
-            RequireCallable(caller);
-            return await OpenAndRunAsync(caller.Context, call, cancellationToken);
+            var context = RequireCallable(caller);
+            return await OpenAndRunAsync(context, call, cancellationToken);
         }
 
         public static async UniTask<TResult> RunRootAsync<TResult>(
             SessionContext context,
-            SessionCall<TResult> call,
+            SessionCall<TResult>? call,
             CancellationToken cancellationToken
         )
         {
@@ -30,7 +31,9 @@ namespace Lilja.ScreenManagement
             return await OpenAndRunAsync(context, call, cancellationToken);
         }
 
-        private static void RequireCallable(SessionCore caller)
+        /// <summary> Session を呼べるかを確かめる </summary>
+        /// <returns> 呼ぶ先のコンテキスト </returns>
+        private static SessionContext RequireCallable(SessionCore? caller)
         {
             if (caller == null)
             {
@@ -46,6 +49,8 @@ namespace Lilja.ScreenManagement
                     "背後の Session からは、Session を呼べません。上に呼んだ Session が閉じてから呼んでください。"
                 );
             }
+
+            return caller.Context;
         }
 
         private static async UniTask<TResult> OpenAndRunAsync<TResult>(
@@ -107,7 +112,7 @@ namespace Lilja.ScreenManagement
             }
 
             var result = default(TResult);
-            ExceptionDispatchInfo error = null;
+            ExceptionDispatchInfo? error = null;
             try
             {
                 // 利用者のコードがトークンを見ていなくても、閉じられたら待つのをやめる
@@ -136,7 +141,8 @@ namespace Lilja.ScreenManagement
             await CloseSessionAsync(context, session);
 
             error?.Throw();
-            return result;
+            // 例外が無ければ、RunAsync の返した値が入っている
+            return result!;
         }
 
         private static async UniTask OpenFirstSceneAsync(
@@ -145,7 +151,7 @@ namespace Lilja.ScreenManagement
         )
         {
             var hasAsset = !string.IsNullOrEmpty(session.SceneName);
-            List<SessionCore> deactivating = null;
+            List<SessionCore>? deactivating = null;
             // 画面を隠している間なら、読み込む前に、背後を非アクティブにする。カメラや音が、両方動かないようにするため
             // 経緯: session-scene / テスト: Lower_is_stopped_before_upper_scene_loads_when_covered
             if (hasAsset && context.HidingTransition != null)
@@ -155,7 +161,7 @@ namespace Lilja.ScreenManagement
 
             try
             {
-                await SceneProcedures.OpenSceneAsync(session);
+                await SceneProcedures.OpenSceneAsync(context, session);
             }
             catch
             {

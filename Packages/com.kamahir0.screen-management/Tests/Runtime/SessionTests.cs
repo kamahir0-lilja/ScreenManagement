@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -23,7 +24,7 @@ namespace Lilja.ScreenManagement.Tests
         private static ScriptSession OpenLower(
             ProbeScreen screen,
             UniTaskCompletionSource<string> release,
-            Action<SessionLayer> onLayer = null
+            Action<SessionLayer>? onLayer = null
         )
         {
             return new ScriptSession(
@@ -84,7 +85,7 @@ namespace Lilja.ScreenManagement.Tests
         /// </summary>
         private sealed class NoResultSession : Session<string>
         {
-            public string Args { get; private set; }
+            public string? Args { get; private set; }
 
             public bool Finished { get; private set; }
 
@@ -241,7 +242,7 @@ namespace Lilja.ScreenManagement.Tests
                 var lower = OpenLower(a, release);
                 var lowerTask = lower.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
-                var root = a.Root;
+                var root = a.Root!;
 
                 var upper = new ProbeScreen("U", log);
                 var upperTask = upper.CallAsync(lower, "u");
@@ -353,7 +354,7 @@ namespace Lilja.ScreenManagement.Tests
                 var lowerTask = lower.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
                 // 背後の Session のシーンに、利用者が隠してあるルートを足す
-                var main = a.Root;
+                var main = a.Root!;
                 var hidden = TestSceneLoader.AddRoot(lower.Scene, "Hidden");
                 hidden.SetActive(false);
                 Assert.IsTrue(main.activeSelf);
@@ -454,7 +455,7 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var a = new ProbeScreen("A", log);
                 var release = new UniTaskCompletionSource<string>();
-                SessionLayer layer = default;
+                SessionLayer? layer = null;
                 var lower = OpenLower(a, release, l => layer = l);
                 var lowerTask = lower.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
@@ -465,11 +466,14 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.Throws<ScreenOperationException>(() => lower.NewLayer(), "Layer を足せない");
                 Assert.IsInstanceOf<ScreenOperationException>(
-                    await TestAsync.Settle(layer.ShowAsync(new ProbeScreen("X", log), "x"), "出す"),
+                    await TestAsync.Settle(
+                        layer!.ShowAsync(new ProbeScreen("X", log), "x"),
+                        "出す"
+                    ),
                     "Screen を出せない"
                 );
                 Assert.IsInstanceOf<ScreenOperationException>(
-                    await TestAsync.Settle(layer.CloseAsync(), "閉じる"),
+                    await TestAsync.Settle(layer!.CloseAsync(), "閉じる"),
                     "Screen を閉じられない"
                 );
                 Assert.IsInstanceOf<ScreenOperationException>(
@@ -480,7 +484,7 @@ namespace Lilja.ScreenManagement.Tests
                     await TestAsync.Settle(new ProbeScreen("Z", log).CallAsync(a, "z"), "呼ぶ"),
                     "背後の Session の Screen からは呼べない"
                 );
-                Assert.AreSame(a, layer.Current, "背後の顔ぶれは変わっていない");
+                Assert.AreSame(a, layer?.Current, "背後の顔ぶれは変わっていない");
                 Assert.IsFalse(a.IsDisposedProbe);
 
                 upper.Finish("x");
@@ -653,7 +657,7 @@ namespace Lilja.ScreenManagement.Tests
                 var b = new ProbeScreen("B", log);
                 var middleTask = b.CallAsync(bottom, "b");
                 await TestAsync.Until(() => log.Contains("B:Enter(Opened)"), "真ん中の表示");
-                var upperTask = CallUnloadingUpper(context, b.Session, log);
+                var upperTask = CallUnloadingUpper(context, b.Session!, log);
                 await TestAsync.Until(() => log.Contains("U:Enter(Opened)"), "一番上の表示");
 
                 // 一番下のトークンだけをキャンセルする
@@ -725,7 +729,7 @@ namespace Lilja.ScreenManagement.Tests
                 var lower = OpenLower(a, release);
                 var lowerTask = lower.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
-                var root = a.Root;
+                var root = a.Root!;
 
                 // 上の Session は、Screen を出す前に待つ（アセットの読み込みなどに当たる）
                 var gate = new UniTaskCompletionSource();
@@ -999,7 +1003,7 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Until(() => log.Contains("L:Enter(Opened)"), "背後の表示");
 
                 // 背後のインスタンスに、3D 用のレイキャスターと、利用者が切ってあるレイキャスターを足す
-                var root = l.Root;
+                var root = l.Root!;
                 var graphic = root.GetComponent<GraphicRaycaster>();
                 var cameraObject = new GameObject(
                     "ViewCamera",
@@ -1050,7 +1054,7 @@ namespace Lilja.ScreenManagement.Tests
                     () => log.Contains("A:Enter(Opened)") && !context.IsOperating,
                     "背後の表示"
                 );
-                var root = a.Root;
+                var root = a.Root!;
 
                 // 画面を隠している間に、プレハブを持たない Screen を最初に出して、待つ
                 var noView = new ProbeScreen("N", log, ProbeScreen.NoPrefab);
@@ -1101,7 +1105,7 @@ namespace Lilja.ScreenManagement.Tests
                 var lower = OpenLower(a, release);
                 var lowerTask = lower.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
-                var root = a.Root;
+                var root = a.Root!;
 
                 // Screen を出さない Session が、Screen を2つ、順に単独で呼ぶ。間で待つ
                 var first = new ProbeScreen("S1", log);
@@ -1154,7 +1158,7 @@ namespace Lilja.ScreenManagement.Tests
                 var lower = OpenLower(a, release);
                 var lowerTask = lower.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
-                var root = a.Root;
+                var root = a.Root!;
 
                 // 上の Session が、演出つきで最初の Screen を出そうとして、読み込みに失敗する。その後、何も出さずに待つ
                 var broken = new ProbeScreen("Broken", log);
@@ -1203,7 +1207,7 @@ namespace Lilja.ScreenManagement.Tests
                 var lower = OpenLower(a, release);
                 var lowerTask = lower.CallAsync(context, "l");
                 await TestAsync.Until(() => log.Contains("A:Enter(Opened)"), "背後の表示");
-                var root = a.Root;
+                var root = a.Root!;
 
                 bool? lowerActiveWhenUpperLoads = null;
                 var upper = new ProbeScreen("U", log);
@@ -1363,8 +1367,8 @@ namespace Lilja.ScreenManagement.Tests
                 var gate = new UniTaskCompletionSource();
                 var slow = new ProbeScreen("S", log) { EnterGate = gate };
                 var release = new UniTaskCompletionSource<string>();
-                SessionLayer first = default;
-                SessionLayer second = default;
+                SessionLayer? first = null;
+                SessionLayer? second = null;
                 var session = new ScriptSession(
                     async (s, _, cancellationToken) =>
                     {
@@ -1380,7 +1384,7 @@ namespace Lilja.ScreenManagement.Tests
 
                 Assert.IsInstanceOf<ScreenOperationException>(
                     await TestAsync.Settle(
-                        second.ShowAsync(new ProbeScreen("T", log), "t"),
+                        second!.ShowAsync(new ProbeScreen("T", log), "t"),
                         "出す"
                     ),
                     "操作の途中に、別の Screen は出せない"
@@ -1395,8 +1399,8 @@ namespace Lilja.ScreenManagement.Tests
 
                 gate.TrySetResult();
                 await TestAsync.Until(() => !context.IsOperating, "操作の終わり");
-                Assert.AreSame(slow, first.Current, "先の操作は、最後まで進む");
-                Assert.IsNull(second.Current);
+                Assert.AreSame(slow, first?.Current, "先の操作は、最後まで進む");
+                Assert.IsNull(second!.Current);
                 Assert.IsFalse(log.Contains("T:Initialize(t)"), "拒まれた操作は、何も始めていない");
 
                 release.TrySetResult("end");
@@ -1409,11 +1413,11 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                SessionLayer other = default;
+                SessionLayer? other = null;
                 var screen = new ProbeScreen("H", log);
                 // 入場のフックの中から、別の Screen を出そうとする
-                screen.OnEnter = () => other.ShowAsync(new ProbeScreen("I", log), "i");
-                Exception caught = null;
+                screen.OnEnter = () => other!.ShowAsync(new ProbeScreen("I", log), "i");
+                Exception? caught = null;
                 var session = new ScriptSession(
                     async (s, _, _) =>
                     {
@@ -1552,8 +1556,8 @@ namespace Lilja.ScreenManagement.Tests
                     SceneLoader = new TestSceneLoader(),
                 };
                 var a = new ProbeScreen("A", log);
-                SessionContext first = null;
-                SessionContext second = null;
+                SessionContext? first = null;
+                SessionContext? second = null;
 
                 // 利用者が使う入口。コンテキストは、中で作られる
                 var result = await TestAsync.Result(
@@ -1565,7 +1569,7 @@ namespace Lilja.ScreenManagement.Tests
                                 await s.NewLayer().ShowAsync(a, args);
                                 // 設定は、呼んだ時点で写し取られている。後から書き換えても、届かない
                                 options.Transition = null;
-                                Assert.IsNotNull(s.Context.Transition);
+                                Assert.IsNotNull(s.Context!.Transition);
                                 Assert.AreSame(prefabs, s.Context.PrefabLoader);
                                 Assert.AreEqual(1, s.Context.Sessions.Count);
                                 return "end:" + args;
@@ -1578,7 +1582,7 @@ namespace Lilja.ScreenManagement.Tests
                 );
                 Assert.AreEqual("end:x", result);
                 Assert.IsTrue(log.Contains("A:Initialize(x)"));
-                Assert.AreEqual(0, first.Sessions.Count, "ルートが閉じると、スタックは空になる");
+                Assert.AreEqual(0, first?.Sessions.Count, "ルートが閉じると、スタックは空になる");
 
                 // もう一度呼ぶと、新しいコンテキストになる（再起動）
                 await TestAsync.Result(
@@ -1619,7 +1623,7 @@ namespace Lilja.ScreenManagement.Tests
 
         private sealed class QuietSession : Session<string>
         {
-            public string Args { get; private set; }
+            public string? Args { get; private set; }
 
             protected override UniTask RunAsync(string args, CancellationToken cancellationToken)
             {
@@ -1630,7 +1634,7 @@ namespace Lilja.ScreenManagement.Tests
 
         private sealed class QuietScreen : Screen<string>
         {
-            public string Args { get; private set; }
+            public string? Args { get; private set; }
 
             protected override UniTask InitializeAsync(
                 string args,
@@ -1663,11 +1667,11 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.AreEqual("c", screen.Args);
 
                 // 無い物を渡したときの例外は、呼んだ時点では投げず、待ったときに届く
-                var noSession = SessionRoot.RunAsync((QuietSession)null, "x");
+                var noSession = SessionRoot.RunAsync((QuietSession)null!, "x");
                 Assert.IsInstanceOf<ArgumentNullException>(
                     await TestAsync.Settle(noSession, "無い Session")
                 );
-                var noScreen = SessionRoot.RunAsync((QuietScreen)null, "x");
+                var noScreen = SessionRoot.RunAsync((QuietScreen)null!, "x");
                 Assert.IsInstanceOf<ArgumentNullException>(
                     await TestAsync.Settle(noScreen, "無い Screen")
                 );
@@ -1699,7 +1703,7 @@ namespace Lilja.ScreenManagement.Tests
                 var property = typeof(SessionOptions).GetProperty(name);
                 Assert.IsNotNull(property, name);
                 Assert.IsTrue(
-                    property.SetMethod != null && property.SetMethod.IsPublic,
+                    property?.SetMethod is { IsPublic: true },
                     $"{name} は、外から設定できる"
                 );
             }

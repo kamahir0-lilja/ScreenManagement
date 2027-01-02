@@ -1,3 +1,4 @@
+#nullable enable
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
@@ -14,7 +15,8 @@ namespace SocialGameSample
     // 2つのボタンで答えるポップアップ。奥の Layer への入力は、プレハブに置いた全画面の Image が遮る
     public sealed class ConfirmScreen : Screen<ConfirmArgs, bool>
     {
-        private ConfirmArgs _args;
+        // InitializeAsync で受け取る
+        private ConfirmArgs _args = null!;
 
         protected override string GetPrefabKey(ConfirmArgs args) => "SocialGameSample/Confirm";
 

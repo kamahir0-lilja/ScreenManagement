@@ -1,3 +1,4 @@
+#nullable enable
 #if LILJA_SCREEN_MANAGEMENT_ADDRESSABLES_SUPPORT
 using System.Threading;
 using Cysharp.Threading.Tasks;

@@ -128,7 +128,7 @@ public sealed class AppSession : Session<ValueTuple>
 ```csharp
 public sealed class TitleScreen : Screen<string, int>
 {
-    private string _label;
+    private string _label = "";
 
     protected override string GetPrefabKey(string label) => "Screens/Title";
 
@@ -151,8 +151,8 @@ public sealed class TitleScreen : Screen<string, int>
 // TitleView.cs に書く。画面の流れは知らない
 public sealed class TitleView : MonoBehaviour
 {
-    public Text Label;
-    public Button StartButton;
+    public Text Label = null!;
+    public Button StartButton = null!;
 }
 ```
 
@@ -235,7 +235,7 @@ var won = await CallAsync(new BattleSession(), stageId, cancellationToken);
 ```csharp
 public sealed class MenuSession : Session<ValueTuple>
 {
-    private SessionLayer _popup;
+    private SessionLayer _popup = null!;
 
     protected override async UniTask RunAsync(ValueTuple args, CancellationToken cancellationToken)
     {
@@ -264,7 +264,7 @@ public sealed class MenuSession : Session<ValueTuple>
     private async UniTask<bool> ConfirmAsync(string question, CancellationToken cancellationToken)
     {
         // 画面が切り替わる途中に押されたら、出さずに「いいえ」と答える
-        if (Context.IsOperating)
+        if (Context is not { IsOperating: false })
         {
             return false;
         }
@@ -498,7 +498,7 @@ await ShowAsync(AddLayer(), new BattleHudScreen(() => Require<BattleScope>()), s
 
 ## 知っておくこと
 
-- **操作は1つずつ行います。** 画面を呼ぶ、出す、閉じる、の途中に別の操作をすると、`ScreenOperationException` になります。演出の途中にボタンを押されて起きることもあるので、演出の Canvas で入力を遮っておくと安全です。演出の無い切り替えと、キーやパッドの決定は、それでは防げません。ボタンから操作を始める所では、`Context.IsOperating`（操作の途中か）を見て、途中なら始めないようにします。
+- **操作は1つずつ行います。** 画面を呼ぶ、出す、閉じる、の途中に別の操作をすると、`ScreenOperationException` になります。演出の途中にボタンを押されて起きることもあるので、演出の Canvas で入力を遮っておくと安全です。演出の無い切り替えと、キーやパッドの決定は、それでは防げません。ボタンから操作を始める所では、`Context is { IsOperating: false }`（操作の途中ではない）を確かめてから始めます。
 - **背後の Session は操作できません。** タイトルへ戻るときのように、まとめて閉じるには、呼ぶときに渡したトークンをキャンセルします。上から順に閉じます。
 
   ```csharp
@@ -524,6 +524,10 @@ await ShowAsync(AddLayer(), new BattleHudScreen(() => Require<BattleScope>()), s
   - Layer は、スタック全体で 327 までです。シーンの載る Layer も、Session ごとに1つ数えます。付け直す Canvas は、1つのプレハブやシーンに 100 までです。
 - **アクティブなシーンは、一番上にある、シーンのアセットを持つ Session のシーンになります。** 照明の設定は、これに従います。
 - **どの画面でも出し続ける物（通信中の表示など）は、Session の外に置きます。** 最初のシーンか、`DontDestroyOnLoad` に置いた Canvas を使います。
+- **null になりうる物には、型に `?` が付いています。** 自分のファイルの先頭に `#nullable enable` と書くと、null かを確かめずに使った所に、警告が出ます。書かなければ、何も変わりません。
+  - 「戻る」のように、答えが無いこともある画面は、結果の型に `?` を付けます。ステージを選ぶ画面なら、`Screen<ValueTuple, Stage?>` です（`Stage` は、ステージを表す自分のクラス）。呼んだ側は、null かを確かめてから使うことになります。
+  - 引数の型が参照型（`string` など）のときに、引数を省くと、null が渡ります。有効にしていれば、警告（CS8620）が出るので、引数を渡してください。もう出ている Screen をもう一度渡すときは、引数は使われないので、何を渡しても同じです。
+  - この README の例は、有効にしても警告が出ません。`= null!` は、Inspector や `RunAsync` の最初で、使う前に必ず値を入れるフィールドに付けています。
 
 再生成すると壊れる作りは、普段の `Deactivate` では見つかりません。自分のプロジェクトの Session のベースクラスで `BelowMode` を切り替えられるようにしておくと、確かめるときだけ、背後をいつもアンロードできます。
 

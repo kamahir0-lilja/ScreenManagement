@@ -1,3 +1,4 @@
+#nullable enable
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
@@ -9,7 +10,7 @@ namespace SocialGameSample
     public sealed class Fade : MonoBehaviour, ITransition
     {
         [SerializeField]
-        private CanvasGroup _group;
+        private CanvasGroup _group = null!;
 
         [SerializeField]
         private float _duration = 0.2f;

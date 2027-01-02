@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections;
 using System.Threading;
@@ -70,7 +71,7 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var context = TestContext.Create();
                 var screen = new ProbeScreen("S", new EventLog());
-                SessionLayer held = null;
+                SessionLayer? held = null;
 
                 var task = Run(context, async (session, _) =>
                 {
@@ -79,7 +80,7 @@ namespace Lilja.ScreenManagement.Tests
                 });
                 await TestAsync.Result(task, "結果");
 
-                Assert.IsNull(held.Current, "Session が閉じたら、載っていた Screen も閉じる");
+                Assert.IsNull(held!.Current, "Session が閉じたら、載っていた Screen も閉じる");
             });
 
         [UnityTest]
@@ -142,7 +143,7 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var upperScreen = new ProbeScreen("Upper", log);
-                Exception onClose = null;
+                Exception? onClose = null;
 
                 var task = Run(context, async (lower, cancellationToken) =>
                 {
@@ -182,22 +183,22 @@ namespace Lilja.ScreenManagement.Tests
             UniTask.ToCoroutine(async () =>
             {
                 var screen = new ProbeScreen("S", new EventLog());
-                Exception onShow = null;
-                Exception onWait = null;
-                Exception onClose = null;
+                Exception? onShow = null;
+                Exception? onWait = null;
+                Exception? onClose = null;
 
                 var task = Run(TestContext.Create(), async (session, _) =>
                 {
                     // 出ていない Screen の Layer は null なので、渡してしまうことがある
                     onShow = await TestAsync.Settle(
-                        UniTask.Defer(() => session.Show(screen.Layer, screen, "a")),
+                        UniTask.Defer(() => session.Show(screen.Layer!, screen, "a")),
                         "出す"
                     );
                     onWait = await TestAsync.Settle(
-                        session.ShowAndWait(screen.Layer, screen, "a"),
+                        session.ShowAndWait(screen.Layer!, screen, "a"),
                         "出して待つ"
                     );
-                    onClose = await TestAsync.Settle(session.Close(screen.Layer), "閉じる");
+                    onClose = await TestAsync.Settle(session.Close(screen.Layer!), "閉じる");
                 });
                 await TestAsync.Result(task, "結果");
 
@@ -215,9 +216,9 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var kept = new ProbeScreen("Kept", log);
                 var intruder = new ProbeScreen("Intruder", log);
-                Exception onClose = null;
-                Exception onShow = null;
-                Exception onWait = null;
+                Exception? onClose = null;
+                Exception? onShow = null;
+                Exception? onWait = null;
 
                 var task = Run(context, async (lower, cancellationToken) =>
                 {
@@ -260,7 +261,7 @@ namespace Lilja.ScreenManagement.Tests
         /// </summary>
         private sealed class NoResultScreen : Screen<string>
         {
-            public string Args { get; private set; }
+            public string? Args { get; private set; }
 
             public void Finish()
             {
@@ -398,13 +399,13 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var last = new ProbeScreen("Last", log, TestPrefabs.Canvases(1));
-                Exception tooMany = null;
+                Exception? tooMany = null;
 
                 var task = Run(context, async (session, _) =>
                 {
                     // シーンの Layer が番号 0 を使うので、足せる Layer は 326 枚（番号 1 から 326）
-                    SessionLayer layer = null;
-                    for (var i = 0; i < 326; i++)
+                    var layer = session.NewLayer();
+                    for (var i = 1; i < 326; i++)
                     {
                         layer = session.NewLayer();
                     }
@@ -434,7 +435,7 @@ namespace Lilja.ScreenManagement.Tests
             {
                 var log = new EventLog();
                 var context = TestContext.Create();
-                Exception caught = null;
+                Exception? caught = null;
                 var stacked = -1;
 
                 var outer = new ScriptSession(
@@ -706,8 +707,8 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var screen = new ProbeScreen("S", log);
-                string received = null;
-                SessionLayer layer = default;
+                string? received = null;
+                SessionLayer? layer = null;
 
                 var task = Run(context, async (session, cancellationToken) =>
                 {
@@ -755,7 +756,7 @@ namespace Lilja.ScreenManagement.Tests
                 var a = new ProbeScreen("A", log);
                 var b = new ProbeScreen("B", log);
                 var release = new UniTaskCompletionSource();
-                ScriptSession lower = null;
+                ScriptSession? lower = null;
 
                 lower = new ScriptSession(
                     async (session, _, cancellationToken) =>
@@ -802,7 +803,7 @@ namespace Lilja.ScreenManagement.Tests
                 var a = new ProbeScreen("A", log);
                 var b = new ProbeScreen("B", log);
                 var release = new UniTaskCompletionSource();
-                ScriptSession lower = null;
+                ScriptSession? lower = null;
 
                 lower = new ScriptSession(
                     async (session, _, cancellationToken) =>
@@ -854,7 +855,7 @@ namespace Lilja.ScreenManagement.Tests
                 var context = TestContext.Create();
                 var done = new ProbeScreen("Done", log);
                 var waiter = new ProbeScreen("Waiter", log);
-                string received = null;
+                string? received = null;
                 // 入場のフックの中で、ほかの Screen の結果を待つ
                 waiter.OnEnter = async () => received = await done.WaitForResultAsync();
 
@@ -881,9 +882,9 @@ namespace Lilja.ScreenManagement.Tests
                 var starter = new ProbeScreen("Starter", log);
                 var next = new ProbeScreen("Next", log);
                 var release = new UniTaskCompletionSource();
-                ScriptSession lower = null;
-                SessionLayer nextLayer = default;
-                Exception watchFailure = null;
+                ScriptSession? lower = null;
+                SessionLayer? nextLayer = null;
+                Exception? watchFailure = null;
 
                 // 入場のフックの中から、待たずに、別の Screen の結果を見張り始める
                 starter.OnEnter = () =>
@@ -893,7 +894,7 @@ namespace Lilja.ScreenManagement.Tests
                         try
                         {
                             await a.WaitForResultAsync();
-                            await nextLayer.ShowAsync(next, "n");
+                            await nextLayer!.ShowAsync(next, "n");
                         }
                         catch (Exception exception)
                         {
@@ -950,7 +951,7 @@ namespace Lilja.ScreenManagement.Tests
                 var b = new ProbeScreen("B", log);
                 var replacement = new ProbeScreen("D", log);
                 var next = new ProbeScreen("C", log);
-                Exception watchFailure = null;
+                Exception? watchFailure = null;
                 var watched = false;
 
                 var task = Run(context, async (session, _) =>
@@ -1006,7 +1007,7 @@ namespace Lilja.ScreenManagement.Tests
                     TestPrefabs.Failing(new InvalidOperationException("preload failed"))
                 );
                 var next = new ProbeScreen("C", log);
-                Exception watchFailure = null;
+                Exception? watchFailure = null;
                 var watched = false;
 
                 var task = Run(context, async (session, _) =>

@@ -1,3 +1,4 @@
+#nullable enable
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
@@ -7,7 +8,8 @@ namespace SocialGameSample
     // 強化へ進むなら true、戻るなら false を返す
     public sealed class CharacterDetailScreen : Screen<Character, bool>
     {
-        private Character _character;
+        // InitializeAsync で受け取る
+        private Character _character = null!;
 
         protected override string GetPrefabKey(Character character) =>
             "SocialGameSample/CharacterDetail";

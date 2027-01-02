@@ -1,6 +1,8 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -20,8 +22,8 @@ namespace Lilja.ScreenManagement
         private readonly List<GameObject> _dyingInstances = new();
 
         // _lifetime は、Session を閉じた後もトークンを読めるように、破棄しないで残す
-        private CancellationTokenSource _lifetime;
-        private CancellationTokenSource _sceneLifetime;
+        private CancellationTokenSource? _lifetime;
+        private CancellationTokenSource? _sceneLifetime;
         private CancellationToken _callerToken;
         private CancellationToken _belowToken;
         private CancellationTokenRegistration _callerRegistration;
@@ -30,10 +32,12 @@ namespace Lilja.ScreenManagement
         /// <summary> この状態の持ち主。利用者が書いた Session </summary>
         public SessionBase Owner { get; }
 
-        public SessionContext Context { get; private set; }
+        /// <summary> 属しているコンテキスト。呼ばれる前は null </summary>
+        public SessionContext? Context { get; private set; }
 
         public SessionState State { get; set; }
 
+        [MemberNotNullWhen(true, nameof(Context))]
         public bool IsTop => Context != null && Context.Top == this;
 
         /// <summary> 閉じている途中か、これから閉じることが決まっているか </summary>
@@ -57,12 +61,13 @@ namespace Lilja.ScreenManagement
         /// <summary> この Session の、一番手前の Layer の番号 </summary>
         public int FrontLayerNumber => Layers.Count > 0 ? Layers[^1].Number : SceneLayerNumber;
 
-        public string SceneName { get; set; }
+        /// <summary> シーンのアセットの名前。空のシーンなら null </summary>
+        public string? SceneName { get; set; }
 
         public Scene Scene { get; private set; }
 
         /// <summary> 今のシーンを読み込んだローダー。基盤が作った空のシーンなら null </summary>
-        public ISceneLoader SceneLoader { get; private set; }
+        public ISceneLoader? SceneLoader { get; private set; }
 
         public bool HasScene => Scene.IsValid() && Scene.isLoaded;
 
@@ -122,7 +127,7 @@ namespace Lilja.ScreenManagement
         /// <summary> 呼ばれた Session を、コンテキストと、背後の Session の寿命につなぐ </summary>
         public void Attach(
             SessionContext context,
-            SessionCore below,
+            SessionCore? below,
             int sceneLayerNumber,
             CancellationToken callerToken
         )
@@ -147,7 +152,7 @@ namespace Lilja.ScreenManagement
         public void CancelLifetime() =>
             ExceptionGuard.CancelSafely(_lifetime, "Session の終了の通知");
 
-        public void SetScene(Scene scene, ISceneLoader loader)
+        public void SetScene(Scene scene, ISceneLoader? loader)
         {
             Scene = scene;
             SceneLoader = loader;
@@ -191,9 +196,10 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary> 走っているかを確かめる。背後にいてもよい </summary>
+        [MemberNotNull(nameof(Context))]
         public void RequireRunning(string operation)
         {
-            if (State == SessionState.Running)
+            if (Context != null && State == SessionState.Running)
             {
                 return;
             }
@@ -208,6 +214,7 @@ namespace Lilja.ScreenManagement
 
         /// <summary> 走っていて、最前面にいるかを確かめる </summary>
         // 経緯: session-screen-layer / テスト: Covered_session_rejects_operations
+        [MemberNotNull(nameof(Context))]
         public void RequireOperable(string operation)
         {
             RequireRunning(operation);
@@ -251,7 +258,7 @@ namespace Lilja.ScreenManagement
                 );
             }
 
-            T component = null;
+            T? component = null;
             Scene.GetRootGameObjects(_rootBuffer);
             foreach (var root in _rootBuffer)
             {
@@ -297,7 +304,7 @@ namespace Lilja.ScreenManagement
             }
 
             RequireRunning("先読み");
-            var preload = new Preload(this, prefabKeys);
+            var preload = new Preload(this, Context.PrefabLoader, prefabKeys);
             _preloads.Add(preload);
             return preload;
         }
@@ -332,12 +339,12 @@ namespace Lilja.ScreenManagement
             private readonly Dictionary<string, PrefabHandle> _handles = new();
             private readonly CancellationTokenSource _lifetime = new();
 
-            public Preload(SessionCore session, string[] keys)
+            public Preload(SessionCore session, IPrefabLoader loader, string[] keys)
             {
                 _session = session;
                 foreach (var key in new HashSet<string>(keys))
                 {
-                    LoadAsync(key).Forget();
+                    LoadAsync(loader, key).Forget();
                 }
             }
 
@@ -353,15 +360,11 @@ namespace Lilja.ScreenManagement
                 _session._preloads.Remove(this);
             }
 
-            private async UniTaskVoid LoadAsync(string key)
+            private async UniTaskVoid LoadAsync(IPrefabLoader loader, string key)
             {
                 try
                 {
-                    _handles[key] = await PrefabProcedures.LoadAsync(
-                        _session.Context.PrefabLoader,
-                        key,
-                        _lifetime.Token
-                    );
+                    _handles[key] = await PrefabProcedures.LoadAsync(loader, key, _lifetime.Token);
                 }
                 catch (Exception exception)
                 {

@@ -1,3 +1,4 @@
+#nullable enable
 namespace Lilja.ScreenManagement
 {
     /// <summary> Session が、呼ばれてから閉じるまでのどこにいるか </summary>

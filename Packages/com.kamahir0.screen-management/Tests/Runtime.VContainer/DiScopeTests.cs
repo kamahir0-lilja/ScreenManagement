@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections;
 using Cysharp.Threading.Tasks;
@@ -58,7 +59,7 @@ namespace Lilja.ScreenManagement.Tests
 
         private sealed class BackScreen : Screen<ValueTuple>
         {
-            public BackScope Scope => PrefabInstance != null ? Require<BackScope>() : null;
+            public BackScope? Scope => PrefabInstance != null ? Require<BackScope>() : null;
 
             protected override string GetPrefabKey(ValueTuple args) => _key;
 
@@ -72,7 +73,7 @@ namespace Lilja.ScreenManagement.Tests
                 _parent = parent;
             }
 
-            public FrontScope Scope => PrefabInstance != null ? Require<FrontScope>() : null;
+            public FrontScope? Scope => PrefabInstance != null ? Require<FrontScope>() : null;
 
             protected override string GetPrefabKey(ValueTuple args) => _key;
 
@@ -95,7 +96,7 @@ namespace Lilja.ScreenManagement.Tests
                 var log = new EventLog();
                 var context = TestContext.Create();
                 var back = new BackScreen();
-                var front = new FrontScreen(() => back.Scope);
+                var front = new FrontScreen(() => back.Scope!);
                 var release = new UniTaskCompletionSource<string>();
                 var session = new ScriptSession(
                     async (s, _, cancellationToken) =>
@@ -112,10 +113,10 @@ namespace Lilja.ScreenManagement.Tests
                 // 奥から読み込まれるので、手前のスコープは、奥のスコープの子になれる
                 Assert.AreSame(
                     back.Scope,
-                    front.Scope.Parent,
+                    front.Scope!.Parent,
                     "手前のスコープの親が、奥のスコープになる"
                 );
-                var firstService = back.Scope.Container.Resolve<SharedService>();
+                var firstService = back.Scope!.Container.Resolve<SharedService>();
                 Assert.AreSame(
                     firstService,
                     front.Scope.Container.Resolve<Consumer>().Service,
@@ -134,8 +135,8 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Result(upperTask, "上の結果");
 
                 // 奥から再生成されるので、再生成した手前は、新しい奥から解決できる
-                Assert.AreSame(back.Scope, front.Scope.Parent, "再生成した後も、親子になる");
-                var secondService = back.Scope.Container.Resolve<SharedService>();
+                Assert.AreSame(back.Scope, front.Scope!.Parent, "再生成した後も、親子になる");
+                var secondService = back.Scope!.Container.Resolve<SharedService>();
                 Assert.AreNotSame(firstService, secondService, "奥は再生成されている");
                 Assert.AreSame(
                     secondService,
@@ -159,8 +160,8 @@ namespace Lilja.ScreenManagement.Tests
                     .Register("Shared", scene =>
                         TestSceneLoader.AddRoot(scene, "SharedScope", typeof(BackScope))
                     );
-                ScriptSession session = null;
-                var front = new FrontScreen(() => session.Part<BackScope>());
+                ScriptSession? session = null;
+                var front = new FrontScreen(() => session!.Part<BackScope>());
                 var release = new UniTaskCompletionSource<string>();
                 session = new ScriptSession(
                     async (s, _, cancellationToken) =>
@@ -177,7 +178,7 @@ namespace Lilja.ScreenManagement.Tests
                 var firstParent = session.Part<BackScope>();
                 Assert.AreSame(
                     firstParent,
-                    front.Scope.Parent,
+                    front.Scope!.Parent,
                     "Screen のスコープの親が、Session のシーンのスコープになる"
                 );
                 var firstService = firstParent.Container.Resolve<SharedService>();
@@ -194,7 +195,7 @@ namespace Lilja.ScreenManagement.Tests
                 // シーンが先に再生成されるので、再生成した Screen は、新しいシーンのスコープから解決できる
                 var secondParent = session.Part<BackScope>();
                 Assert.AreNotSame(firstParent, secondParent, "シーンのスコープは再生成されている");
-                Assert.AreSame(secondParent, front.Scope.Parent, "再生成した後も、親子になる");
+                Assert.AreSame(secondParent, front.Scope!.Parent, "再生成した後も、親子になる");
                 Assert.AreSame(
                     secondParent.Container.Resolve<SharedService>(),
                     front.Scope.Container.Resolve<Consumer>().Service,

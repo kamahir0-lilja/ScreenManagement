@@ -1,3 +1,4 @@
+#nullable enable
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
@@ -8,7 +9,7 @@ namespace BasicSample
     // 出たままのヘッダー。表示を変えるメソッドを、Session に向けて公開する
     public sealed class MenuHeaderScreen : Screen<string>
     {
-        private string _title;
+        private string _title = "";
 
         public void SetTitle(string title)
         {

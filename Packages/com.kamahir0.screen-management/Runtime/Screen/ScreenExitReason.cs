@@ -1,3 +1,4 @@
+#nullable enable
 namespace Lilja.ScreenManagement
 {
     /// <summary> 退場が届いた理由 </summary>

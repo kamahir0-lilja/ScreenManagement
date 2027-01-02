@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using Lilja.ScreenManagement;
 using UnityEngine;
@@ -8,7 +9,7 @@ namespace SocialGameSample
     public sealed class FrameScreen(PlayerData player) : Screen<ValueTuple>
     {
         // タブを押しても、この画面の仕事は終わらない。Complete ではなく、イベントで知らせる
-        public event Action<OutGameTab> TabSelected;
+        public event Action<OutGameTab>? TabSelected;
 
         private static readonly Color SelectedColor = new(0.95f, 0.6f, 0.2f);
         private static readonly Color NormalColor = new(0.3f, 0.36f, 0.5f);

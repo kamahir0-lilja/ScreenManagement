@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -6,10 +7,10 @@ using Lilja.ScreenManagement;
 
 namespace SocialGameSample
 {
-    // 選ばれたステージを返す。戻るなら null を返す
-    public sealed class StageSelectScreen : Screen<ValueTuple, Stage>
+    // 選ばれたステージを返す。戻るなら null
+    public sealed class StageSelectScreen : Screen<ValueTuple, Stage?>
     {
-        private IReadOnlyList<Stage> _stages;
+        private IReadOnlyList<Stage> _stages = [];
 
         protected override string GetPrefabKey(ValueTuple args) => "SocialGameSample/StageSelect";
 

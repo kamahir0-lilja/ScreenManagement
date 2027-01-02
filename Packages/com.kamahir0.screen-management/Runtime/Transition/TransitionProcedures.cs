@@ -1,3 +1,4 @@
+#nullable enable
 using System.Threading;
 using Cysharp.Threading.Tasks;
 
@@ -8,7 +9,7 @@ namespace Lilja.ScreenManagement
     {
         public static async UniTask TransitionOutAsync(
             SessionContext context,
-            ITransition transition
+            ITransition? transition
         )
         {
             if (transition == null || context.HidingTransition != null)

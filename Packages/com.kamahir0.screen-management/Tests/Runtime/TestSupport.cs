@@ -1,6 +1,8 @@
+#nullable enable
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
@@ -130,7 +132,7 @@ namespace Lilja.ScreenManagement.Tests
         /// 画面全体でレイキャストを受ける雛形。当たる物（子）の名前が name になる。
         /// camera を渡すと、カメラに描く Canvas になる。
         /// </summary>
-        public static string Raycast(string name, bool raycastTarget = true, Camera camera = null)
+        public static string Raycast(string name, bool raycastTarget = true, Camera? camera = null)
         {
             _serial++;
             var key = $"Raycast:{name}:{_serial}";
@@ -160,7 +162,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary> 中身を自分で組み立てる雛形。キーは、呼ぶたびに別の物になる </summary>
-        public static string Custom(string name, Action<GameObject> build = null)
+        public static string Custom(string name, Action<GameObject>? build = null)
         {
             _serial++;
             var key = $"{name}:{_serial}";
@@ -171,7 +173,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <summary> 決まったキーで、雛形を登録する。Screen が返すキーに合わせるときに使う </summary>
-        public static void Register(string key, Action<GameObject> build = null)
+        public static void Register(string key, Action<GameObject>? build = null)
         {
             var root = NewTemplate(key, key.Replace('/', '_'));
             root.AddComponent<TestView>();
@@ -208,17 +210,21 @@ namespace Lilja.ScreenManagement.Tests
             return key;
         }
 
-        internal static bool TryGetFailure(string key, out Exception exception)
+        internal static bool TryGetFailure(string key, [NotNullWhen(true)] out Exception? exception)
         {
             return _failures.TryGetValue(key, out exception);
         }
 
-        internal static bool TryGetGate(string key, out UniTaskCompletionSource gate)
+        internal static bool TryGetGate(
+            string key,
+            [NotNullWhen(true)] out UniTaskCompletionSource? gate
+        )
         {
             return _gates.TryGetValue(key, out gate);
         }
 
-        internal static GameObject Get(string key)
+        /// <summary> 雛形。登録していないキーなら null </summary>
+        internal static GameObject? Get(string key)
         {
             if (_templates.TryGetValue(key, out var template))
             {
@@ -261,7 +267,7 @@ namespace Lilja.ScreenManagement.Tests
             return root;
         }
 
-        private static GameObject _holder;
+        private static GameObject? _holder;
         private static int _serial;
         private static readonly Dictionary<string, GameObject> _templates = new();
         private static readonly Dictionary<string, Exception> _failures = new();
@@ -308,9 +314,11 @@ namespace Lilja.ScreenManagement.Tests
             {
                 throw exception;
             }
+            // 登録していないキーなら、null のまま渡す。基盤は、読み込めなかったとして扱う
+            var prefab = TestPrefabs.Get(key)!;
             return NeedsRelease
-                ? new PrefabHandle(TestPrefabs.Get(key), () => CountUnload(key))
-                : new PrefabHandle(TestPrefabs.Get(key));
+                ? new PrefabHandle(prefab, () => CountUnload(key))
+                : new PrefabHandle(prefab);
         }
 
         #endregion
@@ -491,7 +499,7 @@ namespace Lilja.ScreenManagement.Tests
     /// </summary>
     public static class TestContext
     {
-        public static SessionContext Create(ITransition transition = null)
+        public static SessionContext Create(ITransition? transition = null)
         {
             return new SessionContext(
                 new SessionOptions
@@ -510,7 +518,7 @@ namespace Lilja.ScreenManagement.Tests
         public static UniTask<TResult> CallAsync<TArgs, TResult>(
             this Session<TArgs, TResult> session,
             SessionContext context,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionRoot.RunAsync(context, session.Bind(args), cancellationToken);
 
@@ -518,7 +526,7 @@ namespace Lilja.ScreenManagement.Tests
         public static UniTask CallAsync<TArgs>(
             this Session<TArgs> session,
             SessionContext context,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionRoot.RunAsync(context, session.Bind(args), cancellationToken).AsUniTask();
 
@@ -526,7 +534,7 @@ namespace Lilja.ScreenManagement.Tests
         public static UniTask<TResult> CallAsync<TArgs, TResult>(
             this Screen<TArgs, TResult> screen,
             SessionContext context,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionRoot.RunAsync(context, screen.Bind(args), cancellationToken);
 
@@ -536,7 +544,7 @@ namespace Lilja.ScreenManagement.Tests
         public static UniTask<TResult> CallAsync<TArgs, TResult>(
             this Session<TArgs, TResult> session,
             SessionBase caller,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionProcedures.CallAsync(caller.Core, session.Bind(args), cancellationToken);
 
@@ -544,7 +552,7 @@ namespace Lilja.ScreenManagement.Tests
         public static UniTask<TResult> CallAsync<TArgs, TResult>(
             this Screen<TArgs, TResult> screen,
             SessionBase caller,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionProcedures.CallAsync(caller.Core, screen.Bind(args), cancellationToken);
 
@@ -552,7 +560,7 @@ namespace Lilja.ScreenManagement.Tests
         public static UniTask<TResult> CallAsync<TArgs, TResult>(
             this Session<TArgs, TResult> session,
             ScreenBase caller,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) =>
             SessionProcedures.CallAsync(
@@ -565,7 +573,7 @@ namespace Lilja.ScreenManagement.Tests
         public static UniTask<TResult> CallAsync<TArgs, TResult>(
             this Screen<TArgs, TResult> screen,
             ScreenBase caller,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) =>
             SessionProcedures.CallAsync(caller.Session?.Core, screen.Bind(args), cancellationToken);
@@ -608,9 +616,9 @@ namespace Lilja.ScreenManagement.Tests
         /// タスクの完了を待ち、投げられた例外を返す（例外が無ければ null）。
         /// 時間内に終わらなければテストを失敗させる。
         /// </summary>
-        public static async UniTask<Exception> Settle(UniTask task, string what)
+        public static async UniTask<Exception?> Settle(UniTask task, string what)
         {
-            Exception caught = null;
+            Exception? caught = null;
             var finished = false;
 
             async UniTaskVoid Observe()
@@ -635,7 +643,7 @@ namespace Lilja.ScreenManagement.Tests
         }
 
         /// <inheritdoc cref="Settle(UniTask, string)"/>
-        public static UniTask<Exception> Settle<T>(UniTask<T> task, string what)
+        public static UniTask<Exception?> Settle<T>(UniTask<T> task, string what)
         {
             return Settle(task.AsUniTask(), what);
         }
@@ -646,7 +654,7 @@ namespace Lilja.ScreenManagement.Tests
         public static async UniTask<T> Result<T>(UniTask<T> task, string what)
         {
             var result = default(T);
-            Exception caught = null;
+            Exception? caught = null;
             var finished = false;
 
             async UniTaskVoid Observe()
@@ -671,7 +679,8 @@ namespace Lilja.ScreenManagement.Tests
             {
                 throw new Exception($"例外で終了しました: {what}", caught);
             }
-            return result;
+            // 例外が無ければ、タスクの結果が入っている
+            return result!;
         }
 
         /// <summary>

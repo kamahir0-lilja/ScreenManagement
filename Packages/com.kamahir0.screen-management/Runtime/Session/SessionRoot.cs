@@ -1,3 +1,4 @@
+#nullable enable
 using System.Threading;
 using Cysharp.Threading.Tasks;
 
@@ -14,8 +15,8 @@ namespace Lilja.ScreenManagement
         /// <param name="cancellationToken">キャンセルすると、スタックの全部の Session が閉じる</param>
         public static UniTask<TResult> RunAsync<TArgs, TResult>(
             Session<TArgs, TResult> session,
-            TArgs args = default,
-            SessionOptions options = null,
+            TArgs args = default!,
+            SessionOptions? options = null,
             CancellationToken cancellationToken = default
         ) => RunAsync(new SessionContext(options), session?.Bind(args), cancellationToken);
 
@@ -23,8 +24,8 @@ namespace Lilja.ScreenManagement
         /// <inheritdoc cref="RunAsync{TArgs, TResult}(Session{TArgs, TResult}, TArgs, SessionOptions, CancellationToken)"/>
         public static UniTask RunAsync<TArgs>(
             Session<TArgs> session,
-            TArgs args = default,
-            SessionOptions options = null,
+            TArgs args = default!,
+            SessionOptions? options = null,
             CancellationToken cancellationToken = default
         ) =>
             RunAsync(new SessionContext(options), session?.Bind(args), cancellationToken)
@@ -34,15 +35,15 @@ namespace Lilja.ScreenManagement
         /// <inheritdoc cref="RunAsync{TArgs, TResult}(Session{TArgs, TResult}, TArgs, SessionOptions, CancellationToken)"/>
         public static UniTask<TResult> RunAsync<TArgs, TResult>(
             Screen<TArgs, TResult> screen,
-            TArgs args = default,
-            SessionOptions options = null,
+            TArgs args = default!,
+            SessionOptions? options = null,
             CancellationToken cancellationToken = default
         ) => RunAsync(new SessionContext(options), screen?.Bind(args), cancellationToken);
 
         // テストは、コンテキストの状態を外から読むために、ここから呼ぶ
         internal static UniTask<TResult> RunAsync<TResult>(
             SessionContext context,
-            SessionCall<TResult> call,
+            SessionCall<TResult>? call,
             CancellationToken cancellationToken
         ) => SessionProcedures.RunRootAsync(context, call, cancellationToken);
     }

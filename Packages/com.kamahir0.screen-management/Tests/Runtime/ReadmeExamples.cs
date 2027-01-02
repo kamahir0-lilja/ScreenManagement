@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -45,7 +46,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class TitleScreen : Screen<string, int>
     {
-        private string _label;
+        private string _label = "";
 
         protected override string GetPrefabKey(string label) => "Screens/Title";
 
@@ -71,8 +72,8 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
     // TitleView.cs に書く。画面の流れは知らない
     public sealed class TitleView : MonoBehaviour
     {
-        public Text Label;
-        public Button StartButton;
+        public Text Label = null!;
+        public Button StartButton = null!;
     }
 
     public sealed class HomeScreen : Screen<ValueTuple>
@@ -149,7 +150,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class MenuSession : Session<ValueTuple>
     {
-        private SessionLayer _popup;
+        private SessionLayer _popup = null!;
 
         protected override async UniTask RunAsync(
             ValueTuple args,
@@ -184,7 +185,7 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
         )
         {
             // 画面が切り替わる途中に押されたら、出さずに「いいえ」と答える
-            if (Context.IsOperating)
+            if (Context is not { IsOperating: false })
             {
                 return false;
             }
@@ -352,8 +353,8 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class MenuTopView : MonoBehaviour
     {
-        public Button CharacterButton;
-        public Button QuitButton;
+        public Button CharacterButton = null!;
+        public Button QuitButton = null!;
     }
 
     public sealed class MenuHeaderScreen : Screen<string>
@@ -373,14 +374,14 @@ namespace Lilja.ScreenManagement.Tests.ReadmeExamples
 
     public sealed class HomeView : MonoBehaviour
     {
-        public Button MenuButton;
+        public Button MenuButton = null!;
     }
 
     public sealed class FieldDirector : MonoBehaviour
     {
-        public event Action<int> EnemyTouched;
+        public event Action<int>? EnemyTouched;
 
-        public Text WinCount;
+        public Text WinCount = null!;
 
         public void ShowWinCount(int count) => WinCount.text = $"{count}";
 

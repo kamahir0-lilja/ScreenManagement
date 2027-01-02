@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections;
 using System.Threading;
@@ -161,7 +162,7 @@ namespace Lilja.ScreenManagement.Tests
 
                     var prefabHandle = await loader.LoadAsync(Key, CancellationToken.None);
                     Assert.IsTrue(prefabHandle.Prefab != null);
-                    Assert.IsNotNull(prefabHandle.Prefab.GetComponent<TestView>());
+                    Assert.IsNotNull(prefabHandle.Prefab!.GetComponent<TestView>());
                     Assert.AreEqual(
                         before + 1,
                         await Count(probe),
@@ -264,7 +265,7 @@ namespace Lilja.ScreenManagement.Tests
                 Addressables.Release(running);
 
                 var handle = await loading;
-                Assert.AreEqual("Other", handle.Prefab.name);
+                Assert.AreEqual("Other", handle.Prefab!.name);
                 handle.Dispose();
             });
 

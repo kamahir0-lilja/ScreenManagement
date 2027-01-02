@@ -1,3 +1,4 @@
+#nullable enable
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
 using UnityEngine;
@@ -9,10 +10,10 @@ namespace SocialGameSample
     public sealed class Bootstrap : MonoBehaviour
     {
         [SerializeField]
-        private Fade _fade;
+        private Fade _fade = null!;
 
         [SerializeField]
-        private GoHomeButton _goHomeButton;
+        private GoHomeButton _goHomeButton = null!;
 
         private async UniTaskVoid Start()
         {

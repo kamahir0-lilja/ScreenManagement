@@ -1,3 +1,4 @@
+#nullable enable
 // UniTask を入れるためのメニュー。入った後は要らないので、丸ごと外す。
 // UniTask があるとコンパイルもされないので、変えたら、UniTask の無いプロジェクトで確かめる
 #if !LILJA_DEPENDENCY_UNITASK_PRESENT
@@ -10,8 +11,8 @@ namespace Lilja.ScreenManagement.Editor
 {
     internal static class SetupDependencies
     {
-        private static AddRequest _activeRequest;
-        private static string _activePackageName;
+        private static AddRequest? _activeRequest;
+        private static string? _activePackageName;
 
         [MenuItem("Lilja/Dependencies/ScreenManagement/Install UniTask")]
         internal static void InstallUniTask()

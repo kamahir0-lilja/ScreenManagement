@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
@@ -11,7 +12,7 @@ namespace Lilja.ScreenManagement
         public static async UniTask ShowAsync(
             SessionCore session,
             ScreenAssignment[] assignments,
-            ITransition transition
+            ITransition? transition
         )
         {
             try
@@ -30,7 +31,7 @@ namespace Lilja.ScreenManagement
         private static async UniTask ShowCoreAsync(
             SessionCore session,
             ScreenAssignment[] assignments,
-            ITransition transition
+            ITransition? transition
         )
         {
             ArgumentNullException.ThrowIfNull(assignments);
@@ -51,11 +52,11 @@ namespace Lilja.ScreenManagement
             var context = session.Context;
             using (context.BeginOperation("Screen を出す"))
             {
-                List<SessionCore> deactivating = null;
+                List<SessionCore>? deactivating = null;
                 var wasHidden = context.HidingTransition != null;
                 try
                 {
-                    await PrepareScreensAsync(session, ordered);
+                    await PrepareScreensAsync(context, session, ordered);
                     await ExitPreviousScreensAsync(ordered);
                     try
                     {
@@ -77,7 +78,7 @@ namespace Lilja.ScreenManagement
                         );
                     }
 
-                    await OpenScreensAsync(session, ordered);
+                    await OpenScreensAsync(context, session, ordered);
                 }
                 catch
                 {
@@ -159,6 +160,7 @@ namespace Lilja.ScreenManagement
         /// <summary> プレハブのキーを決め、アセットを先に読み込む </summary>
         // 前の Screen を閉じる前に行う。何も出ていない時間を短くするため
         private static async UniTask PrepareScreensAsync(
+            SessionContext context,
             SessionCore session,
             ScreenAssignment[] ordered
         )
@@ -175,13 +177,17 @@ namespace Lilja.ScreenManagement
             // 経緯: session-scene / テスト: Scene_is_reopened_on_next_show_after_failed_restore
             if (session.SceneState == SessionSceneState.Unloaded)
             {
-                await BelowSessionProcedures.RestoreSessionAsync(session);
+                await BelowSessionProcedures.RestoreSessionAsync(context, session);
             }
 
-            var loading = new UniTask<Exception>[ordered.Length];
+            var loading = new UniTask<Exception?>[ordered.Length];
             for (var i = 0; i < ordered.Length; i++)
             {
-                loading[i] = ScreenInstances.TryLoadPrefabAsync(ordered[i].Screen);
+                loading[i] = ScreenInstances.TryLoadPrefabAsync(
+                    context,
+                    session,
+                    ordered[i].Screen
+                );
             }
 
             // 1つが失敗しても、全部の読み込みの終わりを待つ。待たないと、後から読み込めた分が残る
@@ -196,6 +202,7 @@ namespace Lilja.ScreenManagement
         }
 
         private static async UniTask OpenScreensAsync(
+            SessionContext context,
             SessionCore session,
             ScreenAssignment[] ordered
         )
@@ -205,7 +212,12 @@ namespace Lilja.ScreenManagement
                 var screen = assignment.Screen;
                 screen.AttachTo(assignment.Layer);
                 await assignment.InitializeAsync(session.LifetimeToken);
-                await ScreenInstances.InstantiatePrefabAsync(screen);
+                await ScreenInstances.InstantiatePrefabAsync(
+                    context,
+                    session,
+                    assignment.Layer,
+                    screen
+                );
             }
 
             // 入場は、全部の Screen のインスタンスがそろってから届ける
@@ -309,7 +321,7 @@ namespace Lilja.ScreenManagement
         }
 
         /// <summary> 退場を届ける。入場が届いていない Screen には届けない </summary>
-        public static async UniTask ExitScreenAsync(ScreenCore screen, ScreenExitReason reason)
+        public static async UniTask ExitScreenAsync(ScreenCore? screen, ScreenExitReason reason)
         {
             if (screen == null || !screen.IsEntered)
             {
@@ -333,7 +345,7 @@ namespace Lilja.ScreenManagement
             }
 
             ScreenInstances.DestroyInstance(screen);
-            screen.Detach();
+            screen.Detach(layer);
             screen.Dispose();
         }
     }

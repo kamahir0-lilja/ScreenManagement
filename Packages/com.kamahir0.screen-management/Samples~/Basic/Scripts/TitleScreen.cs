@@ -1,3 +1,4 @@
+#nullable enable
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
@@ -7,7 +8,7 @@ namespace BasicSample
     // プレハブだけの画面。引数は、ボタンに出す文字
     public sealed class TitleScreen : Screen<string>
     {
-        private string _label;
+        private string _label = "";
 
         protected override string GetPrefabKey(string label) => "BasicSample/Title";
 

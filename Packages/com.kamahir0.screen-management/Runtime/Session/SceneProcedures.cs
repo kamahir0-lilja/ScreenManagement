@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -10,9 +11,8 @@ namespace Lilja.ScreenManagement
     {
         private const string PlaceholderSceneName = "ScreenManagementPlaceholder";
 
-        public static async UniTask OpenSceneAsync(SessionCore session)
+        public static async UniTask OpenSceneAsync(SessionContext context, SessionCore session)
         {
-            var context = session.Context;
             if (string.IsNullOrEmpty(session.SceneName))
             {
                 var name = SessionContext.NextSceneName(session.Owner.Label);

@@ -1,3 +1,4 @@
+#nullable enable
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
@@ -10,8 +11,6 @@ namespace SocialGameSample
         // アウトゲームのシーンとインスタンスをアンロードして、メモリを空ける
         protected override BelowMode BelowMode => BelowMode.Unload;
 
-        private SessionLayer _popupLayer;
-
         protected override string GetSceneName(int stageId) => $"SocialGameStage{stageId}";
 
         protected override async UniTask<bool> RunAsync(
@@ -23,23 +22,23 @@ namespace SocialGameSample
             PreloadPrefabs(BattleResultScreen.PrefabKey);
 
             var hudLayer = AddLayer();
-            _popupLayer = AddLayer();
+            var popupLayer = AddLayer();
             var hud = new BattleHudScreen();
-            hud.PauseRequested += () => PauseAsync().Forget();
+            hud.PauseRequested += () => PauseAsync(popupLayer).Forget();
             await ShowAsync(hudLayer, hud, stageId);
 
             var isWin = await Require<BattleField>().PlayAsync(cancellationToken);
             // ShowAndWaitAsync と違い、答えが出ても閉じない。結果を出したまま、画面を隠す演出に入る
             var result = new BattleResultScreen();
-            await ShowAsync(_popupLayer, result, isWin);
+            await ShowAsync(popupLayer, result, isWin);
             await result.WaitForResultAsync(cancellationToken);
             return isWin;
         }
 
-        private async UniTaskVoid PauseAsync()
+        private async UniTaskVoid PauseAsync(SessionLayer popupLayer)
         {
             // 画面が切り替わる途中か、もうポップアップ（一時停止か結果）が出ているときは、何もしない
-            if (Context.IsOperating || _popupLayer.Current != null)
+            if (Context is not { IsOperating: false } || popupLayer.Current != null)
             {
                 return;
             }
@@ -47,7 +46,7 @@ namespace SocialGameSample
             var field = Require<BattleField>();
             field.IsPaused = true;
             var menu = new ConfirmArgs("Paused", "Give Up", "Resume");
-            if (await ShowAndWaitAsync(_popupLayer, new ConfirmScreen(), menu, LifetimeToken))
+            if (await ShowAndWaitAsync(popupLayer, new ConfirmScreen(), menu, LifetimeToken))
             {
                 field.GiveUp();
             }

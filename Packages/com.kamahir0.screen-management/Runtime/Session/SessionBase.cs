@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -12,7 +13,7 @@ namespace Lilja.ScreenManagement
         #region 状態
 
         /// <summary> 属しているコンテキスト。呼ばれる前は null </summary>
-        public SessionContext Context => Core.Context;
+        public SessionContext? Context => Core.Context;
 
         /// <summary> 足した Layer。奥から手前の順。シーンの Layer は入らない </summary>
         public IReadOnlyList<SessionLayer> Layers => Core.Layers;
@@ -37,7 +38,7 @@ namespace Lilja.ScreenManagement
         protected virtual BelowMode BelowMode => BelowMode.Deactivate;
 
         /// <summary> 呼ぶときと閉じるときに画面を隠す演出。null ならコンテキストの演出 </summary>
-        protected virtual ITransition Transition => null;
+        protected virtual ITransition? Transition => null;
 
         #endregion
 
@@ -96,7 +97,7 @@ namespace Lilja.ScreenManagement
         protected UniTask ShowAsync<TArgs, TResult>(
             SessionLayer layer,
             Screen<TArgs, TResult> screen,
-            TArgs args = default
+            TArgs args = default!
         )
         {
             ArgumentNullException.ThrowIfNull(layer);
@@ -108,9 +109,9 @@ namespace Lilja.ScreenManagement
         protected UniTask ShowAsync(params ScreenAssignment[] assignments) =>
             ScreenProcedures.ShowAsync(Core, assignments, null);
 
-        /// <summary> 演出で画面を隠している間に、Screen を出す </summary>
+        /// <summary> 演出で画面を隠している間に、Screen を出す。演出が null なら、隠さない </summary>
         protected UniTask ShowAsync(
-            ITransition transition,
+            ITransition? transition,
             params ScreenAssignment[] assignments
         ) => ScreenProcedures.ShowAsync(Core, assignments, transition);
 
@@ -118,7 +119,7 @@ namespace Lilja.ScreenManagement
         protected async UniTask<TResult> ShowAndWaitAsync<TArgs, TResult>(
             SessionLayer layer,
             Screen<TArgs, TResult> screen,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         )
         {
@@ -140,21 +141,21 @@ namespace Lilja.ScreenManagement
         /// <summary> 別の Session を呼び、結果を待つ </summary>
         protected UniTask<TResult> CallAsync<TArgs, TResult>(
             Session<TArgs, TResult> session,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionProcedures.CallAsync(Core, session?.Bind(args), cancellationToken);
 
         /// <summary> 結果を返さない Session を呼び、閉じるのを待つ </summary>
         protected UniTask CallAsync<TArgs>(
             Session<TArgs> session,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionProcedures.CallAsync(Core, session?.Bind(args), cancellationToken).AsUniTask();
 
         /// <summary> Screen を単独で呼び、結果を待つ </summary>
         protected UniTask<TResult> CallAsync<TArgs, TResult>(
             Screen<TArgs, TResult> screen,
-            TArgs args = default,
+            TArgs args = default!,
             CancellationToken cancellationToken = default
         ) => SessionProcedures.CallAsync(Core, screen?.Bind(args), cancellationToken);
 
@@ -164,7 +165,7 @@ namespace Lilja.ScreenManagement
 
         internal BelowMode GetBelowMode() => BelowMode;
 
-        internal ITransition GetTransition() => Transition;
+        internal ITransition? GetTransition() => Transition;
 
         internal UniTask InvokeOnSceneLoadedAsync(CancellationToken cancellationToken) =>
             OnSceneLoadedAsync(cancellationToken);

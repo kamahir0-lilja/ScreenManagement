@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -103,7 +104,7 @@ namespace Lilja.ScreenManagement.Tests
                 Assert.IsTrue(session.View != null, "シーンの中のコンポーネントを受け取れていない");
                 Assert.AreNotEqual(
                     preexisting,
-                    session.View.gameObject.scene,
+                    session.View!.gameObject.scene,
                     "先にロードしてあった同名のシーンを掴んでいる"
                 );
                 Assert.AreEqual(
@@ -140,7 +141,7 @@ namespace Lilja.ScreenManagement.Tests
                 await TestAsync.Until(() => session.View != null, "シーンの用意");
 
                 Assert.IsFalse(session.WasStartedOnLoaded, "フックの時点では、Start はまだ");
-                await TestAsync.Until(() => session.View.IsStarted, "Start");
+                await TestAsync.Until(() => session.View!.IsStarted, "Start");
 
                 session.Finish("end");
                 await TestAsync.Result(task, "結果");
@@ -199,7 +200,7 @@ namespace Lilja.ScreenManagement.Tests
 
             public bool Running { get; private set; }
 
-            public TestView View { get; private set; }
+            public TestView? View { get; private set; }
 
             public void Finish(string result)
             {

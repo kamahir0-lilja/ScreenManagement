@@ -1,3 +1,4 @@
+#nullable enable
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lilja.ScreenManagement;
@@ -7,7 +8,7 @@ namespace BasicSample
     // 「Yes」か「No」を答えるポップアップ。奥の Layer への入力は、プレハブに置いた全画面の Image が遮る
     public sealed class ConfirmScreen : Screen<string, bool>
     {
-        private string _question;
+        private string _question = "";
 
         protected override string GetPrefabKey(string question) => "BasicSample/Confirm";
 

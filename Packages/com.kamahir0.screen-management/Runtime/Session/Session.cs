@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -11,7 +12,7 @@ namespace Lilja.ScreenManagement
     public abstract class Session<TArgs, TResult> : SessionBase
     {
         /// <summary> シーンの名前。最初に1回だけ呼ばれる。null なら空のシーンを作る </summary>
-        protected virtual string GetSceneName(TArgs args) => null;
+        protected virtual string? GetSceneName(TArgs args) => null;
 
         /// <summary> Session の中身。戻り値が結果になり、終わると閉じる </summary>
         /// <param name="args">呼ぶときに渡された引数</param>
@@ -30,7 +31,7 @@ namespace Lilja.ScreenManagement
     public abstract class Session<TArgs> : SessionBase
     {
         /// <inheritdoc cref="Session{TArgs, TResult}.GetSceneName"/>
-        protected virtual string GetSceneName(TArgs args) => null;
+        protected virtual string? GetSceneName(TArgs args) => null;
 
         /// <summary> Session の中身。終わると閉じる </summary>
         /// <param name="args">呼ぶときに渡された引数</param>

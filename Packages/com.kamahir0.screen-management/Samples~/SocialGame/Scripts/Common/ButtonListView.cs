@@ -1,3 +1,4 @@
+#nullable enable
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
@@ -9,7 +10,7 @@ namespace SocialGameSample
     {
         // 複製する元。プレハブの中で、非アクティブにしておく
         [SerializeField]
-        private Button _template;
+        private Button _template = null!;
 
         public void Add(string label, UnityAction onClick)
         {

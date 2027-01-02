@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 
 namespace Lilja.ScreenManagement
@@ -6,12 +7,12 @@ namespace Lilja.ScreenManagement
     public sealed class SessionLayer
     {
         /// <summary> 出ている Screen。出ていなければ null </summary>
-        public ScreenBase Current => Screen?.Owner;
+        public ScreenBase? Current => Screen?.Owner;
 
         /// <summary> スタック全体で、奥から数えた番号。描画の順は、これで決まる </summary>
         internal int Number { get; }
 
-        internal ScreenCore Screen { get; set; }
+        internal ScreenCore? Screen { get; set; }
 
         internal SessionLayer(int number)
         {
@@ -23,7 +24,7 @@ namespace Lilja.ScreenManagement
         /// <param name="args">Screen の引数。もう出ていれば、使わない</param>
         public ScreenAssignment With<TArgs, TResult>(
             Screen<TArgs, TResult> screen,
-            TArgs args = default
+            TArgs args = default!
         )
         {
             ArgumentNullException.ThrowIfNull(screen);

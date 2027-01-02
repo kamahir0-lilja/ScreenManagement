@@ -1,3 +1,4 @@
+#nullable enable
 using System.Threading;
 using Cysharp.Threading.Tasks;
 
@@ -12,7 +13,7 @@ namespace Lilja.ScreenManagement
 
         protected override BelowMode BelowMode => _screen.GetBelowModeWhenCalledAlone();
 
-        protected override ITransition Transition => _screen.GetTransitionWhenCalledAlone();
+        protected override ITransition? Transition => _screen.GetTransitionWhenCalledAlone();
 
         public SingleScreenSession(Screen<TArgs, TResult> screen)
         {
